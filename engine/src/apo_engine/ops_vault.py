@@ -15,6 +15,7 @@ from apo_engine import (
     config,
     host_projection,
     note_lint,
+    skill_registry,
     vault_contracts,
     vault_desk,
     vault_project,
@@ -53,7 +54,24 @@ def _vault_lint_merged_payload(
 ) -> dict[str, Any]:
     """Full merged lint payload — cached across paginated vault(lint) calls."""
     root = b.resolved().root
-    cache_key = (b.name, folder_s, bool(fix), _lint_cache_fingerprint(root))
+    if known_skills is None:
+        # Opt-in via skill-contract: names come from Skill records.
+        def _root_or_none(vault_id: str) -> Path | None:
+            try:
+                return _binding(vault_id).resolved().root
+            except OpsError:
+                return None
+
+        known_skills = skill_registry.derive_known_skills(
+            root, vault=b.name, resolve_root=_root_or_none
+        )
+    cache_key = (
+        b.name,
+        folder_s,
+        bool(fix),
+        _lint_cache_fingerprint(root),
+        tuple(known_skills) if known_skills is not None else None,
+    )
     now = time.monotonic()
     if not fix:
         with _lint_sweep_cache_lock:
@@ -90,6 +108,10 @@ def _vault_lint_merged_payload(
     merged_flaws.extend(
         f.as_dict()
         for f in note_lint.detect_read_contract_type_mismatches(root, vault=b.name)
+    )
+    merged_flaws.extend(
+        f.as_dict()
+        for f in skill_registry.lint_catalog(root, vault=b.name, folder=folder_s)
     )
     if not folder_s:
         # Contract-shape drift is vault-level; a folder-scoped sweep stays scoped.
