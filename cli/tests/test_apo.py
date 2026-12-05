@@ -142,6 +142,50 @@ class DiffTest(unittest.TestCase):
         self.assertNotIn("timestamp", out)
 
 
+class InsertTest(unittest.TestCase):
+    """insert picks write_note for a missing note and append_note otherwise."""
+
+    def setUp(self):
+        self.notes: dict[str, str] = {}
+        self.calls: list[str] = []
+
+        def fake(tool, args):
+            self.calls.append(tool)
+            p = args["path"]
+            if tool == "read_note":
+                if p not in self.notes:
+                    raise A.ApoError("note not found")
+                return {"content": self.notes[p], "mtime": 1.0}
+            if tool == "write_note":
+                self.notes[p] = args["content"]
+            elif tool == "append_note":
+                self.notes[p] = self.notes[p] + args["text"] + "\n"
+            return {"ok": True}
+
+        self._orig = A.apo_call
+        A.apo_call = fake
+        self.ops = A.Ops(A.Scope("v", ["."], ["."]))
+
+    def tearDown(self):
+        A.apo_call = self._orig
+
+    def test_new_note_is_written_clean(self):
+        self.ops.insert("n.md", "\n# T\n\nbody\n")
+        self.assertIn("write_note", self.calls)
+        self.assertNotIn("append_note", self.calls)
+        self.assertEqual(self.notes["n.md"], "# T\n\nbody\n")
+
+    def test_existing_note_is_appended(self):
+        self.notes["n.md"] = "# T\n"
+        self.ops.insert("n.md", "more")
+        self.assertIn("append_note", self.calls)
+        self.assertNotIn("write_note", self.calls)
+
+    def test_missing_note_with_heading_refuses(self):
+        with self.assertRaises(A.ApoError):
+            self.ops.insert("n.md", "x", heading="H")
+
+
 class McpTest(unittest.TestCase):
     def setUp(self):
         self.ops = A.Ops(A.Scope("grid", ["scratch/omp-trial"]))

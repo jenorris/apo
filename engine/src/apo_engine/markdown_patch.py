@@ -303,6 +303,44 @@ def _insert_text_lines(existing: list[str], insert_lines: list[str], at: int) ->
     return merged, len(insert_lines)
 
 
+_JOINABLE_RE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
+
+
+def _block_gap(prev: str | None, nxt: str | None) -> list[str]:
+    """Blank line to put between two adjacent lines of a section edit, if any.
+
+    One blank line separates blocks. None goes at a section edge (no neighbour),
+    next to an existing blank line, or between two list items or two table rows,
+    which would split the list or table.
+    """
+    if prev is None or nxt is None or not prev.strip() or not nxt.strip():
+        return []
+    if _JOINABLE_RE.match(prev) and _JOINABLE_RE.match(nxt) and (prev.lstrip()[0] == "|") == (nxt.lstrip()[0] == "|"):
+        return []
+    return [""]
+
+
+def _trim_blank_edges(block: list[str]) -> list[str]:
+    start, end = 0, len(block)
+    while start < end and not block[start].strip():
+        start += 1
+    while end > start and not block[end - 1].strip():
+        end -= 1
+    return block[start:end]
+
+
+def _splice_block(lines: list[str], block: list[str], at: int) -> list[str]:
+    """Insert ``block`` at ``at`` with one blank line on each side where blocks meet."""
+    before, after = lines[:at], lines[at:]
+    return (
+        before
+        + _block_gap(before[-1] if before else None, block[0])
+        + block
+        + _block_gap(block[-1], after[0] if after else None)
+        + after
+    )
+
+
 def _strip_leading_anchor_heading(insert_lines: list[str], section_title: str) -> list[str]:
     """Drop a leading markdown heading that repeats the section anchor.
 
@@ -357,20 +395,25 @@ def apply_append(
         merged, n = _insert_text_lines(lines, insert_lines, at)
         return merged, f"appended {n} line(s) at EOF"
 
-    insert_lines = _strip_leading_anchor_heading(insert_lines, section.title)
+    block = _trim_blank_edges(_strip_leading_anchor_heading(insert_lines, section.title))
+    label = f"{'#' * section.level} {section.title}" if section.title else "EOF"
+    if not block:
+        return lines, f"appended 0 line(s) under {label} ({position})"
 
+    # Land inside the body, not in the blank lines that pad it: after the blank
+    # under the heading (start), or before the blank above the next heading (end).
+    # _splice_block then puts one blank line wherever two blocks meet.
     if position == "start":
         at = section.body_start
+        while at < section.body_end and not lines[at].strip():
+            at += 1
     else:
         at = section.body_end
-        if at > section.body_start and at <= len(lines):
-            prev_idx = at - 1
-            if prev_idx >= 0 and lines[prev_idx].strip() and insert_lines and insert_lines[0] != "":
-                insert_lines = [""] + insert_lines
+        while at > section.body_start and not lines[at - 1].strip():
+            at -= 1
 
-    merged, n = _insert_text_lines(lines, insert_lines, at)
-    label = f"{'#' * section.level} {section.title}" if section.title else "EOF"
-    return merged, f"appended {n} line(s) under {label} ({position})"
+    merged = _splice_block(lines, block, at)
+    return merged, f"appended {len(block)} line(s) under {label} ({position})"
 
 
 def apply_replace_text(
@@ -430,10 +473,12 @@ def apply_replace_text(
 def apply_replace_section(lines: list[str], heading: str, text: str) -> tuple[list[str], str]:
     section = find_section(lines, heading)
     new_body = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    new_body = _strip_leading_anchor_heading(new_body, section.title)
-    while new_body and new_body[-1] == "":
-        new_body.pop()
-    merged = lines[: section.body_start] + new_body + lines[section.body_end :]
+    new_body = _trim_blank_edges(_strip_leading_anchor_heading(new_body, section.title))
+    if not new_body:
+        merged = lines[: section.body_start] + lines[section.body_end :]
+    else:
+        # One blank line under the heading, and one above the next heading if any.
+        merged = _splice_block(lines[: section.body_start] + lines[section.body_end :], new_body, section.body_start)
     return merged, f"replaced body under {'#' * section.level} {section.title}"
 
 

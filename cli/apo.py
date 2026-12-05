@@ -209,14 +209,17 @@ class Ops:
         body = (text or "").strip("\n")
         if not body.strip():
             raise ApoError("text is empty")
-        args: dict = {"text": "\n" + body, "position": position}  # blank line separates it from neighbours
+        if not heading and self._raw(rel)[0] is None:
+            # New note: write_note gives a clean body. append_note(create=True)
+            # pads the top with blank lines (our separator plus the engine's).
+            self.s.check_write(rel)
+            return self._write(rel, "write_note", {"content": body + "\n"}, "new note", allow_create=True)
+        args: dict = {"text": body, "position": position}  # the engine adds the blank lines between blocks
         where = "end of note"
         if heading:
             args["heading"] = heading
             where = f"{position} of section '{heading}'"
-        else:
-            args["create"] = True
-        return self._write(rel, "append_note", args, f"inserted at {where}", allow_create=not heading)
+        return self._write(rel, "append_note", args, f"inserted at {where}")
 
     def replace_text(self, path: str, find: str, replace: str, heading: str | None = None,
                      all: bool = True, ignore_case: bool = False) -> str:
@@ -234,7 +237,7 @@ class Ops:
             variants = {find: n} if n else {}
         if not variants:
             where = f" under '{heading}'" if heading else ""
-            raise ApoError(f"'{find}' not found in {rel}{where}" + (" (case-sensitive; try ignore_case)" if not ignore_case else ""))
+            raise ApoError(f"'{find}' not found in {rel}{where}" + (" (matching is case-sensitive; ignore_case / -i turns that off)" if not ignore_case else ""))
         ops = []
         for variant, n in variants.items():
             op = {"op": "replace_text", "find": variant, "replace": replace, "count": n if all else 1}
@@ -254,7 +257,7 @@ class Ops:
             raise ApoError("text is empty; refusing to blank a section")
         if re.match(r"^#{1,6}\s", body):
             raise ApoError("text must be the section body only, without the heading line")
-        op = {"op": "replace_section", "heading": heading, "text": "\n" + body + "\n"}
+        op = {"op": "replace_section", "heading": heading, "text": body}
         return self._write(rel, "patch_note", {"ops": [op]}, f"rewrote section '{heading}'")
 
     def _scope_text(self, rel: str, heading: str | None) -> str:

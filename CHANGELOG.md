@@ -35,6 +35,19 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   under service `apo-engine` with `apo.*` attributes since 0.39.0 (they were
   `apo-mcp` and unprefixed names under the removed forwarder).
 
+### Fixed
+
+- **Section edits keep Markdown spacing.** `append`/`prepend` under a heading
+  and `replace_section` used to land in the blank lines that pad a section, so
+  an append butted against the next heading, a prepend lost the blank line
+  under its heading, and a replacement dropped the blank line before the next
+  heading. Edits now go inside the body, with one blank line wherever two
+  blocks meet and none between consecutive list items or table rows, so an
+  appended `- item` or `| row |` joins its list or table. Leading and trailing
+  blank lines in the sent text are trimmed. The `apo` CLI no longer pads text
+  itself, and `insert` creates a missing note with `write_note`, so new notes
+  start clean.
+
 ## [0.39.3] — 2026-11-17
 
 Watcher reliability, truthful tool metrics, and fewer rejected agent calls.

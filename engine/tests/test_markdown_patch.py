@@ -397,3 +397,43 @@ class TestStub(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSectionSpacing(unittest.TestCase):
+    """Section edits keep one blank line where blocks meet, none inside lists or tables."""
+
+    DOC = "# S\n\n## A\n\n- one\n\n## B\n\ntext\n"
+
+    def _patch(self, doc, *ops):
+        res = apply_patch(doc, list(ops))
+        self.assertTrue(res.ok, res.error)
+        return res.content
+
+    def test_append_list_item_joins_list_and_keeps_gap_before_next_heading(self):
+        out = self._patch(self.DOC, {"op": "append", "heading": "A", "text": "- two"})
+        self.assertEqual(out, "# S\n\n## A\n\n- one\n- two\n\n## B\n\ntext\n")
+
+    def test_append_paragraph_gets_blank_line(self):
+        out = self._patch(self.DOC, {"op": "append", "heading": "B", "text": "\nmore\n"})
+        self.assertEqual(out, "# S\n\n## A\n\n- one\n\n## B\n\ntext\n\nmore\n")
+
+    def test_prepend_lands_after_blank_under_heading(self):
+        out = self._patch(self.DOC, {"op": "prepend", "heading": "A", "text": "- zero"})
+        self.assertEqual(out, "# S\n\n## A\n\n- zero\n- one\n\n## B\n\ntext\n")
+
+    def test_append_table_row_does_not_split_table(self):
+        doc = "## T\n\n| a |\n|---|\n| 1 |\n\n## U\n"
+        out = self._patch(doc, {"op": "append", "heading": "T", "text": "| 2 |"})
+        self.assertEqual(out, "## T\n\n| a |\n|---|\n| 1 |\n| 2 |\n\n## U\n")
+
+    def test_append_to_empty_section(self):
+        out = self._patch("## A\n\n## B\n", {"op": "append", "heading": "A", "text": "x"})
+        self.assertEqual(out, "## A\n\nx\n\n## B\n")
+
+    def test_replace_section_keeps_gap_before_next_heading(self):
+        out = self._patch(self.DOC, {"op": "replace_section", "heading": "A", "text": "new A"})
+        self.assertEqual(out, "# S\n\n## A\n\nnew A\n\n## B\n\ntext\n")
+
+    def test_replace_last_section(self):
+        out = self._patch(self.DOC, {"op": "replace_section", "heading": "B", "text": "\nnew B\n\n"})
+        self.assertEqual(out, "# S\n\n## A\n\n- one\n\n## B\n\nnew B\n")
