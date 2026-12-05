@@ -4,6 +4,13 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.40.0] — 2026-12-05
+
+`apo` becomes a small vault CLI for people and small local models; section
+edits and a new lint rule keep Markdown spacing tidy; lint reads Skill and
+Upstream records; git sync stops blocking vaults on slow links and staged
+deletions. No MCP tool schema changed.
+
 ### Added
 
 - **`apo` is now the vault CLI** (`cli/apo.py`, stdlib). Five prose operations
@@ -20,6 +27,21 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 - **`just client-install`** builds the Go client as `apo-remote`;
   **`just link-bins`** refreshes PATH links without a `uv sync`;
   **`just cli-test`** runs the vault CLI's tests.
+- **Lint rule `format.block_spacing`** (info, auto-fixed on write like
+  `format.trailing_ws`): one blank line before and after each ATX heading,
+  runs of blank lines collapsed to one, no blank lines at EOF. `.md` only;
+  frontmatter, fenced code, and blank runs inside indented code are left as
+  they are, and paragraph/list boundaries are not touched. Never adds, drops
+  or reorders a non-blank line (checked over the atlas, grid and family
+  vaults: 655 of 1,756 notes get normalized on their next write).
+- **Skill and Upstream lint.** `vault(lint)` reads `okf_type` Skill and
+  Upstream records and reports `skill.duplicate_install`,
+  `skill.duplicate_record`, `skill.retired_installed` /
+  `skill.deprecated_installed`, `skill.no_upstream`, and `upstream.overdue` /
+  `upstream.never_checked` against each record's cadence. A vault with
+  `system/contracts/skill-contract.schema.yaml` (`derive_known_skills`,
+  `known_skill_vaults`, `also_known`) gets `link.unknown_skill`'s list from its
+  Skill records; without that contract nothing changes.
 
 ### Changed
 
@@ -28,28 +50,28 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 - **`just setup` no longer links the Python unified `apo`** (`cli_apo`) onto
   PATH; it stays in the venv. Its jobs are covered by `apo` (prose ops),
   `apo-local` (full note verbs) and `apo-engine` (admin).
-
 - **`just setup` installs the `otlp` extra.** A re-sync no longer removes the
   span exporter from a desk that sets `APO_METRICS_BACKEND=otlp|both`. The
-  exporter stays inert unless that backend is selected. MCP tool spans are
-  under service `apo-engine` with `apo.*` attributes since 0.39.0 (they were
-  `apo-mcp` and unprefixed names under the removed forwarder).
+  exporter stays inert unless that backend is selected.
 - **`just setup` reinstalls the apo-optima plugin.** The locked sync removes
   packages outside the lockfile, which dropped the Optima watch hook after
   0.39.0. Setup now installs `apo-optima` editable, with `--no-deps`, from
   `APO_OPTIMA_DIR` (default `../optima`). It skips with a message when that
   checkout is missing.
 
-- **Lint rule `format.block_spacing`** (info, auto-fixed on write like
-  `format.trailing_ws`): one blank line before and after each ATX heading,
-  runs of blank lines collapsed to one, no blank lines at EOF. `.md` only;
-  frontmatter, fenced code, and blank runs inside indented code are left as
-  they are, and paragraph/list boundaries are not touched. Never adds, drops
-  or reorders a non-blank line (checked over the atlas, grid and family
-  vaults: 655 of 1,756 notes get normalized on their next write).
-
 ### Fixed
 
+- **Escaped `\|` wikilinks.** In a table, `[[target\|alias]]` kept a
+  trailing backslash on the target, so lint reported it broken and the link
+  index missed it. All four wikilink parsers now treat `\|` as the alias
+  separator, and hygiene rewrites keep it escaped (#58).
+- **git sync: staged deletions no longer block a vault.** A path removed with
+  `git rm` made `git add` fail with "pathspec did not match", which blocked
+  commit and push. Those paths are no longer re-added (#57).
+- **git sync: a slow link no longer blocks a vault.** curl's "Operation too
+  slow" (error 28, from Apo's own low-speed limit) is now transient: the vault
+  goes offline and retries. Vaults already blocked by it convert to offline on
+  the next tick (#56).
 - **Section edits keep Markdown spacing.** `append`/`prepend` under a heading
   and `replace_section` used to land in the blank lines that pad a section, so
   an append butted against the next heading, a prepend lost the blank line
