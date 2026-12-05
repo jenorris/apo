@@ -379,3 +379,7 @@ class BlockSpacingTest(unittest.TestCase):
         self.assertEqual(text, "# T\n\nx\n")
         self.assertEqual({f["code"] for f in flaws}, {"format.trailing_ws", "format.block_spacing"})
         self.assertTrue(all(f.get("status") == "fixed" for f in flaws))
+class EscapedPipeWikiTargetTest(unittest.TestCase):
+    def test_table_row_escaped_pipe_target_has_no_backslash(self):
+        got = note_lint._wiki_targets("| x | [[areas/a/b\\|Title]] |\n[[c#H\\|t]]\n")
+        self.assertEqual(got, [("areas/a/b", 1), ("c", 2)])

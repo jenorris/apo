@@ -24,9 +24,13 @@ default:
 
 
 # Sync the authoritative lockfile and link its console scripts onto PATH.
+# The locked sync removes packages outside the lockfile, so watch-hook plugins
+# are reinstalled after it: apo-optima from APO_OPTIMA_DIR (default ../optima)
+# when that checkout exists. A missing checkout is skipped.
 setup:
     command -v uv >/dev/null 2>&1 || { echo "uv not found on PATH — install it first (e.g. brew install uv)"; exit 1; }
     cd engine && uv sync --locked --extra mcp --extra dev --extra otlp
+    optima="${APO_OPTIMA_DIR:-{{ justfile_directory() }}/../optima}"; if [ -f "$optima/pyproject.toml" ]; then uv pip install --python engine/.venv/bin/python --no-deps -e "$optima"; else echo "apo-optima: no checkout at $optima — skipped"; fi
     just link-bins
     @if command -v go >/dev/null 2>&1; then just client-install; else echo "go not found — skipping apo-remote (needed by apo and apo-engine call|tools)"; fi
     @echo "ready — ensure ~/.local/bin is on PATH, then run 'just ollama', 'just index', and 'just mcp'"
