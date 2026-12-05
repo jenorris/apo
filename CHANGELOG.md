@@ -4,6 +4,18 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.40.1] — 2026-12-05
+
+### Fixed
+
+- **`apo replace` never edits frontmatter.** Without `--heading`, the
+  engine's `replace_text` runs over the whole file, so a frontmatter field
+  holding the same text (a `title`, or a copy of a line kept in metadata) was
+  changed too, while the CLI's body-only diff said `NO CHANGE`. When the text
+  also appears in the frontmatter, the CLI now replaces in the body and
+  writes the note back with the frontmatter byte-identical, still guarded by
+  `expected_mtime`. The MCP `replace_text` tool is unchanged.
+
 ## [0.40.0] — 2026-12-05
 
 `apo` becomes a small vault CLI for people and small local models; section
