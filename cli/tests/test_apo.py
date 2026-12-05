@@ -229,6 +229,15 @@ class ReplaceFrontmatterTest(unittest.TestCase):
         self.assertIn("title: Rain", self.note)
 
 
+class TightenListTest(unittest.TestCase):
+    def test_only_list_items_lose_blank_lines(self):
+        self.assertEqual(A.tighten_list("- a\n\n- b\n\n1. c"), "- a\n- b\n1. c")
+
+    def test_mixed_text_is_left_alone(self):
+        for text in ("Intro\n\n- a\n\n- b", "- a\n\n  continued\n- b", "- only one"):
+            self.assertEqual(A.tighten_list(text), text)
+
+
 class McpTest(unittest.TestCase):
     def setUp(self):
         self.ops = A.Ops(A.Scope("grid", ["scratch/omp-trial"]))

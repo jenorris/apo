@@ -206,7 +206,7 @@ class Ops:
         rel = self.s.rel(path)
         if position not in ("start", "end"):
             raise ApoError("position must be 'start' or 'end'")
-        body = (text or "").strip("\n")
+        body = tighten_list((text or "").strip("\n"))
         if not body.strip():
             raise ApoError("text is empty")
         if not heading and self._raw(rel)[0] is None:
@@ -265,7 +265,7 @@ class Ops:
         rel = self.s.rel(path)
         if not heading:
             raise ApoError("heading is required (rewrite_section only replaces one section's body)")
-        body = (text or "").strip("\n")
+        body = tighten_list((text or "").strip("\n"))
         if not body.strip():
             raise ApoError("text is empty; refusing to blank a section")
         if re.match(r"^#{1,6}\s", body):
@@ -278,6 +278,22 @@ class Ops:
         if heading:
             args["heading"] = heading
         return apo_call("read_note", args).get("content", "")
+
+
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
+
+
+def tighten_list(text: str) -> str:
+    """A text that is only list items loses the blank lines between them.
+
+    Small models often send `- a\n\n- b`, which makes a loose list. When every
+    non-blank line is a list item the blank lines carry no meaning, so they go;
+    any other text (paragraphs, nested continuation lines) is left as sent.
+    """
+    lines = [ln for ln in text.split("\n") if ln.strip()]
+    if len(lines) > 1 and all(_LIST_ITEM_RE.match(ln) for ln in lines):
+        return "\n".join(lines)
+    return text
 
 
 def split_frontmatter(text: str) -> tuple[str, str]:
