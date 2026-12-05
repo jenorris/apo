@@ -238,6 +238,19 @@ class Ops:
         if not variants:
             where = f" under '{heading}'" if heading else ""
             raise ApoError(f"'{find}' not found in {rel}{where}" + (" (matching is case-sensitive; ignore_case / -i turns that off)" if not ignore_case else ""))
+        what = f"replaced '{find}' → '{replace}'"
+        if not heading:
+            # The engine's unscoped replace_text runs over the whole file, frontmatter
+            # included. This CLI never edits frontmatter, so when the text also appears
+            # there, replace in the body here and write the frontmatter back unchanged.
+            raw, _ = self._raw(rel)
+            fm, body = split_frontmatter(raw or "")
+            if any(v in fm for v in variants):
+                for variant, n in variants.items():
+                    body = body.replace(variant, replace, n if all else 1)
+                    if not all:
+                        break
+                return self._write(rel, "write_note", {"content": fm + body}, what)
         ops = []
         for variant, n in variants.items():
             op = {"op": "replace_text", "find": variant, "replace": replace, "count": n if all else 1}
@@ -246,7 +259,7 @@ class Ops:
             ops.append(op)
             if not all:
                 break
-        return self._write(rel, "patch_note", {"ops": ops}, f"replaced '{find}' → '{replace}'")
+        return self._write(rel, "patch_note", {"ops": ops}, what)
 
     def rewrite_section(self, path: str, heading: str, text: str) -> str:
         rel = self.s.rel(path)
@@ -267,13 +280,18 @@ class Ops:
         return apo_call("read_note", args).get("content", "")
 
 
-def strip_frontmatter(text: str) -> str:
-    """Body only: the engine bumps frontmatter (e.g. timestamp) on writes, which is noise here."""
+def split_frontmatter(text: str) -> tuple[str, str]:
+    """(frontmatter block including both `---` lines, body); ("", text) if none."""
     if text.startswith("---\n"):
         end = text.find("\n---\n", 4)
         if end != -1:
-            return text[end + 5:]
-    return text
+            return text[: end + 5], text[end + 5:]
+    return "", text
+
+
+def strip_frontmatter(text: str) -> str:
+    """Body only: the engine bumps frontmatter (e.g. timestamp) on writes, which is noise here."""
+    return split_frontmatter(text)[1]
 
 
 def render_diff(rel: str, before: str, after: str, what: str) -> str:

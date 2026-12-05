@@ -186,6 +186,49 @@ class InsertTest(unittest.TestCase):
             self.ops.insert("n.md", "x", heading="H")
 
 
+class ReplaceFrontmatterTest(unittest.TestCase):
+    """An unscoped replace never edits frontmatter, even when the text appears there."""
+
+    NOTE = '---\nactivation: "<x:1.0>"\ntitle: Rain\n---\n\n# Rain\n\n<x:1.0>\n'
+
+    def setUp(self):
+        self.note = self.NOTE
+        self.calls: list[tuple[str, dict]] = []
+
+        def fake(tool, args):
+            self.calls.append((tool, args))
+            if tool == "read_note":
+                if args.get("raw"):
+                    return {"content": self.note, "mtime": 1.0}
+                return {"content": A.strip_frontmatter(self.note)}
+            if tool == "write_note":
+                self.note = args["content"]
+            elif tool == "patch_note":
+                for op in args["ops"]:  # mimic the engine: whole file, frontmatter included
+                    self.note = self.note.replace(op["find"], op["replace"], op["count"])
+            return {"ok": True}
+
+        self._orig = A.apo_call
+        A.apo_call = fake
+        self.ops = A.Ops(A.Scope("v", ["."], ["."]))
+
+    def tearDown(self):
+        A.apo_call = self._orig
+
+    def test_text_also_in_frontmatter_changes_body_only(self):
+        out = self.ops.replace_text("n.md", "<x:1.0>", "<x:0.8>")
+        self.assertIn("+<x:0.8>", out)
+        self.assertIn('activation: "<x:1.0>"', self.note)
+        self.assertIn("\n<x:0.8>\n", self.note)
+        self.assertEqual(self.calls[-2][0], "write_note")
+        self.assertEqual(self.calls[-2][1]["expected_mtime"], 1.0)
+
+    def test_text_only_in_body_uses_engine_replace(self):
+        self.ops.replace_text("n.md", "# Rain", "# Storm")
+        self.assertIn("patch_note", [c[0] for c in self.calls])
+        self.assertIn("title: Rain", self.note)
+
+
 class McpTest(unittest.TestCase):
     def setUp(self):
         self.ops = A.Ops(A.Scope("grid", ["scratch/omp-trial"]))
