@@ -35,6 +35,14 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   under service `apo-engine` with `apo.*` attributes since 0.39.0 (they were
   `apo-mcp` and unprefixed names under the removed forwarder).
 
+- **Lint rule `format.block_spacing`** (info, auto-fixed on write like
+  `format.trailing_ws`): one blank line before and after each ATX heading,
+  runs of blank lines collapsed to one, no blank lines at EOF. `.md` only;
+  frontmatter, fenced code, and blank runs inside indented code are left as
+  they are, and paragraph/list boundaries are not touched. Never adds, drops
+  or reorders a non-blank line (checked over the atlas, grid and family
+  vaults: 655 of 1,756 notes get normalized on their next write).
+
 ### Fixed
 
 - **Section edits keep Markdown spacing.** `append`/`prepend` under a heading

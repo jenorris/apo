@@ -330,3 +330,52 @@ class FlawsWriteIntegration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BlockSpacingTest(unittest.TestCase):
+    fix = staticmethod(note_lint.apply_block_spacing_fix)
+
+    def test_blank_line_around_headings(self):
+        self.assertEqual(self.fix("# T\nintro\n## A\ntext\n"), "# T\n\nintro\n\n## A\n\ntext\n")
+
+    def test_blank_runs_collapse_and_eof_blanks_drop(self):
+        self.assertEqual(self.fix("a\n\n\n\nb\n\n\n"), "a\n\nb\n")
+
+    def test_tight_paragraph_then_list_is_left_alone(self):
+        doc = "Steps:\n- one\n- two\n"
+        self.assertEqual(self.fix(doc), doc)
+
+    def test_fenced_code_is_content(self):
+        doc = "## A\n\n```sh\n# not a heading\n\n\necho hi\n```\n"
+        self.assertEqual(self.fix(doc), doc)
+
+    def test_unclosed_fence_keeps_trailing_blanks(self):
+        doc = "~~~\ncode\n\n\n"
+        self.assertEqual(self.fix(doc), doc)
+
+    def test_indented_code_blank_runs_kept(self):
+        doc = "text\n\n    line one\n\n\n    line two\n"
+        self.assertEqual(self.fix(doc), doc)
+
+    def test_frontmatter_untouched_and_tags_are_not_headings(self):
+        doc = "---\ntitle: x\n\n\nnote: y\n---\n\n#tag at line start\nmore\n"
+        self.assertEqual(self.fix(doc), doc)
+
+    def test_heading_at_body_start_needs_no_blank_before(self):
+        self.assertEqual(self.fix("---\nt: 1\n---\n# T\nx\n"), "---\nt: 1\n---\n# T\n\nx\n")
+
+    def test_idempotent_and_final_newline_left_to_trailing_ws(self):
+        once = self.fix("# T\nx")
+        self.assertEqual(once, "# T\n\nx")
+        self.assertEqual(self.fix(once), once)
+
+    def test_only_markdown_paths_are_flagged(self):
+        bad = "# T\nx\n"
+        self.assertTrue(note_lint.detect_block_spacing(bad, path="n.md"))
+        self.assertFalse(note_lint.detect_block_spacing(bad, path="n.yaml"))
+
+    def test_auto_fix_applies_both_rules(self):
+        text, flaws = note_lint.apply_auto_fixes("# T  \nx", path="n.md")
+        self.assertEqual(text, "# T\n\nx\n")
+        self.assertEqual({f["code"] for f in flaws}, {"format.trailing_ws", "format.block_spacing"})
+        self.assertTrue(all(f.get("status") == "fixed" for f in flaws))

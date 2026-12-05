@@ -290,6 +290,115 @@ def apply_trailing_ws_fix(content: str) -> str:
     return fixed
 
 
+_ATX_HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+def _frontmatter_end(lines: list[str]) -> int:
+    """Index of the first line after a leading ``---`` frontmatter block (0 if none)."""
+    if not lines or lines[0].strip() != "---":
+        return 0
+    for j in range(1, len(lines)):
+        if lines[j].strip() in ("---", "..."):
+            return j + 1
+    return 0
+
+
+def _is_indented_code(line: str) -> bool:
+    return line.startswith("    ") or line.startswith("\t")
+
+
+def apply_block_spacing_fix(content: str) -> str:
+    """One blank line around ATX headings, no runs of blank lines, none at EOF.
+
+    Purely cosmetic in CommonMark: blank lines around a heading and the length
+    of a blank run never change the rendered output. Fenced code, frontmatter,
+    and blank runs inside indented code blocks are left exactly as they are.
+    Paragraph/list boundaries are not touched (a list may legitimately follow a
+    paragraph directly).
+    """
+    if not content:
+        return content
+    had_nl = content.endswith("\n")
+    lines = content.split("\n")
+    if had_nl:
+        lines.pop()
+    start = _frontmatter_end(lines)
+    out = lines[:start]
+
+    fence: str | None = None
+    pending: list[str] = []  # blank lines waiting for the next block
+    prev: str | None = None  # last emitted non-blank line in the body
+    prev_heading = False
+    for ln in lines[start:]:
+        if fence is not None:
+            out.extend(pending)
+            pending = []
+            out.append(ln)
+            close = ln.strip()
+            if close and set(close) == {fence[0]} and len(close) >= len(fence):
+                fence = None
+            prev, prev_heading = ln, False
+            continue
+        if not ln.strip():
+            pending.append(ln)
+            continue
+        heading = bool(_ATX_HEADING_RE.match(ln))
+        if prev is None:
+            gap = pending[:1]
+        elif pending and len(pending) > 1 and _is_indented_code(prev) and _is_indented_code(ln):
+            gap = pending  # blank lines inside an indented code block are content
+        elif heading or prev_heading:
+            gap = pending[:1] or [""]
+        else:
+            gap = pending[:1]
+        out.extend(gap)
+        pending = []
+        out.append(ln)
+        m = _FENCE_OPEN_RE.match(ln)
+        if m:
+            fence = m.group(1)
+        prev, prev_heading = ln, heading
+    # Blank lines at EOF are dropped; an unclosed fence keeps them as content.
+    if fence is not None:
+        out.extend(pending)
+    fixed = "\n".join(out)
+    return fixed + "\n" if had_nl else fixed  # the final newline is trailing_ws's job
+
+
+def detect_block_spacing(
+    content: str,
+    *,
+    path: str,
+    vault: str = "",
+) -> list[Flaw]:
+    if not path.lower().endswith(".md"):
+        return []
+    if apply_block_spacing_fix(content) == content:
+        return []
+    return [
+        Flaw(
+            code="format.block_spacing",
+            severity="info",
+            path=path,
+            vault=vault or None,
+            remediation="auto",
+            message="headings need one blank line before and after; runs of blank lines collapse to one",
+        )
+    ]
+
+
+# (detector, fixer) pairs applied in order by apply_auto_fixes.
+_AUTO_FIXES = (
+    (detect_trailing_ws, apply_trailing_ws_fix),
+    (detect_block_spacing, apply_block_spacing_fix),
+)
+
+
+def detect_format(content: str, *, path: str, vault: str = "") -> list[Flaw]:
+    return [f for detect, _ in _AUTO_FIXES for f in detect(content, path=path, vault=vault)]
+
+
 def apply_auto_fixes(
     content: str,
     *,
@@ -302,19 +411,21 @@ def apply_auto_fixes(
     Returns (possibly rewritten content, flaws with status=fixed when applied).
     """
     if not enabled:
-        return content, [f.as_dict() for f in detect_trailing_ws(content, path=path, vault=vault)]
-    found = detect_trailing_ws(content, path=path, vault=vault)
-    if not found:
-        return content, []
-    fixed = apply_trailing_ws_fix(content)
-    if fixed == content:
-        return content, [f.as_dict() for f in found]
+        return content, [f.as_dict() for f in detect_format(content, path=path, vault=vault)]
+    text = content
     out_flaws: list[dict[str, Any]] = []
-    for f in found:
-        d = f.as_dict()
-        d["status"] = "fixed"
-        out_flaws.append(d)
-    return fixed, out_flaws
+    for detect, fix in _AUTO_FIXES:
+        found = detect(text, path=path, vault=vault)
+        if not found:
+            continue
+        fixed = fix(text)
+        for f in found:
+            d = f.as_dict()
+            if fixed != text:
+                d["status"] = "fixed"
+            out_flaws.append(d)
+        text = fixed
+    return text, out_flaws
 
 
 def _parse_fm_scalars(content: str, rel: str) -> dict[str, Any]:
@@ -881,7 +992,7 @@ def lint_note(
             flaws_out.extend(fixed)
         else:
             flaws_out.extend(
-                f.as_dict() for f in detect_trailing_ws(text, path=path, vault=vault)
+                f.as_dict() for f in detect_format(text, path=path, vault=vault)
             )
         from apo_engine.note_format import is_mmd_note
 
