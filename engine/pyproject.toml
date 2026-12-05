@@ -78,6 +78,10 @@ apo-mcp = "apo_engine.mcp.server:main"
 # collision between the two backends. The Go network client (../client/),
 # which used to reserve the bare `apo` name for itself over MCP-over-HTTP,
 # is renamed `apo-remote` to free this name up — see ../client/README.md.
+#
+# Vault-CLI pass (Unreleased): `just link-bins` no longer puts this script on
+# PATH. The `apo` on PATH is the stdlib vault CLI (../cli/apo.py); this entry
+# point stays installed in the venv for anyone calling it directly.
 apo = "apo_engine.cli_apo:main"
 
 [tool.setuptools.packages.find]

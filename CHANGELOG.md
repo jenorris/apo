@@ -4,7 +4,30 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+### Added
+
+- **`apo` is now the vault CLI** (`cli/apo.py`, stdlib). Five prose operations
+  (search, read with `--outline`, insert, replace, rewrite) and nothing else:
+  no whole-note overwrite, move, delete or frontmatter. The vault comes from
+  `--vault`, then `$APO_VAULT`, then the registered vault whose root contains
+  the current directory. Otherwise it refuses instead of using the server's
+  default vault. `apo vault` prints which vault it picked and why. Every write
+  passes the pre-read mtime as `expected_mtime` and prints the actual body
+  diff, or `NO CHANGE`. `apo mcp --vault V --write-prefix P` serves the same
+  five tools over stdio MCP for agent harnesses such as omp.
+- **`apo-engine call` / `apo-engine tools`** hand off to the Go client for raw
+  MCP access to the running server.
+- **`just client-install`** builds the Go client as `apo-remote`;
+  **`just link-bins`** refreshes PATH links without a `uv sync`;
+  **`just cli-test`** runs the vault CLI's tests.
+
 ### Changed
+
+- **`apo call` / `apo tools` are deprecated.** They still work, forwarding to
+  `apo-remote` with a notice on stderr; use `apo-engine call|tools`.
+- **`just setup` no longer links the Python unified `apo`** (`cli_apo`) onto
+  PATH; it stays in the venv. Its jobs are covered by `apo` (prose ops),
+  `apo-local` (full note verbs) and `apo-engine` (admin).
 
 - **`just setup` installs the `otlp` extra.** A re-sync no longer removes the
   span exporter from a desk that sets `APO_METRICS_BACKEND=otlp|both`. The

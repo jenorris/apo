@@ -27,9 +27,25 @@ default:
 setup:
     command -v uv >/dev/null 2>&1 || { echo "uv not found on PATH — install it first (e.g. brew install uv)"; exit 1; }
     cd engine && uv sync --locked --extra mcp --extra dev --extra otlp
-    mkdir -p "${HOME}/.local/bin"
-    for bin in apo apo-engine apo-local apo-mcp; do ln -sfn "{{ justfile_directory() }}/engine/.venv/bin/$bin" "${HOME}/.local/bin/$bin"; done
+    just link-bins
+    @if command -v go >/dev/null 2>&1; then just client-install; else echo "go not found — skipping apo-remote (needed by apo and apo-engine call|tools)"; fi
     @echo "ready — ensure ~/.local/bin is on PATH, then run 'just ollama', 'just index', and 'just mcp'"
+
+# PATH links only (no uv sync). Naming: `apo` = the vault CLI (cli/apo.py);
+# `apo-engine` = admin/index + raw MCP (`apo-engine call|tools`); `apo-remote` =
+# the Go MCP client both of those use; `apo-local`/`apo-mcp` unchanged.
+link-bins:
+    mkdir -p "${HOME}/.local/bin"
+    for bin in apo-engine apo-local apo-mcp; do ln -sfn "{{ justfile_directory() }}/engine/.venv/bin/$bin" "${HOME}/.local/bin/$bin"; done
+    ln -sfn "{{ justfile_directory() }}/cli/apo.py" "${HOME}/.local/bin/apo"
+
+# Build the Go MCP client (client/) onto PATH as apo-remote.
+client-install:
+    cd client && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$(git describe --tags --always)" -o "${HOME}/.local/bin/apo-remote" .
+
+# Vault CLI tests (stdlib, offline).
+cli-test:
+    cd cli && python3 -m unittest discover -s tests
 
 # Re-sync the locked environment and refresh PATH links.
 tool-reinstall:

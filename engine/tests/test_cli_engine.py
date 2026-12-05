@@ -121,3 +121,25 @@ class CliIndexWatcherSafetyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CliRemotePassthroughTest(unittest.TestCase):
+    """`apo-engine call|tools` hand off to apo-remote before argparse sees them."""
+
+    def test_call_execs_remote_with_args_untouched(self):
+        argv = ["call", "read_note", "--args", '{"path":"x.md"}']
+        with mock.patch.dict("os.environ", {"APO_REMOTE_BIN": "apo-remote-test"}), \
+                mock.patch("os.execvp") as execvp:
+            cli.main(argv)
+        execvp.assert_called_once_with("apo-remote-test", ["apo-remote-test", *argv])
+
+    def test_missing_remote_is_127_with_hint(self):
+        with mock.patch.dict("os.environ", {"APO_REMOTE_BIN": "/nonexistent/apo-remote"}), \
+                mock.patch("sys.stderr") as err:
+            rc = cli.main(["tools"])
+        self.assertEqual(rc, 127)
+        self.assertIn("client-install", "".join(c.args[0] for c in err.write.call_args_list))
+
+    def test_other_commands_still_parse_normally(self):
+        with self.assertRaises(SystemExit):
+            cli.main(["no-such-command"])

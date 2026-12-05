@@ -226,14 +226,22 @@ separate memorizing:
 4. watcher re-embeds                        → next search/filter sees the change
 ```
 
-CLI equivalent while you are wiring things up (via `just`, `apo`, or directly — `apo-local`
-search / `apo-engine stats` share the same `ops.search`/`ops.stats` backend as the MCP tools
-now, so the JSON shape matches):
+CLI equivalents. Three commands, by job:
+
+- **`apo`**: the vault CLI ([cli/](cli/README.md)). Five prose operations (search, read,
+  insert, replace, rewrite) against the vault containing the current directory (or
+  `--vault` / `$APO_VAULT`; it never falls back to the server's default vault). Every
+  write returns the actual diff. `apo mcp` serves the same five ops to agent harnesses.
+- **`apo-engine`**: admin and index ops, plus raw MCP access to the running server
+  (`apo-engine tools`, `apo-engine call <tool> --args '<json>'`, via the Go client
+  `apo-remote` from `just client-install`).
+- **`apo-local`**: the full note-verb set in-process, JSON out, no server needed.
 
 ```bash
-just search "quarterly planning"    # == apo search "quarterly planning" (apo-local backend)
-just stats                          # == apo engine stats
-apo search "quarterly planning"     # note-verb search — mirrors search_notes, folder=/vaults=/etc.
+cd ~/vault/areas && apo search "quarterly planning"   # vault from cwd
+apo-engine stats                                       # == just stats
+apo-engine call search_notes --args '{"query":"quarterly planning","vault":"atlas"}'
+apo-local search "quarterly planning"                  # in-process, JSON (== just search)
 ```
 
 Prefer `append_note` / `patch_note` over full-file `write_note` for day-to-day edits.

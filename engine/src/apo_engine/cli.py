@@ -400,10 +400,36 @@ def _cmd_desk_project(args) -> int:
     return 0 if out.get("ok") else 1
 
 
+# Raw MCP access lives with the admin CLI, not the vault CLI: `apo-engine call
+# <tool> --args '<json>'` / `apo-engine tools` hand off to the Go MCP client
+# (`apo-remote`, built by `just client-install`). `apo` itself is the
+# vault-scoped prose CLI (cli/apo.py) and only forwards these with a
+# deprecation notice.
+REMOTE_VERBS = frozenset({"call", "tools"})
+
+
+def _exec_remote(argv: list[str]) -> int:
+    binary = os.environ.get("APO_REMOTE_BIN", "apo-remote")
+    try:
+        os.execvp(binary, [binary, *argv])
+    except FileNotFoundError:
+        print(
+            f"apo-engine: {binary} not found — build it with `just client-install` in the Apo repo",
+            file=sys.stderr,
+        )
+        return 127
+    return 0  # pragma: no cover - execvp does not return on success
+
+
 def main(argv: list[str] | None = None) -> int:
+    args_in = sys.argv[1:] if argv is None else list(argv)
+    if args_in and args_in[0] in REMOTE_VERBS:
+        return _exec_remote(args_in)
     p = argparse.ArgumentParser(
         prog="apo-engine",
         description="Local semantic search over a markdown vault.",
+        epilog="Raw MCP access: `apo-engine tools` lists the running server's tools; "
+        "`apo-engine call <tool> --args '<json>'` calls one (via apo-remote).",
     )
     p.add_argument(
         "--version",

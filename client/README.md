@@ -20,9 +20,16 @@ in-process to `apo-engine`/`apo-local` and is the more commonly reached-for
 tool day to day. This binary — a separate compiled artifact with next to no
 adoption yet — gives the short name up and becomes `apo-remote`.
 
+**Who uses it now:** the vault CLI `apo` (`../cli/apo.py`) and
+`apo-engine call|tools` both shell out to `apo-remote`, so it is a required
+piece of a local install, built by `just client-install` (also run by `just
+setup` when `go` is on PATH). `APO_REMOTE_BIN` overrides the binary name.
+
 ## Install
 
 ```bash
+just client-install            # builds to ~/.local/bin/apo-remote
+# or by hand:
 cd client
 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$(git describe --tags --always)" -o /usr/local/bin/apo-remote .
 ```
