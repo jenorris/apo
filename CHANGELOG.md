@@ -4,6 +4,16 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.40.2] — 2026-12-05
+
+### Fixed
+
+- **List text stays a tight list.** Small models often send list items
+  separated by blank lines (`- a`, blank, `- b`), which makes a loose list.
+  When every non-blank line of the text is a list item, `insert` and
+  `rewrite_section` in the vault CLI and `apo mcp` drop the blank lines
+  between them. Text with paragraphs or continuation lines is left as sent.
+
 ## [0.40.1] — 2026-12-05
 
 ### Fixed
