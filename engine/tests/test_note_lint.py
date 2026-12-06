@@ -326,6 +326,7 @@ class FlawsWriteIntegration(unittest.TestCase):
         self.assertEqual(path.read_text(encoding="utf-8"), raw)
         out = self.ops.vault_op("lint", fix=True, confirm=True, limit=50)
         self.assertTrue(out["ok"], out)
+        self.assertIn("vault.lint_fix", out.get("deprecated", []))  # 0.45: route moves to apo_admin lint_fix
         self.assertEqual(path.read_text(encoding="utf-8"), "---\ntitle: S\n---\n# H\n\nbody\n")
 
     def test_read_note_lint_opt_in(self):
