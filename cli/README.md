@@ -11,6 +11,12 @@ it reaches the engine through the Go client `apo-remote` (`just client-install`)
 | `apo replace PATH FIND REPLACE [-i] [--first] [--heading H]` | `patch_note` `replace_text` | exact wording swaps; counts occurrences itself (the engine has no replace-all) |
 | `apo insert PATH [--heading H] [--position start\|end] --text T` | `append_note` | add text under a heading or at the end; never removes anything |
 | `apo rewrite PATH HEADING --text T` | `patch_note` `replace_section` | replace one section's body; refuses empty text or a stray heading line |
+| `apo read PATH -n [--heading H]` | `read_note` | fields, numbered body lines (for `lines`), and each dated list's direction |
+| `apo lines PATH START [END] --text T` / `--delete` | `write_note` | replace or delete body lines by number (frontmatter kept byte-identical) |
+| `apo insert PATH --after LINE --text T` | `write_note` | add text after the one line matching LINE, no heading needed (after a list item it becomes the next item, renumbered) |
+| `apo add PATH HEADING --text ITEM [--position auto\|first\|last]` | `write_note` | add an item to the list or table under HEADING; dated lists keep their order (see below) |
+| `apo field PATH [NAME [VALUE]] [--add] [--remove]` | `patch_note` `set_field` | show fields; set one (VALUE parsed as JSON when it can be); `--add` appends to a list |
+| `apo ls FOLDER [QUERY] [-f FIELD ...]` | `filter_notes` | list a folder's notes (recursively), grouped by folder, with chosen fields |
 | `apo vault` | | which vault apo would use here, and why |
 
 `--text -` (or omitting `--text`) reads stdin. Deliberately absent: whole-note
@@ -45,8 +51,12 @@ APO_VAULT=atlas apo search "quarterly planning"   # from anywhere
 
 ## For agents: `apo mcp`
 
-A stdio MCP server exposing the same five operations as tools (`search`,
-`read`, `replace_text`, `insert`, `rewrite_section`) with flat schemas. It is
+A stdio MCP server exposing the same operations as tools (`search`, `read`,
+`add_item`, `insert`, `edit_lines`, `replace_text`, `rewrite_section`, `set_field`) with
+flat schemas. `read` always numbers lines here, and a line edit is refused
+until the model has read the note's current state, so it never edits by stale
+line numbers. `--lock-field NAME` (repeatable) keeps fields another tool
+maintains out of `set_field`. It is
 pinned to one vault (`--vault` or `$APO_VAULT`, never guessed from cwd), with
 writes confined to `--write-prefix` folders (`.` = whole vault) and reads to
 `--read-prefix` (default whole vault). For omp, in a project's
@@ -87,4 +97,49 @@ call|tools`.
 
 ```sh
 just cli-test      # offline: scope, vault resolution, diffs, MCP protocol, the call shim
+```
+
+## Dated lists
+
+`add_item` (and `apo add`) decide where an item goes, so a model never has to:
+
+- An item's date is the first date anywhere in it: `2026-12-04` (optionally with
+  a time), `Dec 4, 2026` or `4 December 2026`.
+- A list's direction is the majority of its neighbouring dated pairs. Items
+  outside the longest run already in that order are reported as out of order;
+  `read` reports every dated list's direction and its out-of-order lines.
+- When a list has too few dates to tell, the default comes from the note's OKF
+  type profile, then the vault's OKF contract, then oldest first:
+
+  ```yaml
+  # system/contracts/okf-contract.schema.yaml
+  dated_lists: oldest_first          # vault default: oldest_first | newest_first
+  type_profiles:
+    Changelog:
+      dated_lists: newest_first
+  ```
+
+- A same-day item goes on the newest side. A month-name date added to a list
+  whose dates are all ISO is rewritten as ISO.
+- In MCP mode, `insert` refuses list items and dated lines where a list
+  exists, and names the section to give `add_item`.
+
+Every MCP tool name also works as a CLI command (`apo add_item`, `apo set_field`, ...).
+
+## Computed fields and field types
+
+A type profile in the vault's OKF contract can declare fields built from
+others, and field types. `set_field` refuses to set a computed field, and
+recomputes it, and the section that mirrors it, whenever an input changes:
+
+```yaml
+type_profiles:
+  lora:
+    computed:
+      activation:
+        template: "<lora:{lora}:{weight|float}>[ <trigger:{trigger}>]"   # [...] only if its fields are set
+        section: Activate                                                # keep this section equal to it
+    field_types:
+      weight: number     # "0.8" is stored as 0.8; non-numbers are refused
+      trigger: text      # a list is joined with ", "
 ```

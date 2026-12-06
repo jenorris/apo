@@ -3,6 +3,7 @@
 No apo-engine needed; engine-backed behaviour is covered by the smoke run in README.
 Run: python3 -m unittest discover -s tests
 """
+import json
 import os
 import sys
 import tempfile
@@ -238,6 +239,440 @@ class TightenListTest(unittest.TestCase):
             self.assertEqual(A.tighten_list(text), text)
 
 
+class LineAndFieldOpsTest(unittest.TestCase):
+    """Numbered reads, line edits with the stale-number guard, insert-after-line, fields."""
+
+    NOTE = "---\ntitle: T\ntrigger: x\n---\n\n# T\n\nline a\nline b\n\n## S\n\n- one\n"
+
+    def setUp(self):
+        self.note, self.mtime = self.NOTE, 1.0
+
+        def fields():
+            fm, _ = A.split_frontmatter(self.note)
+            out = {}
+            for ln in fm.split("\n")[1:-2]:
+                k, _, v = ln.partition(": ")
+                out[k] = json.loads(v) if v[:1] in "[\"0123456789tf" and v not in ("x",) and not v.isalpha() else v
+            return out
+
+        def write_fields(d):
+            _, body = A.split_frontmatter(self.note)
+            self.note = "---\n" + "".join(f"{k}: {json.dumps(v) if not isinstance(v, str) else v}\n" for k, v in d.items()) + "---\n" + body
+
+        def fake(tool, args):
+            if tool == "read_note":
+                if args.get("raw"):
+                    return {"content": self.note, "mtime": self.mtime}
+                return {"frontmatter": fields(), "content": A.strip_frontmatter(self.note)}
+            if args.get("expected_mtime") not in (None, self.mtime):
+                raise A.ApoError("stale_write")
+            if tool == "write_note":
+                self.note = args["content"]
+            elif tool == "patch_note":
+                d = fields()
+                for op in args["ops"]:
+                    if op["op"] == "set_field":
+                        d[op["field"]] = op["value"]
+                    elif op["op"] == "delete_field":
+                        d.pop(op["field"], None)
+                write_fields(d)
+            self.mtime += 1
+            return {"ok": True}
+
+        self._orig = A.apo_call
+        A.apo_call = fake
+        self.ops = A.Ops(A.Scope("v", ["."], ["."], ["trigger"]), guard_lines=True)
+
+    def tearDown(self):
+        A.apo_call = self._orig
+
+    def body(self):
+        return A.strip_frontmatter(self.note)
+
+    def test_read_numbers_body_lines_and_shows_fields(self):
+        out = self.ops.read("n.md", numbered=True)
+        self.assertIn('title: "T"', out)
+        self.assertIn("   3| line a", out)
+        self.assertIn("   1| # T", out)
+        sec = self.ops.read("n.md", "S", numbered=True)
+        self.assertIn("   6| ## S", sec)
+        self.assertNotIn("line a", sec)
+
+    def test_edit_needs_a_read_first(self):
+        with self.assertRaises(A.ApoError):
+            self.ops.edit_lines("n.md", 3, None, "line A")
+
+    def test_same_count_edit_keeps_numbers_valid(self):
+        self.ops.read("n.md", numbered=True)
+        self.ops.edit_lines("n.md", 3, None, "line A")
+        self.ops.edit_lines("n.md", 4, None, "line B")  # no re-read needed
+        self.assertIn("line A\nline B\n", self.body())
+
+    def test_count_change_requires_a_new_read(self):
+        self.ops.read("n.md", numbered=True)
+        out = self.ops.edit_lines("n.md", 3, 4, "")
+        self.assertIn("read the note again", out)
+        self.assertNotIn("line a", self.body())
+        with self.assertRaises(A.ApoError):
+            self.ops.edit_lines("n.md", 3, None, "x")
+
+    def test_edit_out_of_range(self):
+        self.ops.read("n.md", numbered=True)
+        with self.assertRaises(A.ApoError):
+            self.ops.edit_lines("n.md", 40, None, "x")
+
+    def test_insert_after_anchor_spacing(self):
+        self.ops.insert_after("n.md", "line b", "A new paragraph.")
+        self.assertIn("line b\n\nA new paragraph.\n\n## S", self.body())
+        self.ops.insert_after("n.md", "- one", "- two")
+        self.assertTrue(self.body().endswith("- one\n- two\n"))
+
+    def test_insert_after_a_numbered_item_becomes_the_next_item(self):
+        self.note = "---\ntitle: T\n---\n## Steps\n\n1. Load\n2. Set 8 steps\n3. Render\n\nDone.\n"
+        self.ops.insert_after("n.md", "2. Set 8 steps", "3. Upscale 2x")
+        self.assertIn("1. Load\n2. Set 8 steps\n3. Upscale 2x\n4. Render\n\nDone.", self.body())
+        self.ops.insert_after("n.md", "4. Render", "Save")
+        self.assertIn("4. Render\n5. Save\n\nDone.", self.body())
+
+    def test_insert_after_anchor_errors(self):
+        with self.assertRaises(A.ApoError) as e:
+            self.ops.insert_after("n.md", "line", "x")  # two lines contain it
+        self.assertIn("matches 2 lines", str(e.exception))
+        with self.assertRaises(A.ApoError):
+            self.ops.insert_after("n.md", "nowhere to be found", "x")
+
+    def test_fields_set_change_remove_and_locked(self):
+        self.assertIn("added field 'status'", self.ops.set_field("n.md", "status", "draft"))
+        self.assertIn('"draft" → "done"', self.ops.set_field("n.md", "status", "done"))
+        self.assertIn("removed field 'status'", self.ops.set_field("n.md", "status", action="remove"))
+        with self.assertRaises(A.ApoError):
+            self.ops.set_field("n.md", "trigger", "y")
+
+    def test_add_to_a_list_field_keeps_existing_items(self):
+        self.ops.set_field("n.md", "tags", ["a", "b"])
+        self.assertIn('["a", "b"] → ["a", "b", "c"]', self.ops.set_field("n.md", "tags", "c", action="add"))
+        self.assertIn("NO CHANGE", self.ops.set_field("n.md", "tags", "a", action="add"))
+        with self.assertRaises(A.ApoError):
+            self.ops.set_field("n.md", "title", "x", action="add")
+
+    def test_field_change_does_not_invalidate_line_numbers(self):
+        self.ops.read("n.md", numbered=True)
+        self.ops.set_field("n.md", "status", "draft")
+        self.ops.edit_lines("n.md", 3, None, "line A")
+        self.assertIn("line A", self.body())
+
+    def test_heading_span_ignores_fenced_code(self):
+        lines = ["## A", "```", "## not", "```", "x", "## B", "y"]
+        self.assertEqual(A.find_heading_span(lines, "A"), (1, 5))
+        self.assertEqual(A.find_heading_span(lines, "b"), (6, 7))
+
+
+class AddItemTest(unittest.TestCase):
+    """add_item: the tool, not the model, decides where a list item or table row goes."""
+
+    def setUp(self):
+        self.note, self.mtime = "", 1.0
+        self.contract, self.fm = {}, {}
+        A.Ops._contract_cache = None
+
+        def fake(tool, args):
+            if tool == "vault":
+                return {"contracts": {"okf-contract": {"data": self.contract}}}
+            if tool == "read_note":
+                return {"content": self.note, "mtime": self.mtime, "frontmatter": self.fm}
+            if tool == "write_note":
+                self.note = args["content"]
+                self.mtime += 1
+                return {"ok": True}
+            raise AssertionError(tool)
+
+        self._orig = A.apo_call
+        A.apo_call = fake
+        self.ops = A.Ops(A.Scope("v", ["."]), guard_lines=True)
+
+    def tearDown(self):
+        A.apo_call = self._orig
+        A.Ops._contract_cache = None
+
+    def add(self, body, item, heading="Log", position="auto"):
+        self.note = body
+        out = self.ops.add_item("n.md", heading, item, position)
+        return out, self.note
+
+    DESC = "# N\n\n## Log\n\n- 2026-12-04: c\n- 2026-12-02: b\n- 2026-11-28: a\n\n## Next\n\ntext\n"
+    ASC = "# N\n\n## Log\n\n- 2026-11-28: a\n- 2026-12-02: b\n- 2026-12-04: c\n\n## Next\n\ntext\n"
+
+    def test_newest_first_new_item_goes_on_top(self):
+        out, n = self.add(self.DESC, "2026-12-06: d")
+        self.assertIn("## Log\n\n- 2026-12-06: d\n- 2026-12-04: c\n", n)
+        self.assertIn("newest first", out)
+
+    def test_oldest_first_new_item_goes_at_the_bottom(self):
+        _, n = self.add(self.ASC, "- 2026-12-06: d")
+        self.assertIn("- 2026-12-04: c\n- 2026-12-06: d\n\n## Next", n)
+
+    def test_backfill_lands_in_the_middle_both_ways(self):
+        _, n = self.add(self.ASC, "2026-11-30: x")
+        self.assertIn("- 2026-11-28: a\n- 2026-11-30: x\n- 2026-12-02: b", n)
+        _, n = self.add(self.DESC, "2026-11-30: x")
+        self.assertIn("- 2026-12-02: b\n- 2026-11-30: x\n- 2026-11-28: a", n)
+
+    def test_older_than_everything(self):
+        _, n = self.add(self.DESC, "2026-01-01: z")
+        self.assertIn("- 2026-11-28: a\n- 2026-01-01: z\n\n## Next", n)
+        _, n = self.add(self.ASC, "2026-01-01: z")
+        self.assertIn("## Log\n\n- 2026-01-01: z\n- 2026-11-28: a", n)
+
+    def test_same_day_goes_on_the_newest_side(self):
+        _, n = self.add(self.DESC, "2026-12-04: later")
+        self.assertIn("- 2026-12-04: later\n- 2026-12-04: c", n)
+        _, n = self.add(self.ASC, "2026-12-04: later")
+        self.assertIn("- 2026-12-04: c\n- 2026-12-04: later", n)
+
+    def test_dates_anywhere_and_month_names(self):
+        body = "## Log\n\n- Too dark (Dec 4, 2026)\n- Good (2 December 2026)\n- First (2026-11-28)\n"
+        _, n = self.add(body, "Bright, on 2026-12-06")
+        self.assertTrue(n.startswith("## Log\n\n- Bright, on 2026-12-06\n- Too dark"))
+        _, n = self.add(body, "Fog (Nov 30, 2026)")
+        self.assertIn("- Good (2 December 2026)\n- Fog (Nov 30, 2026)\n- First", n)
+
+    def test_a_number_that_is_not_a_date_is_ignored(self):
+        body = "## Log\n\n- seed 20261204 2026-11-28\n- seed 7 2026-12-02\n"
+        _, n = self.add(body, "seed 99 2026-11-30")
+        self.assertIn("2026-11-28\n- seed 99 2026-11-30\n- seed 7", n)
+
+    def test_times_break_same_day_ties(self):
+        body = "## Log\n\n- 2026-12-04 18:00 late\n- 2026-12-04 09:00 early\n"
+        _, n = self.add(body, "2026-12-04 12:30 noon")
+        self.assertIn("18:00 late\n- 2026-12-04 12:30 noon\n- 2026-12-04 09:00", n)
+
+    def test_undated_list_appends_and_first_last_override(self):
+        body = "## Variations\n\n- dawn fog\n- winter snow\n\n## Log\n"
+        _, n = self.add(body, "summer", "Variations")
+        self.assertIn("- winter snow\n- summer\n\n## Log", n)
+        _, n = self.add(body, "midnight", "Variations", "first")
+        self.assertIn("## Variations\n\n- midnight\n- dawn fog", n)
+        _, n = self.add(self.DESC, "2026-12-06: d", position="last")
+        self.assertIn("- 2026-11-28: a\n- 2026-12-06: d", n)
+
+    def test_too_few_dates_uses_oldest_first_by_default(self):
+        out, n = self.add("## Log\n\n- 2026-12-04: only\n", "2026-12-06: new")
+        self.assertIn("- 2026-12-04: only\n- 2026-12-06: new", n)
+        self.assertIn("too few dates to tell; oldest first is the default", out)
+        out, n = self.add("## Log\n\n- 2026-12-04: only\n", "2026-11-01: older")
+        self.assertIn("- 2026-11-01: older\n- 2026-12-04: only", n)
+        out, _ = self.add(self.DESC, "no date here")
+        self.assertIn("has no date", out)
+
+    def test_type_profile_then_vault_contract_set_the_default(self):
+        one = "## Log\n\n- 2026-12-04: only\n"
+        self.contract = {"dated_lists": "newest_first"}
+        out, n = self.add(one, "2026-12-06: new")
+        self.assertIn("- 2026-12-06: new\n- 2026-12-04: only", n)
+        self.assertIn("vault's default", out)
+        A.Ops._contract_cache = None
+        self.contract = {"dated_lists": "newest_first", "type_profiles": {"Prompt": {"dated_lists": "oldest_first"}}}
+        self.fm = {"okf_type": "Prompt"}
+        out, n = self.add(one, "2026-12-06: new")
+        self.assertIn("- 2026-12-04: only\n- 2026-12-06: new", n)
+        self.assertIn("default for Prompt notes", out)
+
+    def test_the_list_itself_beats_the_contract_default(self):
+        self.contract = {"dated_lists": "oldest_first"}
+        _, n = self.add(self.DESC, "2026-12-06: d")
+        self.assertIn("## Log\n\n- 2026-12-06: d\n- 2026-12-04: c", n)
+
+    def test_one_misplaced_item_is_flagged_not_fatal(self):
+        body = "## Log\n\n- 2026-12-09 e\n- 2026-12-04 d\n- 2026-10-01 oops\n- 2026-12-02 c\n- 2026-11-28 b\n"
+        out, n = self.add(body, "2026-12-06 x")
+        self.assertIn("- 2026-12-09 e\n- 2026-12-06 x\n- 2026-12-04 d", n)
+        self.assertIn("out of order: '- 2026-10-01 oops'", out)
+
+    def test_month_name_date_is_rewritten_to_the_lists_iso(self):
+        out, n = self.add(self.DESC, "December 6, 2026 - seed 99")
+        self.assertIn("## Log\n\n- 2026-12-06 - seed 99\n- 2026-12-04", n)
+        self.assertIn("to match the list", out)
+        body = "## Log\n\n- Dec 4, 2026 a\n- Dec 2, 2026 b\n"
+        _, n = self.add(body, "Dec 6, 2026 c")
+        self.assertIn("- Dec 6, 2026 c\n- Dec 4", n)  # list not ISO: left as written
+
+    def test_heading_by_part_of_its_words(self):
+        _, n = self.add(self.ASC.replace("## Log", "## Render log"), "2026-12-06 d", heading="Logs")
+        self.assertIn("- 2026-12-04: c\n- 2026-12-06 d", n)
+        with self.assertRaises(A.ApoError) as e:
+            self.add(self.DESC, "x", heading="Prompt")
+        self.assertIn("The note's headings: 'N', 'Log', 'Next'", str(e.exception))
+
+    def test_read_reports_dated_lists_and_mistakes(self):
+        self.note = "## Log\n\n- 2026-12-09 e\n- 2026-10-01 oops\n- 2026-12-02 c\n- 2026-11-28 b\n\n## V\n\n- a\n- b\n"
+        out = self.ops.read("n.md", numbered=True)
+        self.assertIn("Dated lists (add_item keeps their order): lines 3-6: dated list, newest first; "
+                      "out of order: line 4", out)
+
+    def test_insert_refuses_list_items_and_dated_lines_into_a_list_section(self):
+        self.note = self.DESC
+        for text in ("2026-12-06: d", "- something"):
+            with self.assertRaises(A.ApoError) as e:
+                A.dispatch(self.ops, "insert", {"path": "n.md", "heading": "Log", "text": text})
+            self.assertIn("use add_item", str(e.exception))
+        with self.assertRaises(A.ApoError):
+            A.dispatch(self.ops, "insert", {"path": "n.md", "position": "start", "text": "x"})
+        with self.assertRaises(A.ApoError) as e:  # no heading: still sent to add_item, naming the section
+            A.dispatch(self.ops, "insert", {"path": "n.md", "text": "2026-11-30, seed 12"})
+        self.assertIn("lists under 'Log'", str(e.exception))
+        self.ops.check_not_a_list_item("n.md", None, "A closing paragraph.")  # prose is fine
+
+    def test_numbered_list_is_renumbered_with_its_marker(self):
+        body = "## Steps\n\n1) 2026-11-28 a\n2) 2026-12-02 b\n"
+        _, n = self.add(body, "2026-11-30 x", "Steps")
+        self.assertIn("1) 2026-11-28 a\n2) 2026-11-30 x\n3) 2026-12-02 b", n)
+
+    def test_star_marker_and_continuation_lines_stay_with_their_item(self):
+        body = "## Log\n\n* 2026-11-28 a\n  detail of a\n* 2026-12-02 b\n"
+        _, n = self.add(body, "- 2026-11-30 x")
+        self.assertIn("* 2026-11-28 a\n  detail of a\n* 2026-11-30 x\n* 2026-12-02 b", n)
+
+    def test_loose_list_stays_loose(self):
+        body = "## Log\n\n- 2026-11-28 a\n\n- 2026-12-02 b\n\nAfter the list.\n"
+        _, n = self.add(body, "2026-12-06 c")
+        self.assertIn("- 2026-12-02 b\n\n- 2026-12-06 c\n\nAfter the list.", n)
+
+    def test_list_followed_by_paragraph_in_the_same_section(self):
+        body = "## Log\n\n- 2026-11-28 a\n- 2026-12-02 b\nNot an item.\n"
+        _, n = self.add(body, "2026-12-06 c")
+        self.assertIn("- 2026-12-02 b\n- 2026-12-06 c\nNot an item.", n)
+
+    def test_table_rows_in_date_order_and_column_check(self):
+        body = ("## Log\n\n| Date | Seed | Notes |\n|---|---|---|\n"
+                "| 2026-11-28 | 3 | a |\n| 2026-12-04 | 42 | c |\n\n## Next\n")
+        _, n = self.add(body, "2026-12-02 | 7 | b")
+        self.assertIn("| 2026-11-28 | 3 | a |\n| 2026-12-02 | 7 | b |\n| 2026-12-04", n)
+        with self.assertRaises(A.ApoError) as e:
+            self.add(body, "2026-12-06, 99, too bright")
+        self.assertIn("3 columns (Date | Seed | Notes)", str(e.exception))
+
+    def test_empty_table_gets_its_first_row(self):
+        _, n = self.add("## Log\n\n| Date | Notes |\n|---|---|\n\ntext\n", "2026-12-06 | a")
+        self.assertIn("|---|---|\n| 2026-12-06 | a |\n\ntext", n)
+
+    def test_section_without_a_list_starts_one(self):
+        out, n = self.add("## Log\n\nSome intro.\n\n## Next\n", "2026-12-06 a")
+        self.assertIn("Some intro.\n\n- 2026-12-06 a\n\n## Next", n)
+        self.assertIn("no list", out)
+
+    def test_list_in_a_code_fence_or_a_subsection_is_not_used(self):
+        body = "## Log\n\n```\n- not a list\n```\n\n- 2026-11-28 a\n- 2026-12-02 b\n"
+        _, n = self.add(body, "2026-12-06 c")
+        self.assertIn("```\n- not a list\n```", n)
+        self.assertIn("- 2026-12-02 b\n- 2026-12-06 c", n)
+
+    def test_duplicate_is_no_change(self):
+        out, n = self.add(self.DESC, "- 2026-12-02:  B")
+        self.assertIn("NO CHANGE", out)
+        self.assertEqual(n, self.DESC)
+
+    def test_missing_heading_suggests(self):
+        with self.assertRaises(A.ApoError) as e:
+            self.add(self.DESC, "x", heading="Logbook")
+        self.assertIn("did you mean", str(e.exception))
+
+
+class ComputedFieldsTest(unittest.TestCase):
+    """Contract-driven computed fields (e.g. a LoRA's activation) and list_notes."""
+
+    NOTE = ("---\nokf_type: lora\nlora: Krea2/foo\nweight: 1\nactivation: <lora:Krea2/foo:1.0>\n---\n\n"
+            "# Foo\n\n## Activate\n\n<lora:Krea2/foo:1.0>\n\n## Use for\n\n- Good at: x\n")
+    CONTRACT = {"type_profiles": {"lora": {
+        "computed": {"activation": {"template": "<lora:{lora}:{weight|float}>[ <trigger:{trigger}>]",
+                                    "section": "Activate"}},
+        "field_types": {"weight": "number", "trigger": "text"}}}}
+
+    def setUp(self):
+        self.note, self.mtime = self.NOTE, 1.0
+        A.Ops._contract_cache = None
+
+        def fields():
+            fm, _ = A.split_frontmatter(self.note)
+            return yaml_load(fm)
+
+        def put_fields(d):
+            _, body = A.split_frontmatter(self.note)
+            self.note = "---\n" + "".join(f"{k}: {json.dumps(v)}\n" for k, v in d.items()) + "---\n" + body
+
+        def fake(tool, args):
+            if tool == "vault":
+                return {"contracts": {"okf-contract": {"data": self.CONTRACT}}}
+            if tool == "read_note":
+                return {"content": self.note, "mtime": self.mtime, "frontmatter": fields()}
+            if tool == "filter_notes":
+                return {"notes": [
+                    {"path": "loras/Krea2/foo.md", "frontmatter": {"activation": "<lora:Krea2/foo:1.0>"}},
+                    {"path": "loras/Krea2/foo.metadata.json", "frontmatter": {}},
+                    {"path": "loras/Krea2/Character/bar.md", "frontmatter": {"activation": "<lora:B:0.7> <trigger:bar>"}},
+                ], "has_more": False}
+            if tool == "patch_note":
+                d = fields()
+                for op in args["ops"]:
+                    if op["op"] == "set_field":
+                        d[op["field"]] = op["value"]
+                    else:
+                        d.pop(op["field"], None)
+                put_fields(d)
+            elif tool == "write_note":
+                self.note = args["content"]
+            self.mtime += 1
+            return {"ok": True}
+
+        def yaml_load(fm):
+            out = {}
+            for ln in fm.strip().split("\n")[1:-1]:
+                k, _, v = ln.partition(": ")
+                try:
+                    out[k] = json.loads(v)
+                except ValueError:
+                    out[k] = v
+            return out
+
+        self._orig = A.apo_call
+        A.apo_call = fake
+        self.ops = A.Ops(A.Scope("v", ["."]), guard_lines=True)
+
+    def tearDown(self):
+        A.apo_call = self._orig
+        A.Ops._contract_cache = None
+
+    def test_template(self):
+        t = "<lora:{lora}:{weight|float}>[ <trigger:{trigger}>]"
+        self.assertEqual(A.render_template(t, {"lora": "a", "weight": 1}), "<lora:a:1.0>")
+        self.assertEqual(A.render_template(t, {"lora": "a", "weight": -20, "trigger": ["x", "y"]}),
+                         "<lora:a:-20.0> <trigger:x, y>")
+        self.assertEqual(A.render_template(t, {"lora": "a", "weight": 0.75, "trigger": ""}), "<lora:a:0.75>")
+
+    def test_setting_an_input_recomputes_the_field_and_its_section(self):
+        out = self.ops.set_field("n.md", "trigger", "fotoshot")
+        self.assertIn("<lora:Krea2/foo:1.0> <trigger:fotoshot>", out)
+        self.assertIn('activation: "<lora:Krea2/foo:1.0> <trigger:fotoshot>"', self.note)
+        self.assertIn("## Activate\n\n<lora:Krea2/foo:1.0> <trigger:fotoshot>\n\n## Use for", self.note)
+        self.ops.set_field("n.md", "weight", "-1.5")  # a string number is stored as a number
+        self.assertIn("weight: -1.5", self.note)
+        self.assertIn("## Activate\n\n<lora:Krea2/foo:-1.5> <trigger:fotoshot>\n\n## Use for", self.note)
+
+    def test_computed_field_cannot_be_set_and_types_are_checked(self):
+        with self.assertRaises(A.ApoError) as e:
+            self.ops.set_field("n.md", "activation", "<lora:x:1>")
+        self.assertIn("computed from lora, weight, trigger", str(e.exception))
+        with self.assertRaises(A.ApoError):
+            self.ops.set_field("n.md", "weight", "strong")
+
+    def test_list_notes_groups_md_notes_and_filters(self):
+        out = self.ops.list_notes("loras", fields=["activation"])
+        self.assertIn("2 note(s) in loras/.", out)
+        self.assertIn("loras/Krea2/Character/ (1):\n- bar.md: <lora:B:0.7> <trigger:bar>", out)
+        self.assertNotIn("metadata.json", out)
+        self.assertIn("1 note(s)", self.ops.list_notes("loras", "BAR", ["activation"]))
+        self.assertIn("No notes", self.ops.list_notes("loras", "nothing"))
+
+
 class McpTest(unittest.TestCase):
     def setUp(self):
         self.ops = A.Ops(A.Scope("grid", ["scratch/omp-trial"]))
@@ -251,10 +686,10 @@ class McpTest(unittest.TestCase):
     def test_notification_gets_no_reply(self):
         self.assertIsNone(A.mcp_handle(self.ops, {"jsonrpc": "2.0", "method": "notifications/initialized"}))
 
-    def test_tools_list_is_the_five(self):
+    def test_tools_list(self):
         r = A.mcp_handle(self.ops, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         self.assertEqual({t["name"] for t in r["result"]["tools"]},
-                         {"search", "read", "replace_text", "insert", "rewrite_section"})
+                         {"search", "read", "replace_text", "insert", "rewrite_section", "edit_lines", "set_field", "add_item", "list_notes"})
 
     def test_out_of_scope_write_is_tool_error_not_crash(self):
         r = A.mcp_handle(self.ops, {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
