@@ -47,8 +47,8 @@ from apo_engine.config import env_alias
 
 _APO_DISABLED = Path("system") / "contracts" / ".apo-disabled"
 _USAGE_CANDIDATES = (
-    Path("system") / "contracts" / "usage-contract.schema.yaml",
     Path("system") / "contracts" / "usage-contract.yaml",
+    Path("system") / "contracts" / "usage-contract.schema.yaml",
     Path("system") / "config" / "usage-contract.schema.yaml",
     Path("system") / "config" / "usage-contract.yaml",
 )

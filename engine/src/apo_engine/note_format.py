@@ -27,6 +27,8 @@ MUTATOR_SUFFIXES = NOTE_SUFFIXES | JSON_SUFFIXES
 
 # Default ignore extras so machine contracts are not catalog noise.
 DEFAULT_YAML_IGNORE = (
+    "system/contracts/*-contract.yaml",
+    "system/contracts/*-contract.yml",
     "system/contracts/*-contract.schema.yaml",
     "system/contracts/*-contract.schema.yml",
     "system/contracts/*.schema.yaml",

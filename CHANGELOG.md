@@ -56,6 +56,14 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   browse-only params says they were ignored
   (`history.path_with_browse_params`). The vaults resource is also served as
   `apo://vaults` (`memory://vaults` goes in 1.0).
+- **Contract files get their own names: `system/contracts/<id>.yaml`.** They
+  are contract instances, not schemas. Every loader reads `<id>.yaml` first,
+  then `<id>.schema.yaml`, then the legacy `system/config/` name, and 1.x never
+  stops reading the old names. `vault lint` reports `contract.legacy_name`
+  (info) and `contract.duplicate` (both names present; the new one wins).
+  `apo-engine contracts migrate --vault-path V [--apply]` renames (dry run by
+  default; an existing target is reported, not overwritten).
+  `vault_contracts.contract_path(root, id)` is the shared resolver for plugins.
 
 ### Changed
 
