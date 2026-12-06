@@ -209,7 +209,8 @@ plugin (editable, from `APO_OPTIMA_DIR`, default `../optima`) when that checkout
 exists, links `apo-engine`, `apo-local` and `apo-mcp` from `engine/.venv/bin`
 and the vault CLI `cli/apo.py` as `apo` into `~/.local/bin`, and builds the Go
 client `apo-remote` when `go` is on PATH. Ensure `~/.local/bin` is on `PATH`.
-The vault CLI and `apo-engine call|tools` need `apo-remote`. See **CLI
+`apo-engine call|tools` need `apo-remote`; the vault CLI uses it when present
+and otherwise talks to the server over HTTP itself (`APO_MCP_URL`). See **CLI
 equivalents** below for which command does what.
 
 ## How agents use it

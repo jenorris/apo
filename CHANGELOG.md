@@ -32,9 +32,17 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   frontmatter alone on an unscoped replace. An unscoped replace that changes
   frontmatter says so in its detail and carries
   `replace_text.frontmatter_default` (1.0 makes body-only the default).
+- **The vault CLI no longer needs Go.** Without `apo-remote` on PATH, `apo`
+  calls the server's streamable-HTTP endpoint itself (stdlib only;
+  `APO_MCP_URL`, `APO_MCP_TOKEN`). `apo-engine call|tools` still use
+  `apo-remote`.
 
 ### Changed
 
+- **Vault CLI writes are strict, and `apo replace` is one engine call.** It
+  sends `count: "all"` and, unscoped, `body_only: true`, instead of counting
+  occurrences itself and rewriting the whole note when frontmatter held the
+  text. It reads search hits' `path` or `source`, so it works against 1.0.
 - **Leaner published schemas.** `tools/list` collapses nullable optionals
   (`anyOf [T, null] + default null` → `T`); validation still accepts an explicit
   `null`. Closed string params (`read_note` `mode`/`format`/`sibling`,
