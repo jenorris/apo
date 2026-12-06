@@ -1,0 +1,79 @@
+"""0.45 deprecation plumbing: reply codes, recorded counts, strict rehearsal."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from apo_engine import config, deprecations, ops
+
+
+class DeprecationsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.vault = self.tmp / "vault"
+        (self.vault / "areas").mkdir(parents=True)
+        (self.vault / "areas" / "n.md").write_text("# N\n\n## Log\n\n- a\n", encoding="utf-8")
+        self._patches = [
+            mock.patch.object(config, "NOTES_ROOT", self.vault),
+            mock.patch.object(config, "INDEX_PATH", self.tmp / "index.db"),
+            mock.patch.object(config, "COLLECTION", "deprecations_test"),
+        ]
+        for p in self._patches:
+            p.start()
+        ops._recent_touches.clear()
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+        os.environ.pop("APO_STRICT_DEPRECATIONS", None)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_blind_overwrite_carries_a_code_and_is_counted(self):
+        before = deprecations.counts(1)["by_code"].get("write_note.blind_overwrite", {})
+        out = ops.write_note("areas/n.md", "# N\n\nreplaced\n")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["deprecated"], ["write_note.blind_overwrite"])
+        self.assertIn("without expected_mtime", out["warning"])  # warning text kept
+        after = deprecations.counts(1)["by_code"]["write_note.blind_overwrite"]
+        self.assertEqual(sum(after.values()), sum(before.values()) + 1)
+
+    def test_guarded_write_has_no_code(self):
+        mt = ops.read_note("areas/n.md")["mtime"]
+        out = ops.write_note("areas/n.md", "# N\n\nok\n", expected_mtime=mt)
+        self.assertNotIn("deprecated", out)
+
+    def test_partial_patch_carries_a_code(self):
+        out = ops.patch_note("areas/n.md", [
+            {"op": "append", "heading": "Log", "text": "- b"},
+            {"op": "replace_section", "heading": "Nowhere", "text": "x"},
+        ])
+        self.assertTrue(out["partial"], out)
+        self.assertEqual(out["deprecated"], ["patch_note.partial_default"])
+
+    def test_strict_mode_rehearses_1_0(self):
+        os.environ["APO_STRICT_DEPRECATIONS"] = "1"
+        out = ops.write_note("areas/n.md", "# N\n\nclobber\n")
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "deprecated")
+        self.assertNotIn("clobber", (self.vault / "areas" / "n.md").read_text())
+        out = ops.patch_note("areas/n.md", [
+            {"op": "append", "heading": "Log", "text": "- b"},
+            {"op": "replace_section", "heading": "Nowhere", "text": "x"},
+        ])
+        self.assertFalse(out["ok"], out)  # strict default: nothing applied
+        self.assertNotIn("- b", (self.vault / "areas" / "n.md").read_text())
+
+    def test_vault_stats_reports_counts(self):
+        ops.write_note("areas/n.md", "# N\n\nagain\n")
+        stats = ops.vault_op("stats", days=1)
+        self.assertIn("deprecations", stats)
+        self.assertGreaterEqual(stats["deprecations"]["total"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

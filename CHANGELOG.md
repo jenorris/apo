@@ -11,6 +11,14 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   tool reply on a fixture vault. A shape change fails the test until it is
   regenerated with `APO_UPDATE_REPLY_SHAPES=1` and recorded here.
 - CI runs the vault CLI tests, and runs on `develop` and `release/**` pushes.
+- **Deprecation plumbing for 1.0** (`apo_engine.deprecations`). A call that
+  relies on behaviour 1.0 removes gets `deprecated: [code]` in its reply (the
+  `warning` text stays), one row in a `deprecations` table of the metrics DB,
+  and in `apo-local` one stderr line. `vault(action=stats)` reports
+  `deprecations: {total, by_code: {code: {surface: n}}}` for the window.
+  `APO_STRICT_DEPRECATIONS=1` turns each into its 1.0 behaviour (refusal, or
+  strict patches) to rehearse the upgrade. Codes so far:
+  `write_note.blind_overwrite`, `patch_note.partial_default`.
 
 ## [0.44.0] — 2026-12-06
 
