@@ -48,6 +48,6 @@ migration impact.
 
 ## Releases
 
-See **[VERSIONING.md](VERSIONING.md)** for semver rules, the jj cut checklist
+See **[VERSIONING.md](VERSIONING.md)** for semver rules, branches (`main` / `develop` / `release/*`), the git cut checklist
 (`CHANGELOG` → version bump → `main` → tag → `gh release`), and docs-only
 follow-ups that skip a bump.

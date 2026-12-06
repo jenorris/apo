@@ -64,6 +64,9 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   `apo-engine contracts migrate --vault-path V [--apply]` renames (dry run by
   default; an existing target is reported, not overwritten).
   `vault_contracts.contract_path(root, id)` is the shared resolver for plugins.
+- **`UPGRADING.md`**: per-caller changes for 0.45 → 1.0 (write defaults, tool
+  moves, host config, contract renames, rollback). `VERSIONING.md` describes the
+  git workflow and the `main` / `develop` / `release/*` / `maint/*` branches.
 
 ### Changed
 
