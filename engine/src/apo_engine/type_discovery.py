@@ -386,8 +386,17 @@ def discover_types(vault_root: Path, vault_name: str = "", *, dry_run: bool = Tr
                           remediation="human", evidence={k: v for k, v in cand.items() if k != "profile"},
                           message=f"{what}, {where}: a type forming; name it ({cand['placeholder_name']} is a placeholder)"))
 
-    # Drift: one type written several ways.
+    # Drift: a type is a proper noun, so it starts with a capital; and one type written several ways.
     for fld in dict.fromkeys((tf, ltf)):
+        for n in notes:
+            v = _s(n.fm[fld]).strip() if _scalar(n.fm.get(fld)) else ""
+            if v and v[0].isalpha() and v[0].islower():
+                proper = v[0].upper() + v[1:]
+                flaws.append(Flaw(code="type.case", severity="info", path=n.rel, vault=vault_name or None,
+                                  remediation="llm", evidence={"field": fld, "value": v, "proper": proper},
+                                  suggested_op={"tool": "patch_note",
+                                                "ops": [{"op": "set_field", "field": fld, "value": proper}]},
+                                  message=f"`{fld}` {v} is a type, a proper noun: write {proper}"))
         vals = Counter(_s(n.fm[fld]).strip() for n in notes if _scalar(n.fm.get(fld)))
         groups: dict[str, Counter] = defaultdict(Counter)
         for v, c in vals.items():
@@ -396,13 +405,17 @@ def discover_types(vault_root: Path, vault_name: str = "", *, dry_run: bool = Tr
             if len(variants) > 1:
                 rare = min(variants, key=variants.get)
                 paths = [n.rel for n in notes if _scalar(n.fm.get(fld)) and _s(n.fm[fld]).strip() == rare]
+                caps = [v for v in variants if v[0].isupper()]
+                advice = (f"; use {caps[0]} (a type is a proper noun)" if len(caps) == 1
+                          else "; choose one")
                 flaws.append(Flaw(code="type.spelling", severity="info", path=paths[0], vault=vault_name or None,
                                   remediation="human",
                                   evidence={"field": fld, "variants": dict(variants.most_common()),
-                                            "rarest_paths": paths[:_MAX_PATHS]},
+                                            "rarest_paths": paths[:_MAX_PATHS],
+                                            **({"recommended": caps[0]} if len(caps) == 1 else {})},
                                   message=f"`{fld}` is written {len(variants)} ways: "
                                           + ", ".join(f"{v} ({c})" for v, c in variants.most_common())
-                                          + "; choose one"))
+                                          + advice))
 
     # Drift: the legacy type field disagreeing with the type field.
     if ltf != tf:

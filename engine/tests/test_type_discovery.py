@@ -99,13 +99,22 @@ class CandidateTest(VaultCase):
 
 
 class DriftTest(VaultCase):
-    def test_spelling_variants_counted_not_decided(self):
+    def test_spelling_variants_recommend_the_proper_noun(self):
         self.journal(3, type="changelog")
         self.put("changelog/2026-12-09-x.md", fm(okf_type="Journal", type="Changelog") + "\n# X\n")
-        (f,) = self.flaws(self.run_types(), "type.spelling")
+        r = self.run_types()
+        (f,) = self.flaws(r, "type.spelling")
         self.assertEqual(f["evidence"]["variants"], {"changelog": 3, "Changelog": 1})
-        self.assertEqual(f["remediation"], "human")
-        self.assertNotIn("suggested_op", f)
+        self.assertEqual(f["evidence"]["recommended"], "Changelog")
+        self.assertIn("use Changelog", f["message"])
+        fixes = self.flaws(r, "type.case")
+        self.assertEqual(len(fixes), 3)
+        self.assertEqual(fixes[0]["suggested_op"]["ops"], [{"op": "set_field", "field": "type", "value": "Changelog"}])
+
+    def test_capitalized_types_are_not_flagged(self):
+        self.journal(3, type="Changelog")
+        r = self.run_types()
+        self.assertEqual(self.flaws(r, "type.case") + self.flaws(r, "type.spelling"), [])
 
     def test_legacy_type_mismatch_grouped(self):
         self.journal(3, type="changelog")
