@@ -489,6 +489,7 @@ def append_note(
 
         try:
             anchor_label = "EOF"
+            words_match = None
             if from_hash and hash_start is not None:
                 section = chunk_section or section_from_chunk(
                     lines, hash_start, int(hash_level or 0)
@@ -500,6 +501,11 @@ def append_note(
                     lines, text, heading=resolved_heading, position=position
                 )
                 anchor_label = resolved_heading
+                hit = find_section(lines, resolved_heading)
+                if not hit.exact:
+                    words_match = f"{'#' * hit.level} {hit.title}"
+                    anchor_label = words_match
+                    detail = f"{detail} (heading {resolved_heading!r} matched {words_match!r} by its words)"
             else:
                 merged, detail = apply_append(lines, text, heading=None, position="end")
         except PatchError as e:
@@ -525,6 +531,8 @@ def append_note(
             "mtime": _mtime(full),
             "vault": b.name,
         }
+        if words_match:
+            out["resolved_heading"] = words_match
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(
             out,

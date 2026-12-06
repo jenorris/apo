@@ -334,6 +334,15 @@ class WriteGuardTest(unittest.TestCase):
         )
         self.assertTrue(out["ok"], out)
 
+    def test_append_note_reports_words_match(self):
+        self._full().write_text(_NOTE.replace("## History", "## Change history"), encoding="utf-8")
+        out = ops.append_note(self.path, text="- x", heading="history")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["resolved_heading"], "## Change history")
+        self.assertEqual(out["anchor"], "## Change history")
+        out = ops.append_note(self.path, text="- y", heading="Change history")
+        self.assertNotIn("resolved_heading", out)
+
 
 if __name__ == "__main__":
     unittest.main()
