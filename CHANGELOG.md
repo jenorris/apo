@@ -45,8 +45,22 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   docs no longer describe the retired `apo` dispatcher or "five operations".
 - `append_note` returns `resolved_heading` when its heading matched by words.
 
+- **Deprecation warnings ahead of safer defaults.** `write_note` over an
+  existing note without `expected_mtime` (or a region hash) returns a
+  `warning`; a later release will refuse it. A partial `patch_note` warning now
+  names `strict=true`, which will become the default. Nothing is refused yet.
+- **`append_note` tips `add_item` when a dated item lands at the wrong end** of
+  a dated list (a newest-first log appended at the end, or an oldest-first one
+  prepended). Prose and undated text get no tip; nothing is refused.
+- **`apo mcp` argument checks.** Booleans sent as strings (`"false"`) are
+  parsed, and an argument the tool doesn't take is refused with the valid ones.
+  `add_item`'s NO CHANGE reply reads the engine's structured `noop`.
+
 ### Fixed
 
+- **`apo lines` and the frontmatter-safe `apo replace` guard on the read they
+  were computed from.** They re-read the note before writing and sent the newer
+  mtime, so an edit made in between was overwritten; now it is refused as stale.
 - **Write-time whitespace fixes no longer change what a note renders.**
   `format.trailing_ws` keeps two-space hard line breaks and leaves fenced code,
   HTML comments and blocks, and `$$` math as written. `format.block_spacing`

@@ -343,6 +343,33 @@ class WriteGuardTest(unittest.TestCase):
         out = ops.append_note(self.path, text="- y", heading="Change history")
         self.assertNotIn("resolved_heading", out)
 
+    def test_blind_overwrite_warns_and_precondition_silences_it(self):
+        out = ops.write_note(self.path, content=_NOTE + "\nmore\n")
+        self.assertTrue(out["ok"], out)
+        self.assertIn("without expected_mtime", out.get("warning", ""))
+        out = ops.write_note(self.path, content=_NOTE, expected_mtime=out["mtime"])
+        self.assertTrue(out["ok"], out)
+        self.assertNotIn("warning", out)
+        out = ops.write_note("areas/new.md", content="# New\n")
+        self.assertNotIn("warning", out)  # creating is not overwriting
+
+    def test_partial_patch_warning_names_strict(self):
+        out = ops.patch_note(self.path, [
+            {"op": "append", "heading": "Next", "text": "- a"},
+            {"op": "replace_section", "heading": "Nowhere", "text": "x"},
+        ])
+        self.assertTrue(out["partial"], out)
+        self.assertIn("strict=true", out["warning"])
+
+    def test_append_at_wrong_end_of_dated_list_tips_add_item(self):
+        note = _NOTE.replace("- old", "- 2026-12-05 c\n- 2026-12-03 b\n- 2026-12-01 a")
+        self._full().write_text(note, encoding="utf-8")
+        out = ops.append_note(self.path, text="- 2026-12-06 d", heading="History")
+        self.assertTrue(out["ok"], out)
+        self.assertIn("add_item", out.get("tip", ""))
+        out = ops.append_note(self.path, text="Some prose about it.", heading="History")
+        self.assertNotIn("add_item", out.get("tip", "") or "")
+
 
 if __name__ == "__main__":
     unittest.main()

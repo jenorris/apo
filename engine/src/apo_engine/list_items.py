@@ -592,3 +592,24 @@ def computed_values(fields: dict, computed: dict, rel: str | None = None) -> dic
     """Each computed field's value from the note's fields (and its path, for the _path builtins)."""
     ctx = {**fields, **path_builtins(rel)}
     return {name: render_template(_computed_spec(spec)["template"], ctx) for name, spec in computed.items()}
+
+
+def append_order_tip(lines: list[str], heading_line: int, body_end: int, text: str, position: str) -> str | None:
+    """A tip when a plain append puts a dated item at the wrong end of a dated list.
+
+    ``heading_line`` is 0-based, ``body_end`` exclusive (a markdown_patch Section).
+    Only fires when the text is one dated line and the section's own list runs the
+    other way, so it never nags about prose.
+    """
+    rows = [ln for ln in text.strip("\n").split("\n") if ln.strip()]
+    if len(rows) != 1 or item_date(rows[0]) is None:
+        return None
+    blk = find_list_block(lines, heading_line + 1, body_end)
+    if not blk:
+        return None
+    kind, _, _, items, header = blk
+    order, _ = analyze_dates(order_texts(kind, items, header))
+    if (order, position) not in (("newest_first", "end"), ("oldest_first", "start")):
+        return None
+    return (f"this section's {kind} runs {ORDERS[order]}, so the item landed at the wrong end; "
+            "patch_note add_item places dated items in order")

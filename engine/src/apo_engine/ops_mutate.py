@@ -335,6 +335,16 @@ def write_note(
             out = _attach_tip(
                 out, f"write_note: used {alias_key}= alias; prefer content="
             )
+        if existed and expected_mtime is None and not any(
+            (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
+        ):
+            # Deprecation step: a later release refuses this. Callers that mean to
+            # replace the note pass the mtime from their read (or use patch_note).
+            out["warning"] = (
+                "overwrote an existing note without expected_mtime: a concurrent edit would "
+                "have been lost. Pass the mtime from read_note, or use patch_note/append_note "
+                "for part of a note. A later release refuses blind overwrites."
+            )
         return out
 
 
@@ -533,6 +543,16 @@ def append_note(
         }
         if words_match:
             out["resolved_heading"] = words_match
+        if not from_hash and resolved_heading:
+            from .list_items import append_order_tip
+
+            try:
+                sec = find_section(lines, resolved_heading)
+                order_tip = append_order_tip(lines, sec.heading_line, sec.body_end, text, position)
+            except Exception:  # noqa: BLE001 - a tip never fails a write
+                order_tip = None
+            if order_tip:
+                tip = f"{tip}; {order_tip}" if tip else order_tip
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(
             out,
@@ -1198,7 +1218,8 @@ def patch_note(
             # so it is not only visible inside results[].
             out["warning"] = (
                 f"partial patch: {failed} of {len(result.results)} op(s) failed "
-                "and were not applied; see first_error / results[]"
+                "and were not applied; see first_error / results[]. Pass strict=true to "
+                "apply all ops or none; a later release makes strict the default."
             )
             out["first_error"] = {
                 "code": str(result.error.get("code") or "patch_failed"),
