@@ -357,9 +357,9 @@ OPS_FIELD_DESC = (
     "replace_text(find,replace,scope.heading|heading|chunk_hash); "
     "replace_section(heading|chunk_hash,text; target=heading alias — use replace_text to rename headings); "
     "append/prepend(text,heading|target|chunk_hash); append_eof(text); "
-    "place(src,dst,overwrite?,fields?,allow_cross_vault?). "
-    "Standalone add → append_note. Multi-path batch → apo-local/apo `patch --items` "
-    "only (no MCP tool for it)."
+    "add_item(heading,item,position?): list/log item, date order kept; insert_after(after=line,text); "
+    "place(src,dst,overwrite?,fields?,allow_cross_vault?)=move/copy note. "
+    "Prose add → append_note. One path per call."
 )
 
 TABLE_OPS_FIELD_DESC = (

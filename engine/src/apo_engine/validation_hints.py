@@ -16,8 +16,8 @@ from apo_engine.tool_aliases import canonical_tool
 _OPS_HINT = (
     'Each ops[] item needs "op". '
     "Ops: set_field(field,value); replace_text(find,replace,scope.heading|heading); "
-    "replace_section(heading,text); append(heading,text) "
-    "(standalone add → append_note). "
+    "replace_section(heading,text); append(heading,text); add_item(heading,item); "
+    "insert_after(after,text) (prose add → append_note; list item → add_item). "
     "Keys: field/find/replace — never path/key/old/new/old_text/new_text."
 )
 
@@ -96,7 +96,7 @@ _TOOL_PARAM_HINTS: dict[str, dict[str, str]] = _unique(
         "find": "find belongs inside an op: {\"op\":\"replace_text\",\"find\":\"…\",\"replace\":\"…\"}.",
         "path": (
             "patch_note single-path mode uses top-level path= + ops=[…]. "
-            "Multi-path: items=[{path, ops, …}] — each item requires path unless all ops are place."
+            "Multi-path batch: one patch_note call per path (scripted: apo-local patch --items @file.json; no MCP batch)."
         ),
         "old": _OPS_HINT,
         "new": _OPS_HINT,

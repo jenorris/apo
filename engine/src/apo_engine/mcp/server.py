@@ -609,7 +609,7 @@ async def append_note(
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
-    """Preferred add for session log / History / post-search text. Use text=. Anchor: chunk_hash → heading → EOF."""
+    """Preferred add for prose. Use text=. Anchor: chunk_hash → heading → EOF. List/log item → patch_note add_item."""
     return await asyncio.to_thread(
         apo_ops.append_note,
         path,

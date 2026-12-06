@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """apo: the vault CLI. A small, vault-scoped prose toolset over the Apo engine.
 
-Five operations (search, read, insert, replace, rewrite) with flat arguments a
-person or a small local model can drive. There is no whole-note overwrite, no
+Prose operations (search, read, insert, replace, rewrite, plus add, lines,
+field and ls) with flat arguments a person or a small local model can drive. There is no whole-note overwrite, no
 move, no delete, no frontmatter or admin surface: that is `apo-engine`.
 
 Which vault: --vault, else $APO_VAULT, else the registered vault whose root
@@ -254,7 +254,7 @@ class Ops:
             out += "\n" + "; ".join(rebuilt) + "."
         return out, str(res.get("detail") or "")
 
-    # -- the five operations
+    # -- the prose operations
     def search(self, query: str, folder: str | None = None, limit: int = 5) -> str:
         args: dict = {"vault": self.s.vault, "query": query, "limit": max(1, min(int(limit or 5), 15)),
                       "snippet_chars": 300}

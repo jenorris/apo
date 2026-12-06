@@ -206,18 +206,11 @@ Then paste the **[onboard prompt](docs/onboard-prompt.md)** so agent write habit
 `just setup` runs `uv sync --locked --extra mcp --extra dev --extra otlp`,
 reinstalls the [apo-optima](https://github.com/jenorris/apo-optima) watch-hook
 plugin (editable, from `APO_OPTIMA_DIR`, default `../optima`) when that checkout
-exists, and links four console scripts from `engine/.venv/bin` into `~/.local/bin`. Ensure
-`~/.local/bin` is on `PATH`. **`apo` is the one to reach for by hand going
-forward** — it dispatches by leading token, so the other three never need
-separate memorizing:
-
-| Command | Routes to | Covers |
-|---------|-----------|--------|
-| `apo <note-verb> ...` | same backend as `apo-local` | `read`, `search`, `write`, `append`, `patch`, `patch-table`, `graph-neighbors`, `filter`, `backlinks`, `history` — mirrors the MCP note tools |
-| `apo engine <cmd> ...` | same backend as `apo-engine` | `index`, `search-eval`, `stats`, `watch`, `desk-project`, `okf` |
-| `apo mcp` | same backend as `apo-mcp` | run the MCP server in place (stdio/http) |
-
-`apo-engine` / `apo-local` / `apo-mcp` still work unchanged as their own commands — nothing that depends on those exact names (launchd plists, shell aliases, MCP host config) needs to change. `just`'s own recipes (`search`/`stats`/`index`/`mcp`/...) still shell out to the original names too, so they keep working whether or not `apo` has been reinstalled yet.
+exists, links `apo-engine`, `apo-local` and `apo-mcp` from `engine/.venv/bin`
+and the vault CLI `cli/apo.py` as `apo` into `~/.local/bin`, and builds the Go
+client `apo-remote` when `go` is on PATH. Ensure `~/.local/bin` is on `PATH`.
+The vault CLI and `apo-engine call|tools` need `apo-remote`. See **CLI
+equivalents** below for which command does what.
 
 ## How agents use it
 
@@ -230,10 +223,10 @@ separate memorizing:
 
 CLI equivalents. Three commands, by job:
 
-- **`apo`**: the vault CLI ([cli/](cli/README.md)). Five prose operations (search, read,
-  insert, replace, rewrite) against the vault containing the current directory (or
+- **`apo`**: the vault CLI ([cli/](cli/README.md)). Prose operations (search, read,
+  insert, replace, rewrite, add, lines, field, ls) against the vault containing the current directory (or
   `--vault` / `$APO_VAULT`; it never falls back to the server's default vault). Every
-  write returns the actual diff. `apo mcp` serves the same five ops to agent harnesses.
+  write returns the actual diff. `apo mcp` serves the same ops to agent harnesses.
 - **`apo-engine`**: admin and index ops, plus raw MCP access to the running server
   (`apo-engine tools`, `apo-engine call <tool> --args '<json>'`, via the Go client
   `apo-remote` from `just client-install`).

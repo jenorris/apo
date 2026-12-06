@@ -34,6 +34,17 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 - The ambiguous-heading error names fixes that exist (`### Notes` level syntax,
   or `chunk_hash`), not an `occurrence` key no op accepts.
 
+- **`add_item` and `insert_after` are described where clients look.** The
+  `patch_note` `ops` description, the malformed-op hint, the MCP handshake and
+  `docs/patch-note-ops.md` list both; `append_note` is described as the prose
+  add, with list or log items routed to `add_item`. Multi-path batch is
+  described one way everywhere (one `patch_note` per path; scripts use
+  `apo-local patch --items`); the stale `apo patch --items` and MCP `items=`
+  mentions are gone. The handshake names move (`place`) and delete
+  (`apo_admin delete_note`) instead of the stats KPI clause. README and CLI
+  docs no longer describe the retired `apo` dispatcher or "five operations".
+- `append_note` returns `resolved_heading` when its heading matched by words.
+
 ### Fixed
 
 - **Write-time whitespace fixes no longer change what a note renders.**

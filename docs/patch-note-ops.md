@@ -12,13 +12,15 @@ add new aliases without an agent-success regression and a docs bump.
 
 | Need | Tool |
 |------|------|
-| Session log / History / post-search add | **`append_note`** (preferred) |
+| Prose under a heading / post-search add | **`append_note`** |
+| One list item or dated log entry | **`patch_note`** `add_item` (keeps date order, renumbers, skips duplicates) |
+| Text after a specific line | **`patch_note`** `insert_after` (`after` = a copy of the line) |
 | Frontmatter + section mutate in one call | **`patch_note`** (`set_field`, `replace_*`, …) |
 | Append text *while* batching other ops | `patch_note` `append` / `prepend` / `append_eof` |
 | Create / full overwrite | `write_note` — **no** `append` param (use `append_note`) |
 | JSON / YAML catalog (`.json`, `.yaml`) | `write_note` (raw, no OKF wrapper for `.json`) / **`patch_note`** `set_field` / `delete_field` only; CAS via `expected_mtime` |
 | Dual-write (domain + daily) | **Parallel** `append_note` / `patch_note` in one turn |
-| Multi-path patch-only (N≥2) | **`patch_note`** with `items: [{path, ops, expected_mtime?}]` (max 20; XOR with path+ops) |
+| Multi-path patch-only (N≥2) | One **`patch_note`** call per path (no MCP batch); scripts use `apo-local patch --items @file.json` |
 | Move / host promote / cross-vault copy | **`patch_note(ops=[{op:place, src, dst, …}])`** — place-only, no `path`; move if src in vault; copy host `.md` into the vault; copy across vaults when `allow_cross_vault=true` (always copy, never move — rejected otherwise) |
 | Status / frontmatter sweeps | `filter_notes(where=…, fields=["status","okf_type","last_checked","title"])` |
 | Browse by mtime / file git log | `history` (`since`/`until`, `preview=first\|last`, `heading=`, `exclude=`, `fields=`, `chunk_hash`; `path=` + git contract → commits) — status sweeps still use `filter_notes` |
@@ -54,6 +56,13 @@ retries by heading and returns a soft `tip` to re-search.
 | `replace_section` | `heading` \| `target` \| `chunk_hash` | `text` |
 | `append` / `prepend` | `text` | `heading` \| `target` \| `chunk_hash`, `position` |
 | `append_eof` | `text` | — |
+| `add_item` | `heading`, `item` | `position` (`auto` \| `first` \| `last`) |
+| `insert_after` | `after` (a copy of the line), `text` | — |
+
+A heading found only by its words ("log" for "Render log") works for adds,
+which return `resolved_heading`. Destructive ops (`replace_section`,
+`replace_text` scope, table ops) refuse it with `anchor_inexact` and the
+heading to re-send.
 
 ```json
 {"op": "set_field", "field": "status", "value": "active"}
