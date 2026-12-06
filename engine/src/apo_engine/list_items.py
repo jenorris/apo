@@ -324,6 +324,8 @@ def item_date(text: str) -> tuple | None:
 
 
 
+_LIST_START_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
+
 ORDERS = {"oldest_first": "oldest first", "newest_first": "newest first"}
 
 
@@ -595,21 +597,44 @@ def computed_values(fields: dict, computed: dict, rel: str | None = None) -> dic
 
 
 def append_order_tip(lines: list[str], heading_line: int, body_end: int, text: str, position: str) -> str | None:
-    """A tip when a plain append puts a dated item at the wrong end of a dated list.
+    """A tip when a plain append put a dated list item or table row out of order.
 
-    ``heading_line`` is 0-based, ``body_end`` exclusive (a markdown_patch Section).
-    Only fires when the text is one dated line and the section's own list runs the
-    other way, so it never nags about prose.
+    ``heading_line`` is 0-based, ``body_end`` exclusive (a markdown_patch Section);
+    ``lines`` is the note *before* the append. Fires only when the text is one list
+    item (or table row) going into the section's last block, that block is a dated
+    list running a known way, and the new date belongs at the other end. Prose,
+    undated text and correctly placed items get nothing.
     """
     rows = [ln for ln in text.strip("\n").split("\n") if ln.strip()]
-    if len(rows) != 1 or item_date(rows[0]) is None:
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    new_date = item_date(row)
+    if new_date is None:
         return None
     blk = find_list_block(lines, heading_line + 1, body_end)
     if not blk:
         return None
-    kind, _, _, items, header = blk
-    order, _ = analyze_dates(order_texts(kind, items, header))
-    if (order, position) not in (("newest_first", "end"), ("oldest_first", "start")):
+    kind, first, last, items, header = blk
+    if (kind == "table") != row.lstrip().startswith("|"):
         return None
-    return (f"this section's {kind} runs {ORDERS[order]}, so the item landed at the wrong end; "
+    if kind != "table" and not _LIST_START_RE.match(row):
+        return None
+    tail = [ln for ln in lines[last:body_end] if ln.strip()]
+    head = [ln for ln in lines[heading_line + 1:first - 1] if ln.strip()]
+    if (position == "end" and tail) or (position == "start" and head):
+        return None  # the text did not land in the list
+    texts = order_texts(kind, items, header)
+    order, _ = analyze_dates(texts)
+    dates = [d for d in (item_date(t) for t in texts) if d]
+    if order is None or not dates:
+        return None
+    edge = dates[-1] if position == "end" else dates[0]
+    wrong = (order == "newest_first" and position == "end" and new_date > edge) or \
+            (order == "oldest_first" and position == "start" and new_date > edge) or \
+            (order == "newest_first" and position == "start" and new_date < edge) or \
+            (order == "oldest_first" and position == "end" and new_date < edge)
+    if not wrong:
+        return None
+    return (f"this section's {kind} runs {ORDERS[order]} and the item landed out of order; "
             "patch_note add_item places dated items in order")

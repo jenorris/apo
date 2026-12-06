@@ -991,7 +991,9 @@ def check_args(name: str, a: dict) -> dict:
                 out[k] = False
             else:
                 raise ApoError(f"{k} must be true or false (got {v!r})")
-        elif props[k].get("type") == "integer" and isinstance(v, str) and v.strip().lstrip("-").isdigit():
+        elif props[k].get("type") == "integer" and isinstance(v, str):
+            if not re.fullmatch(r"-?\d+", v.strip()):
+                raise ApoError(f"{k} must be a whole number (got {v!r})")
             out[k] = int(v)
     return out
 

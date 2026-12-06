@@ -295,16 +295,23 @@ def verbatim_regions(lines: list[str]) -> list[int]:
                 j += 1
             end = min(j, n - 1)
         elif _HTML_BLOCK_RE.match(ln):
+            # Up to the next blank line; inside a list item, also up to the first
+            # line indented less than the tag (the item ends there).
+            indent = len(ln) - len(ln.lstrip(" "))
             j = i
-            while j + 1 < n and lines[j + 1].strip():
+            while j + 1 < n and lines[j + 1].strip() and (
+                indent == 0 or len(lines[j + 1]) - len(lines[j + 1].lstrip(" ")) >= indent
+            ):
                 j += 1
             end = j
-        elif s.startswith("$$"):
-            j = i
-            if not (len(s) > 2 and s.endswith("$$")):
-                j = i + 1
-                while j < n and not lines[j].strip().endswith("$$"):
-                    j += 1
+        elif s.startswith("$$") and (s == "$$" or "$$" not in s[2:]):
+            # Display math opens on a line with no second $$ ("$$x$$ text" is inline).
+            # It runs to the line ending in $$; with no closer, to the next blank line.
+            j = i + 1
+            while j < n and lines[j].strip() and not lines[j].strip().endswith("$$"):
+                j += 1
+            if j >= n or not lines[j].strip():
+                j -= 1
             end = min(j, n - 1)
         if end is None:
             i += 1
@@ -324,12 +331,27 @@ def _is_hard_break(lines: list[str], i: int) -> bool:
         return False
     if _ATX_HEADING_RE.match(ln) or body.lstrip().startswith("|"):
         return False  # headings and table rows have no hard breaks
-    return i + 1 < len(lines) and bool(lines[i + 1].strip())
+    if i + 1 >= len(lines):
+        return False
+    nxt = lines[i + 1]
+    # Only a following paragraph line continues the break: a heading, fence, list
+    # item, table row or HTML/math block starts a new block (and block_spacing may
+    # put a blank line there, which would leave these spaces dangling).
+    return bool(nxt.strip()) and not (
+        _ATX_HEADING_RE.match(nxt)
+        or _FENCE_OPEN_RE.match(nxt)
+        or _LIST_ITEM_START_RE.match(nxt)
+        or nxt.lstrip().startswith(("|", "<", "$$"))
+    )
+
+
+_LIST_ITEM_START_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 
 
 def _trailing_ws_keep(lines: list[str]) -> list[bool]:
     regions = verbatim_regions(lines)
-    return [bool(regions[i]) or _is_hard_break(lines, i) for i in range(len(lines))]
+    fm_end = _frontmatter_end(lines)  # frontmatter is YAML: no hard breaks there
+    return [bool(regions[i]) or (i >= fm_end and _is_hard_break(lines, i)) for i in range(len(lines))]
 
 
 def _trailing_ws_lines(content: str) -> list[int]:

@@ -367,7 +367,13 @@ class WriteGuardTest(unittest.TestCase):
         out = ops.append_note(self.path, text="- 2026-12-06 d", heading="History")
         self.assertTrue(out["ok"], out)
         self.assertIn("add_item", out.get("tip", ""))
-        out = ops.append_note(self.path, text="Some prose about it.", heading="History")
+        out = ops.append_note(self.path, text="Met Bob on 2026-12-07 about it.", heading="History")
+        self.assertNotIn("add_item", out.get("tip", "") or "")  # prose, even with a date
+
+    def test_append_of_an_older_item_at_the_end_is_in_order(self):
+        note = _NOTE.replace("- old", "- 2026-12-05 c\n- 2026-12-03 b")
+        self._full().write_text(note, encoding="utf-8")
+        out = ops.append_note(self.path, text="- 2026-11-01 z", heading="History")
         self.assertNotIn("add_item", out.get("tip", "") or "")
 
 

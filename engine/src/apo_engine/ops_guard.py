@@ -269,10 +269,16 @@ def _prepare_write_content(
         except Exception:  # noqa: BLE001 - no binding: nothing to compute against
             root = None
         text, changed = type_profiles.apply_computed(root, text, path)
-        if changed:
+        skipped = [c[len(type_profiles.SKIPPED_PREFIX):] for c in changed if c.startswith(type_profiles.SKIPPED_PREFIX)]
+        rebuilt = [c for c in changed if not c.startswith(type_profiles.SKIPPED_PREFIX)]
+        if rebuilt:
             flaws.append({"code": "field.computed", "severity": "info", "path": path, "vault": vault or None,
                           "status": "fixed", "remediation": "auto",
-                          "message": "rebuilt computed: " + "; ".join(changed)})
+                          "message": "rebuilt computed: " + "; ".join(rebuilt)})
+        if skipped:
+            flaws.append({"code": "field.computed_skipped", "severity": "warn", "path": path,
+                          "vault": vault or None, "remediation": "human",
+                          "message": "computed mirror " + "; ".join(skipped)})
     return text, flaws
 
 

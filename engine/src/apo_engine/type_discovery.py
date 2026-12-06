@@ -392,7 +392,7 @@ def discover_types(vault_root: Path, vault_name: str = "", *, dry_run: bool = Tr
         # (it changes filters and scripts keyed on the value), so a person makes it.
         # Only the type field: legacy `type` values are keys of legacy_type_map, often lowercase.
         lower: dict[str, list[str]] = defaultdict(list)
-        for n in (notes if fld == tf and tf != ltf else []):
+        for n in (notes if fld == tf else []):
             v = _s(n.fm[fld]).strip() if _scalar(n.fm.get(fld)) else ""
             if v and v[0].isalpha() and v[0].islower():
                 lower[v].append(n.rel)
@@ -605,7 +605,7 @@ def page_types_report(out: dict[str, Any], *, limit: int | None, offset: int, fu
     end = len(flaws) if limit is None else start + max(0, int(limit))
     out["flaws"] = flaws[start:end]
     out["flaws_total"] = len(flaws)
-    if end < len(flaws):
+    if start < end < len(flaws):
         out["next_offset"] = end
     if not full:
         for key in ("draft_contract", "type_profiles"):

@@ -416,9 +416,25 @@ class VerbatimBlocksTest(unittest.TestCase):
         self.assertEqual(note_lint.apply_block_spacing_fix(raw), raw)
 
     def test_display_math_left_alone(self):
-        raw = "Intro.\n\n$$\n# x  \n\n\ny\n$$\n\nAfter.\n"
+        raw = "Intro.\n\n$$\n# x  \ny\n$$\n\nAfter.\n"
         self.assertEqual(note_lint.apply_block_spacing_fix(raw), raw)
         self.assertEqual(note_lint.apply_trailing_ws_fix(raw), raw)
+
+    def test_inline_math_does_not_mask_the_note(self):
+        raw = "$$E=mc^2$$ is famous.\n\ntext   \n# H\nmore\n"
+        self.assertEqual(note_lint.apply_block_spacing_fix(note_lint.apply_trailing_ws_fix(raw)),
+                         "$$E=mc^2$$ is famous.\n\ntext\n\n# H\n\nmore\n")
+
+    def test_html_in_list_item_ends_with_the_item(self):
+        raw = "- a\n  <p>x</p>\n- b\n# H\ntext\n"
+        self.assertEqual(note_lint.apply_block_spacing_fix(raw), "- a\n  <p>x</p>\n- b\n\n# H\n\ntext\n")
+
+    def test_fixers_converge_in_one_pass(self):
+        for raw in ("para  \n# H\ntext\n", "- a  \n- b\n", "---\ntitle: x  \n---\nbody\n"):
+            once, _ = note_lint.apply_auto_fixes(raw, path="n.md")
+            twice, flaws = note_lint.apply_auto_fixes(once, path="n.md")
+            self.assertEqual(once, twice, raw)
+            self.assertEqual([f for f in flaws if f.get("status") == "fixed"], [], raw)
 
     def test_real_headings_still_spaced(self):
         raw = "Intro.\n<!-- c -->\n# H\nbody\n"

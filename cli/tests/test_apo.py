@@ -709,6 +709,11 @@ class McpTest(unittest.TestCase):
         with self.assertRaises(A.ApoError):
             A.check_args("read", {"path": "a.md", "outline": "maybe"})
 
+    def test_bad_integer_is_a_tool_error(self):
+        with self.assertRaises(A.ApoError):
+            A.check_args("search", {"query": "x", "limit": "--5"})
+        self.assertEqual(A.check_args("search", {"query": "x", "limit": "3"})["limit"], 3)
+
     def test_unknown_argument_is_refused_with_the_valid_ones(self):
         r = A.mcp_handle(self.ops, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {
             "name": "read", "arguments": {"path": "scratch/omp-trial/x.md", "depth": 2}}})

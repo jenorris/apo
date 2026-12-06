@@ -89,6 +89,11 @@ class DestructiveOpsRefuseWordMatchTest(unittest.TestCase):
 
 
 class AddsResolveByWordsTest(unittest.TestCase):
+    def test_hash_line_in_code_is_not_a_subsection(self):
+        note = "## Log\n\n```sh\n# comment\n```\n\n## Other\n\nx\n"
+        r = apply_patch(note, [{"op": "append", "heading": "Logs", "text": "more"}], strict=True)
+        self.assertTrue(r.ok, r.results)
+
     def test_append_reports_resolved_heading(self):
         r = apply_patch(NOTE, [{"op": "append", "heading": "Decision", "text": "- 2026-12-03 more"}])
         self.assertTrue(r.ok, r.results)

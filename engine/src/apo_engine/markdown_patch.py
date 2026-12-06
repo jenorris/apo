@@ -87,6 +87,11 @@ def _normalize_heading(title: str) -> str:
     return t.lower()
 
 
+def has_subsections(lines: list[str], section: Section) -> bool:
+    """True when a real heading (not a ``#`` line in fenced code) sits inside the section."""
+    return any(section.heading_line < s.heading_line < section.body_end for s in parse_sections(lines))
+
+
 def find_section(
     lines: list[str],
     heading: str | None,
@@ -439,9 +444,7 @@ def apply_append(
     # Land inside the body, not in the blank lines that pad it: after the blank
     # under the heading (start), or before the blank above the next heading (end).
     # _splice_block then puts one blank line wherever two blocks meet.
-    if position == "end" and not section.exact and any(
-        _HEADING_RE.match(ln) for ln in lines[section.body_start : section.body_end]
-    ):
+    if position == "end" and not section.exact and has_subsections(lines, section):
         hint = f"{'#' * section.level} {section.title}"
         raise PatchError(
             "anchor_inexact",

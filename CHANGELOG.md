@@ -76,7 +76,8 @@ fully (Cmd+Q) after upgrading.
   no longer treats a `#` line inside an HTML comment, HTML block or `$$` math
   as a heading. Both share `note_lint.verbatim_regions`.
 - A computed-field mirror section that holds sub-sections is left alone and
-  reported, instead of being replaced by one line.
+  reported as `field.computed_skipped` (`remediation: human`), instead of
+  being replaced by one line.
 - A table op whose heading isn't found returns its error instead of raising.
 - Write guard: two headings naming one section ("history" and "Change
   history") count as one region, and the read snapshot is found under either
