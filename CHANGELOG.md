@@ -27,6 +27,11 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   explicit `strict=false` (`apo-local patch --no-strict`) stays best-effort in
   1.0 and is not flagged. Only partial patches that relied on the default carry
   `patch_note.partial_default`.
+- **`replace_text` `count: "all"` and `body_only: true`.** `"all"` replaces
+  every occurrence in scope (no read-and-count round trip); `body_only` leaves
+  frontmatter alone on an unscoped replace. An unscoped replace that changes
+  frontmatter says so in its detail and carries
+  `replace_text.frontmatter_default` (1.0 makes body-only the default).
 
 ### Changed
 

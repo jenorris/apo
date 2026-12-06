@@ -1269,6 +1269,8 @@ def patch_note(
                 out["op_index"] = result.error["op_index"]
             if out["partial"] and strict_by_default:
                 deprecations.mark(out, "patch_note.partial_default", tool="patch_note")
+        if any("in frontmatter (body_only" in str(r.get("detail") or "") for r in result.results):
+            deprecations.mark(out, "replace_text.frontmatter_default", tool="patch_note")
         out.update(okf_meta)
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(out, to_write)

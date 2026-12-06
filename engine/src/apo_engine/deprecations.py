@@ -28,6 +28,9 @@ CODES: dict[str, str] = {
     "write_note.blind_overwrite": (
         "1.0 refuses overwriting an existing note without expected_mtime, a region hash, or overwrite=true"
     ),
+    "replace_text.frontmatter_default": (
+        "1.0 makes unscoped replace_text body-only; pass body_only=true now, or scope.heading"
+    ),
     "patch_note.partial_default": (
         "1.0 makes strict the default: a patch applies all ops or none; pass strict=false for best-effort"
     ),
