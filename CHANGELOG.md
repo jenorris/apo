@@ -4,6 +4,39 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.41.0] — 2026-12-06
+
+### Added
+
+- **Placement the model can't get wrong.** `add_item` (`apo add`) adds an
+  item to the list or table under a heading and decides where it goes.
+  Dated lists keep their order: the direction is the majority of adjacent
+  dated pairs; items outside the longest ordered run are reported; a list
+  too short to tell uses `dated_lists` from the OKF contract (type profile,
+  then vault, then oldest first). Same-day items go on the newest side, a
+  month-name date in an all-ISO list is written as ISO, numbered lists are
+  renumbered, and table rows are column-checked.
+- **`insert` by anchor.** `after` takes a copy of the line to follow, not a
+  line number. Text placed after a list item becomes the next item. In MCP
+  mode, list-like text sent to `insert` is refused with a pointer to
+  `add_item`.
+- **Line and field edits.** `read` shows fields, numbered lines and each
+  dated list's direction. `edit_lines` (`apo lines`) replaces or deletes
+  lines by number, guarded against stale numbers in MCP mode. `set_field`
+  (`apo field`) sets, adds to or removes a field.
+- **Computed fields and field types.** A type profile's `computed` fields
+  (a template plus an optional mirror section) are rebuilt when an input
+  changes and cannot be set directly; `field_types` coerce numbers, text
+  and lists.
+- **`list_notes`** (`apo ls`) lists a folder's notes recursively, grouped by
+  folder, with chosen fields.
+- `apo mcp --lock-field`; MCP tool names also work as CLI commands.
+
+### Changed
+
+- Headings resolve by their words ("Logs" finds "Render log"), and an
+  unknown heading lists the note's headings.
+
 ## [0.40.2] — 2026-12-05
 
 ### Fixed
