@@ -39,6 +39,14 @@ setup:
 # `apo-engine` = admin/index + raw MCP (`apo-engine call|tools`); `apo-remote` =
 # the Go MCP client both of those use; `apo-local`/`apo-mcp` unchanged.
 link-bins:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # A linked worktree (develop, a feature branch) must not repoint the live
+    # install's PATH links. Override with APO_LINK_FROM_WORKTREE=1.
+    if [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] && [ "${APO_LINK_FROM_WORKTREE:-}" != "1" ]; then
+        echo "link-bins: refusing from a linked worktree ({{ justfile_directory() }}); set APO_LINK_FROM_WORKTREE=1 to override" >&2
+        exit 1
+    fi
     mkdir -p "${HOME}/.local/bin"
     for bin in apo-engine apo-local apo-mcp; do ln -sfn "{{ justfile_directory() }}/engine/.venv/bin/$bin" "${HOME}/.local/bin/$bin"; done
     ln -sfn "{{ justfile_directory() }}/cli/apo.py" "${HOME}/.local/bin/apo"

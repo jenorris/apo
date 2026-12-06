@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 # Never "apo": that is this program, and calling it would recurse.
 APO_BIN = os.environ.get("APO_REMOTE_BIN", "apo-remote")
 DIFF_MAX_CHARS = 4000
-VERSION = "0.44.0"
+VERSION = "1.0.0.dev0"
 REMOTE_VERBS = ("call", "tools")
 
 

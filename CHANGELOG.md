@@ -4,6 +4,9 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+Development toward 1.0.0 on `develop`: removals and default flips only, each
+behind a 0.45 deprecation. Plan: [docs/release-1.0.md](docs/release-1.0.md).
+
 ## [0.44.0] — 2026-12-06
 
 Safety and discoverability pass over 0.40–0.43, ahead of deploying them to
