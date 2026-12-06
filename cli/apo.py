@@ -104,7 +104,7 @@ _http_session: dict = {}
 
 
 def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | None]:
-    """One JSON-RPC POST to the engine's streamable-HTTP MCP endpoint (stdlib only)."""
+    """One MCP message, POSTed as JSON to the engine's HTTP endpoint (stdlib only)."""
     import urllib.request
 
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}

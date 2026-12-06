@@ -33,7 +33,7 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   frontmatter says so in its detail and carries
   `replace_text.frontmatter_default` (1.0 makes body-only the default).
 - **The vault CLI no longer needs Go.** Without `apo-remote` on PATH, `apo`
-  calls the server's streamable-HTTP endpoint itself (stdlib only;
+  calls the server's HTTP MCP endpoint itself (stdlib only;
   `APO_MCP_URL`, `APO_MCP_TOKEN`). `apo-engine call|tools` still use
   `apo-remote`.
 
