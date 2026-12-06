@@ -4,6 +4,15 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.44.0] — 2026-12-06
+
+Safety and discoverability pass over 0.40–0.43, ahead of deploying them to
+frontier-model clients: a heading found only by its words never drives a
+destructive edit, write-time whitespace fixes never change what a note renders,
+`vault types` replies stay small, and `vault lint fix` needs confirmation.
+MCP schemas changed (new `vault` params, op descriptions): quit Cursor/Claude
+fully (Cmd+Q) after upgrading.
+
 ### Changed
 
 - **A heading found only by its words never drives a destructive edit.**
