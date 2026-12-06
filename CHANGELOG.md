@@ -4,6 +4,15 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.45.0] — 2026-12-06
+
+The expand half of the road to 1.0 ([docs/release-1.0.md](docs/release-1.0.md),
+[UPGRADING.md](UPGRADING.md)): every name 1.0 keeps is available now, every
+behaviour 1.0 removes still works and says so with a `deprecated` code, counted
+in `vault(action=stats)`. Rehearse 1.0 with `APO_STRICT_DEPRECATIONS=1`.
+MCP schemas changed (two new tools, new params): quit Cursor/Claude fully
+(Cmd+Q) after upgrading.
+
 ### Added
 
 - **Golden reply shapes** (`engine/tests/test_reply_shapes.py`,
