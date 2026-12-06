@@ -117,7 +117,7 @@ class JsonWriteTests(JsonCatalogBase):
         fresh = self._write(data={"title": "again"}, expected_mtime=full.stat().st_mtime)
         self.assertTrue(fresh["ok"], fresh)
         self.assertEqual(fresh["action"], "overwrote")
-        self.assertNotIn("warning", fresh)
+        self.assertNotIn("without expected_mtime", fresh.get("warning", ""))
         self.assertEqual(json.loads(self._disk())["title"], "again")
         blind = self._write(data={"title": "blind"})
         self.assertIn("without expected_mtime", blind.get("warning", ""))

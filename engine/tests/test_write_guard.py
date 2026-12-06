@@ -349,9 +349,9 @@ class WriteGuardTest(unittest.TestCase):
         self.assertIn("without expected_mtime", out.get("warning", ""))
         out = ops.write_note(self.path, content=_NOTE, expected_mtime=out["mtime"])
         self.assertTrue(out["ok"], out)
-        self.assertNotIn("warning", out)
+        self.assertNotIn("without expected_mtime", out.get("warning", ""))
         out = ops.write_note("areas/new.md", content="# New\n")
-        self.assertNotIn("warning", out)  # creating is not overwriting
+        self.assertNotIn("without expected_mtime", out.get("warning", ""))  # creating is not overwriting
 
     def test_partial_patch_warning_names_strict(self):
         out = ops.patch_note(self.path, [

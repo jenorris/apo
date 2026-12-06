@@ -132,6 +132,12 @@ def _write_body_args_provided(
     return False
 
 
+def _join_warning(out: dict[str, Any], text: str) -> str:
+    """Add ``text`` to a reply's warning without dropping one already there."""
+    prior = out.get("warning")
+    return f"{prior} | {text}" if prior else text
+
+
 def write_note(
     path: str,
     content: str | None = None,
@@ -259,7 +265,7 @@ def write_note(
             if existed and expected_mtime is None and not any(
                 (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
             ):
-                out["warning"] = (
+                out["warning"] = _join_warning(out,
                     "overwrote an existing catalog without expected_mtime: a concurrent edit would have "
                     "been lost. Pass the mtime from read_note, or patch_note set_field for one key. "
                     "A later release refuses blind overwrites."
@@ -348,7 +354,7 @@ def write_note(
         ):
             # Deprecation step: a later release refuses this. Callers that mean to
             # replace the note pass the mtime from their read (or use patch_note).
-            out["warning"] = (
+            out["warning"] = _join_warning(out,
                 "overwrote an existing note without expected_mtime: a concurrent edit would "
                 "have been lost. Pass the mtime from read_note, or use patch_note/append_note "
                 "for part of a note. A later release refuses blind overwrites."
