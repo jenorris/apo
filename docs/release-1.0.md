@@ -1,0 +1,116 @@
+# Apo 1.0 release plan
+
+Status: planning. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
+
+1.0 is a surface contract: one way to do each thing, safe write defaults, one
+error channel, one key per concept in replies. It is run as **expand on `main`,
+contract on `develop`**: 0.45 adds every new name and warns on every old one;
+`develop` only removes and flips. Nothing breaks without a 0.45 warning first.
+
+## Decisions (2026-12-06)
+
+| Decision | Choice |
+|---|---|
+| Version | **1.0.0**; pre-releases `v1.0.0-rc.N` (Python `1.0.0rcN`) |
+| Refusals and MCP `isError` | `{ok:false}` sets `isError=true`, in rc.1, gated on an agent-success run |
+| Move tool | `move_note(src, dst)` **in-vault only**; host import and cross-vault copy move to `apo_admin import_note` |
+| Hosts' allow-lists | `vault` and `apo_admin` are not auto-allowed until `vault` is read-only (D4) |
+| Lean surface | Keep `apo mcp` as the scoped stdio front end; no `APO_MCP_PROFILE` server profile |
+| Contract filenames | `system/contracts/<id>.yaml`, dual-read for all of 1.x; never a breaking flip |
+| Reply renames | Flip without dual-emit; the vault CLI reads both forms from 0.45 |
+| Soak | Cut `release/1.0` after 7 days of zero deprecation counts, launchd jobs under `APO_STRICT_DEPRECATIONS=1` |
+| 0.45 after 1.0 | 30 days of critical fixes on `maint/0.45` |
+
+## Branch model
+
+- `main` — always releasable; carries 0.44.x and 0.45.x. Additive changes and
+  warnings land here.
+- `develop` — cut from `v0.44.0`, version `1.0.0.dev0`; removals and default flips
+  only. After every `main` tag, merge `main` into `develop`
+  (`chore/sync-main-into-develop`); never cherry-pick `develop` to `main`.
+- `release/1.0` — cut from `develop` at the exit criterion; rc tags; merged to
+  `main` at 1.0.0, when `maint/0.45` is cut.
+
+## Triage
+
+| # | Change | Verdict |
+|---|---|---|
+| 1 | `patch_note` strict by default; rolled-back rows say `rolled_back` | 0.45 adds `--no-strict` · 1.0 flips |
+| 2 | Refuse blind `write_note` overwrite (incl. `.json`); `overwrite=true` | 0.45 adds `overwrite=` · 1.0 refuses with current mtime/hashes |
+| 3 | `append_note` re-places list items | drop (0.44 tip stays) |
+| 4 | Auto-fix opt-out | 0.45: contract `autofix_exclude: [globs]` |
+| 5 | `move_note` tool; `place` op leaves MCP; `patch_note.path` required | 0.45 adds · 1.0 removes |
+| 6 | `delete_note` tool; `lint fix`/`clone` move to `apo_admin`; `vault` read-only | 0.45 adds · 1.0 removes |
+| 7 | `history` mixed browse/git params | 0.45 warns · 1.0 refuses; reply `source` → `mode` |
+| 8 | Lean server profile | drop |
+| 9 | Hidden tool aliases (`read`, `search`, …) | 0.45 warns · 1.0 removes |
+| 10 | `replace_text` `count:"all"`, `body_only` | 0.45 adds + frontmatter tip · 1.0 body-only default |
+| 11 | `occurrence` on section ops | drop (breadcrumbs, `### level`, `chunk_hash`) |
+| 12 | Collapse nullable optionals in published schemas | 0.45 (non-breaking; ~4,000 chars) |
+| 13 | Enum hints for closed string params | 0.45 via `json_schema_extra`, not `Literal` |
+| 14 | Omit default-valued reply keys | 1.0 |
+| 15 | Hits drop `modified`, `heading_level` | 1.0 |
+| 16 | `source`/`target` → `path`, `anchor` → `heading`, `size` → `file_bytes`, drop `total_flaws` | 1.0 |
+| 17 | toc rows omit `chunk_kind: section` | 1.0 |
+| 18 | Line-coordinate labels | drop (glossary line) |
+| 19 | Delete dead `cli_apo.py` and the venv `apo` script | 1.0; module renames dropped |
+| 20 | `memory_status` → `status`, `memory://` → `apo://`; contract filenames | 0.45 adds/dual-reads · 1.0 removes old names (not filenames) |
+| 21 | Env-name aliases warn | 0.45 warns · 1.0 removes |
+| 22 | Vault CLI stdlib HTTP transport; setup stops needing Go | 0.45 |
+| N3 | Search-hit `content_hash` vs section hash domains | 0.45: distinct key or accept both |
+| N4 | Two error channels | 1.0 (decision above) |
+| N5 | Unscoped `replace_text` edits frontmatter | 0.45 tip · 1.0 body-only |
+
+## PRs
+
+To `main` (0.45): M2 golden reply-shape test + CLI tests in CI + `develop`/`release/**`
+triggers · M3 deprecation plumbing (`deprecated:[codes]`, metrics, `vault stats`,
+`APO_STRICT_DEPRECATIONS`) · M4 `overwrite=`, `--overwrite`, `--no-strict` · M5
+`move_note`, `delete_note` tools (12 → 14) · M6 `apo_admin` `lint_fix`, `vault_clone`,
+`import_note`, alias map with `status` · M7 `replace_text` additions, N3 · M8 schema
+slimming, enum hints, lower ceilings · M9 contract resolver, dual-read, lint,
+`apo-engine contracts migrate` · M10 vault CLI tolerant reader, strict everywhere,
+stdlib HTTP · M11 env warnings, `apo://vaults`, alias deprecation, `history` warning ·
+M12 `UPGRADING.md` skeleton, `VERSIONING.md` rewrite (git, branches, rc).
+
+To `develop` (1.0), each with a golden-file update and an `UPGRADING.md` entry:
+D0 setup · D1 strict default (M4) · D2 refuse blind overwrite (M4) · D3 remove `place`
+from MCP (M5, M6) · D4 `vault` read-only, remove `apo_admin delete_note` (M5, M6) ·
+D5 remove tool aliases (M11) · D6a reply renames (M2, M10) · D6b reply omissions ·
+D7 `isError` on refusals · D8 body-only `replace_text`, `history` refusal (M7, M11) ·
+D9 remove `memory_status`, `memory://`, env aliases, `cli_apo` (M6, M11) · D10
+`release/1.0`, rc.1.
+
+## Deprecation timeline
+
+| 0.45 | 1.0 |
+|---|---|
+| Partial-patch warning (0.44); `--no-strict` | strict default |
+| Blind-overwrite warning (0.44, incl. `.json`); `overwrite=` | refuse |
+| `place` warns; `move_note` exists | `place` gone from MCP |
+| `apo_admin delete_note`, `vault` lint-fix/clone warn; new routes exist | removed; `vault` read-only |
+| alias tools, `memory_status`, `memory://`, old env names warn | removed |
+| frontmatter-hit tip on unscoped `replace_text` | body-only default |
+| vault CLI reads old and new reply keys | keys renamed, defaults omitted |
+
+## Gates
+
+Schema-size ceilings (lowered in M8) · golden reply shapes (a diff needs an
+`UPGRADING.md` line) · tool-surface test (`test_apo_admin.py`, 14 tools from M5) ·
+agent-success benchmark (`engine/benchmarks/agent_success/`, ~10 tasks on the local
+model) at every rc and for D5/D7 · CI runs `cli/tests`.
+
+## Dogfooding `develop`
+
+Own worktree and venv (`cd engine && uv sync --locked --extra mcp --extra dev`); never
+`just setup`/`link-bins`/`watch-install` there. Run `apo-mcp` on port 8879 under a
+separate `HOME`, against a vault clone or a live vault bound `read_only: true` with its
+own index. Register it as `apo-dev`, outside every allow-list.
+
+## Callers to migrate
+
+Scripts calling `apo-local write` on existing notes (pass mtime or `--overwrite`; make any raw-write fallback loud) · MCP
+allow-lists and permissions · mcp-apo skill (`place` → `move_note`, `delete_note`,
+`memory_status`, strict/overwrite rules) · vault docs teaching `write_note` overwrite ·
+Optima (`contract_path` after M9; pin `apo-engine>=0.45,<2`) · vault CLI on other
+machines (deploy 0.45 CLI before any 1.0 engine).
