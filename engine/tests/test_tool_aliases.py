@@ -30,6 +30,7 @@ EXPECTED = {
 CANONICAL = {
     "write_note", "append_note", "patch_note", "patch_table", "read_note",
     "search_notes", "graph_neighbors", "filter_notes", "backlinks", "history",
+    "move_note", "delete_note",
     "vault", "apo_admin",
 }
 

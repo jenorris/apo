@@ -30,9 +30,11 @@ _TOP_LEVEL = frozenset({
     "append_note",
     "apo_admin",
     "backlinks",
+    "delete_note",
     "filter_notes",
     "graph_neighbors",
     "history",
+    "move_note",
     "patch_note",
     "patch_table",
     "read_note",
@@ -207,15 +209,16 @@ class ApoAdminMcpSurfaceTest(unittest.TestCase):
     def test_tool_count_and_names(self):
         names = _list_tool_names()
         self.assertEqual(names, _TOP_LEVEL)
-        self.assertEqual(len(names), 12)
+        self.assertEqual(len(names), 14)
         self.assertIn("apo_admin", names)
         self.assertIn("vault", names)
         self.assertNotIn("scratchpad", names)  # retired 0.33.0
-        self.assertEqual(names & _ADMIN_CAPABILITIES, set())
+        # delete_note is both a tool and (deprecated, until 1.0) an admin capability.
+        self.assertEqual(names & _ADMIN_CAPABILITIES, {"delete_note"})
 
     def test_apo_admin_registered(self):
         names = _list_tool_names()
-        self.assertNotIn("delete_note", names)
+        self.assertIn("delete_note", names)  # top-level tool since 0.45
         self.assertNotIn("memory_status", names)
         self.assertNotIn("telemetry", names)
         self.assertNotIn("expand_section", names)

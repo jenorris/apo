@@ -406,7 +406,10 @@ def _delete_note_admin(params: dict[str, Any], *, vault: str = "") -> dict:
         isinstance(expected, bool) or not isinstance(expected, (int, float))
     ):
         return _err(error="bad_request", message="parameters.expected_mtime must be a number")
-    return _delete_note_sync(path.strip(), vault=v, expected_mtime=expected)
+    out = _delete_note_sync(path.strip(), vault=v, expected_mtime=expected)
+    from apo_engine import deprecations
+
+    return deprecations.mark(out, "apo_admin.delete_note", tool="apo_admin") if isinstance(out, dict) else out
 
 
 def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
@@ -656,6 +659,30 @@ async def patch_note(
         expected_content_hash=expected_content_hash,
         vault=vault,
     )
+
+
+@mcp.tool(annotations=_WRITE)
+async def move_note(
+    src: str,
+    dst: Annotated[str, Field(description="New path, same vault.")],
+    overwrite: Annotated[bool, Field(description="Replace a note at dst.")] = False,
+    expected_mtime: Annotated[float | None, Field(description="src mtime from your last read.")] = None,
+    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+) -> dict:
+    """Move or rename a note inside its vault (backlinks are not rewritten)."""
+    return await asyncio.to_thread(
+        apo_ops.move_note, src, dst, overwrite=overwrite, expected_mtime=expected_mtime, vault=vault
+    )
+
+
+@mcp.tool(annotations=_MUTATE)
+async def delete_note(
+    path: str,
+    expected_mtime: Annotated[float | None, Field(description="mtime from your last read.")] = None,
+    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+) -> dict:
+    """Delete a note."""
+    return await asyncio.to_thread(_delete_note_sync, path, vault=vault, expected_mtime=expected_mtime)
 
 
 @mcp.tool(annotations=_MUTATE)
