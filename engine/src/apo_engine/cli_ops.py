@@ -121,6 +121,11 @@ def _exit_code(result: dict[str, Any]) -> int:
 
 def _print_json(result: dict[str, Any]) -> None:
     print(json.dumps(result, indent=2, default=str))
+    if isinstance(result, dict):
+        from apo_engine.deprecations import CODES
+
+        for code in result.get("deprecated") or []:
+            print(f"apo-local: deprecated: {code} — {CODES.get(code, '')}", file=sys.stderr)
 
 
 def _raw_text(path: str, vault: str) -> str:
@@ -561,6 +566,7 @@ def _cmd_history(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     global _INVOKED_AT
+    os.environ.setdefault("APO_SURFACE", "cli")  # deprecation counts by surface
     _INVOKED_AT = time.perf_counter()
     p = argparse.ArgumentParser(
         prog="apo-local",

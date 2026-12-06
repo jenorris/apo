@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
+from apo_engine import deprecations
 from apo_engine import core, okf as apo_okf, vaults
 from apo_engine.agent_args import resolve_body_text
 from apo_engine.atomic_io import atomic_write_text, note_write_lock
@@ -132,6 +133,15 @@ def _write_body_args_provided(
     return False
 
 
+def _blind_overwrite_refusal(existed: bool, mtime: Any, *hashes: Any) -> dict[str, Any] | None:
+    """Under APO_STRICT_DEPRECATIONS=1, refuse a blind overwrite as 1.0 will."""
+    from apo_engine import deprecations
+
+    if existed and mtime is None and not any((h or "").strip() for h in hashes) and deprecations.strict_mode():
+        return deprecations.refusal("write_note.blind_overwrite")
+    return None
+
+
 def _join_warning(out: dict[str, Any], text: str) -> str:
     """Add ``text`` to a reply's warning without dropping one already there."""
     prior = out.get("warning")
@@ -247,6 +257,9 @@ def write_note(
             ):
                 return guard
             existed = full.exists()
+            if (blind := _blind_overwrite_refusal(existed, expected_mtime, expected_frontmatter_hash,
+                                                   expected_body_hash, expected_content_hash)):
+                return blind
             if io_err := _write_atomic(full, content, path):
                 return io_err
             # Enqueue every valid JSON change. The indexer catalogs objects and
@@ -265,6 +278,7 @@ def write_note(
             if existed and expected_mtime is None and not any(
                 (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
             ):
+                deprecations.mark(out, "write_note.blind_overwrite", tool="write_note")
                 out["warning"] = _join_warning(out,
                     "overwrote an existing catalog without expected_mtime: a concurrent edit would have "
                     "been lost. Pass the mtime from read_note, or patch_note set_field for one key. "
@@ -300,6 +314,9 @@ def write_note(
             return guard
 
         existed = full.exists()
+        if (blind := _blind_overwrite_refusal(existed, expected_mtime, expected_frontmatter_hash,
+                                               expected_body_hash, expected_content_hash)):
+            return blind
         parts = Path(path.replace("\\", "/")).parts
         new_top = len(parts) > 1 and not (root / parts[0]).exists()
 
@@ -354,6 +371,7 @@ def write_note(
         ):
             # Deprecation step: a later release refuses this. Callers that mean to
             # replace the note pass the mtime from their read (or use patch_note).
+            deprecations.mark(out, "write_note.blind_overwrite", tool="write_note")
             out["warning"] = _join_warning(out,
                 "overwrote an existing note without expected_mtime: a concurrent edit would "
                 "have been lost. Pass the mtime from read_note, or use patch_note/append_note "
@@ -1030,6 +1048,10 @@ def patch_note(
     bad = _reject_if_ref(ref, tool="patch_note")
     if bad:
         return bad
+    from apo_engine import deprecations
+
+    if not strict and deprecations.strict_mode():
+        strict = True  # rehearse 1.0: strict is the default
     try:
         b, path = _resolve_binding_and_rel(path, vault, write=True)
         root = b.resolved().root
@@ -1241,6 +1263,8 @@ def patch_note(
             }
             if result.error.get("op_index") is not None:
                 out["op_index"] = result.error["op_index"]
+            if out["partial"]:
+                deprecations.mark(out, "patch_note.partial_default", tool="patch_note")
         out.update(okf_meta)
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(out, to_write)

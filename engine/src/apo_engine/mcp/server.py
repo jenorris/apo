@@ -1238,6 +1238,7 @@ def _start_query_embed_warm() -> threading.Thread:
 
 
 def main() -> None:
+    os.environ.setdefault("APO_SURFACE", "mcp")  # deprecation counts by surface
     # Default: stdio, one subprocess per client (Claude Code, Cursor, each Hermes
     # gateway) — matches how every client's mcp_servers.apo entry launches this file
     # today. APO_MCP_TRANSPORT=http instead runs a shared, long-lived server multiple

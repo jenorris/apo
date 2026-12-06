@@ -130,6 +130,9 @@
   "body_hash": "string",
   "bytes": "number",
   "content_hash": "string",
+  "deprecated": [
+   "string"
+  ],
   "enforcement": "string",
   "failed": "number",
   "first_error": {
@@ -299,6 +302,9 @@
   "body_hash": "string",
   "bytes": "number",
   "content_hash": "string",
+  "deprecated": [
+   "string"
+  ],
   "enforcement": "string",
   "mtime": "number",
   "ok": "bool",
