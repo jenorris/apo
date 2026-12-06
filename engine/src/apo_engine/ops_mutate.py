@@ -1309,6 +1309,10 @@ def _all_place_ops(ops: list[Any]) -> bool:
     return True
 
 
+def _mark_place(out: dict[str, Any]) -> dict[str, Any]:
+    return deprecations.mark(out, "patch_note.place_op", tool="patch_note") if out.get("ok") else out
+
+
 def _dispatch_place_op(
     op: dict[str, Any],
     *,
@@ -1335,7 +1339,7 @@ def _dispatch_place_op(
     fields = op.get("fields")
     if fields is not None and not isinstance(fields, dict):
         return _err(error="bad_request", message="place op fields must be an object")
-    return place_note(
+    return _mark_place(place_note(
         src,
         dst,
         overwrite=bool(op.get("overwrite")),
@@ -1343,7 +1347,7 @@ def _dispatch_place_op(
         expected_mtime=expected_mtime,
         vault=vault,
         allow_cross_vault=bool(op.get("allow_cross_vault")),
-    )
+    ))
 
 
 def patch_entry(

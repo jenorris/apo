@@ -23,7 +23,7 @@ from test_patch_note_schema import _list_tools_lean, _tool_params
 # and tested at the okf module level, but unreachable from any user-facing
 # surface (missing from this union and with no CLI path). Closing a
 # real capability gap costs one more discriminated-union variant (+284 chars).
-TOTAL_TOOLS_CHAR_CEILING = 25_500  # 0.45 M8: 24,694 measured
+TOTAL_TOOLS_CHAR_CEILING = 26_000  # 0.45 M8: 24,694; M5 adds move_note + delete_note
 PATCH_NOTE_CHAR_CEILING = 4_700  # 0.45 M8: 4,370 measured
 PATCH_TABLE_CHAR_CEILING = 3_900  # 0.45 M8: 3,613 measured
 MCP_INSTRUCTIONS_CHAR_CEILING = 900

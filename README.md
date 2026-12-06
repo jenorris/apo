@@ -124,7 +124,7 @@ just okf indexes  --vault-root ~/Notes/Yours         # regenerate index.md listi
 | **Vault contracts** | Optional OKF / search / git / usage contracts — stamp and validate on write; OKF CLI for lint/export/ingest |
 | **Hybrid search** | BM25 + dense vectors (RRF-style fusion) over chunked Markdown (+ YAML title/description fields) |
 | **Typed query expansion** | Opt-in `expand=true` — lex/vec/hyde sub-queries RRF-fused with a top-rank bonus and position-aware rerank blend (adapted from [tobi/qmd](https://github.com/tobi/qmd)) |
-| **MCP surface** | 12 top-level tools + 7 admin capabilities via `apo_admin` (plus CLI-shaped aliases, not counted) |
+| **MCP surface** | 14 top-level tools + 7 admin capabilities via `apo_admin` (plus CLI-shaped aliases, not counted) |
 | **Index-backed graphs** | `backlinks` + `history` (mtime browse; file git log when git contract active) hit sqlite / git — not a vault walk |
 | **Live updates** | Optional watcher drains `~/.apo/deferred-*.json` after agent writes |
 | **Measurable quality** | Labeled search eval (`just search-eval`, hit@k / MRR) + optional local cross-encoder reranker |
@@ -248,8 +248,8 @@ Prefer `append_note` / `patch_note` over full-file `write_note` for day-to-day e
 
 | Surface | Count | Notes |
 |---------|------:|-------|
-| Top-level | **12** | Core search/write + `vault` + `apo_admin` |
-| Via `apo_admin` | **7** | `memory_status`, `index_health`, `reindex`, `reload_config`, `delete_note`, `git_sync`, `list_refs` |
+| Top-level | **14** | Core search/write + `move_note` + `delete_note` + `vault` + `apo_admin` |
+| Via `apo_admin` | **7** | `memory_status`, `index_health`, `reindex`, `reload_config`, `delete_note` (deprecated: use the `delete_note` tool), `git_sync`, `list_refs` |
 | Aliases | **6** | CLI-shaped names for the `*_note` tools; not counted as top-level tools (see below) |
 
 Counts are checked against the live tool registry and admin handlers by

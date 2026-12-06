@@ -36,6 +36,12 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   calls the server's HTTP MCP endpoint itself (stdlib only;
   `APO_MCP_URL`, `APO_MCP_TOKEN`). `apo-engine call|tools` still use
   `apo-remote`.
+- **`move_note` and `delete_note` tools** (12 → 14 top-level). `move_note(src,
+  dst, overwrite?, expected_mtime?)` moves or renames inside a vault;
+  `delete_note(path, expected_mtime?)` is annotated destructive so hosts prompt.
+  The `patch_note` `place` op carries `patch_note.place_op` and `apo_admin
+  delete_note` carries `apo_admin.delete_note`; both still work until 1.0. Hosts:
+  add `move_note` to allow-lists if wanted, never `delete_note`.
 
 ### Changed
 

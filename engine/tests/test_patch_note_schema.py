@@ -106,8 +106,8 @@ class PatchNoteSchemaTest(unittest.TestCase):
         self.assertIn("place", (by_name["patch_note"].description or "").lower())
         self.assertIn("patch_table", by_name)
         self.assertNotIn("place_note", by_name)
-        self.assertNotIn("delete_note", by_name)
-        self.assertNotIn("move_note", by_name)
+        self.assertIn("delete_note", by_name)  # top-level tools since 0.45
+        self.assertIn("move_note", by_name)
         self.assertNotIn("send_note", by_name)
         self.assertNotIn("telemetry", by_name)
         self.assertNotIn("expand_section", by_name)
