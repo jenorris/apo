@@ -2,16 +2,16 @@
 
 Get a local Apo engine indexing **your** Markdown vault and talking to Cursor or Claude Code over MCP.
 
-**You need:** macOS or Linux, **Python 3.11+**, Homebrew (or equivalent), [Ollama](https://ollama.com), a folder of `.md` notes, ~3 GB free while `bge-m3` is loaded. `just inspect` also needs Node (`npx`) and [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) — or use `just tool-list` instead.
+**You need:** macOS or Linux, **Python 3.11+**, Homebrew (or equivalent), [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-server`), a folder of `.md` notes, ~1 GB free for the EmbeddingGemma 2 embedder. `just inspect` also needs Node (`npx`) and [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) — or use `just tool-list` instead.
 
-This guide is **local engine only** — one machine, one vault root. Default embeddings require a running Ollama daemon.
+This guide is **local engine only** — one machine, one vault root. Default embeddings require a running `llama-server --embeddings` serving EmbeddingGemma 2 on `127.0.0.1:8099`. Prefer Ollama? Set `APO_EMBED_BACKEND=ollama` in `.env` and run `just ollama && ollama pull bge-m3` instead; the two backends need separate indexes.
 
 ## 1. Install
 
 ```bash
 git clone https://github.com/jenorris/apo.git ~/Code/apo   # or your preferred path
 cd ~/Code/apo
-brew install ollama just ripgrep   # Node optional — only for `just inspect`
+brew install llama.cpp just ripgrep   # Node optional — only for `just inspect`
 cp .env.example .env
 ```
 
@@ -21,12 +21,13 @@ Edit `.env` (use **absolute paths** — `just dotenv-load` does not expand `${HO
 |----------|--------|
 | `APO_NOTES_ROOT` | Absolute path to **your** markdown vault |
 | `APO_INDEX` | Recommend `$HOME/.apo/index.db` — survives clean checkouts; multi-vault indexes default there. To relocate later: move the file, update `APO_INDEX` everywhere it's set (`.env` + MCP config), restart the watcher — or just `just reindex` at the new path |
-| `OLLAMA_KEEP_ALIVE` | `5m` while working; `0` to unload the model when idle |
+| `APO_LLAMACPP_URL` | Leave at `http://127.0.0.1:8099` unless `llama-server` runs elsewhere. Document/query prefixes and the model label default correctly for EmbeddingGemma |
 | Search noise filter | Copy [search-contract.schema.yaml](./contracts/search-contract.schema.yaml) to `<vault>/system/contracts/` and set `default_exclude` (see [search-quality.md](./search-quality.md)) |
 
 ```bash
 just setup
-just ollama && ollama pull bge-m3
+llama-server -hf unsloth/embeddinggemma-2-GGUF:F16 --embeddings --port 8099 -c 16384 -b 4096 -ub 4096 --parallel 4 &
+# first run downloads the ~0.6 GB GGUF; keep it running (a user service or launchd agent) so the watcher can embed
 just index
 just search "a phrase you know is in your vault"
 ```
@@ -45,10 +46,8 @@ Add an `apo` block to `~/.cursor/mcp.json` (merge into existing `mcpServers`):
   "env": {
     "APO_NOTES_ROOT": "/ABSOLUTE/PATH/TO/YOUR/VAULT",
     "APO_INDEX": "/ABSOLUTE/PATH/TO/HOME/.apo/index.db",
-    "APO_EMBED_BACKEND": "ollama",
-    "APO_MODEL": "bge-m3",
-    "APO_OLLAMA_URL": "http://127.0.0.1:11434",
-    "OLLAMA_KEEP_ALIVE": "5m"
+    "APO_EMBED_BACKEND": "llamacpp",
+    "APO_LLAMACPP_URL": "http://127.0.0.1:8099"
   }
 }
 ```
@@ -73,10 +72,8 @@ Then put the same env block as Cursor into `~/.claude.json` under the `apo` serv
 "env": {
   "APO_NOTES_ROOT": "/ABSOLUTE/PATH/TO/YOUR/VAULT",
   "APO_INDEX": "/ABSOLUTE/PATH/TO/HOME/.apo/index.db",
-  "APO_EMBED_BACKEND": "ollama",
-  "APO_MODEL": "bge-m3",
-  "APO_OLLAMA_URL": "http://127.0.0.1:11434",
-  "OLLAMA_KEEP_ALIVE": "5m"
+  "APO_EMBED_BACKEND": "llamacpp",
+  "APO_LLAMACPP_URL": "http://127.0.0.1:8099"
 }
 ```
 
@@ -128,15 +125,16 @@ Install gets the engine running. **Persistent write habits** should match *your*
 
 | Symptom | Fix |
 |---------|-----|
-| 0 Apo tools in Cursor | Full quit/reopen (Cmd+Q); confirm `mcpServers.apo` key; `command -v apo-mcp` resolves (`just setup` installs it via `uv tool install`); `APO_NOTES_ROOT` exists; Ollama up with `bge-m3`; check MCP host logs for subprocess crash |
+| 0 Apo tools in Cursor | Full quit/reopen (Cmd+Q); confirm `mcpServers.apo` key; `command -v apo-mcp` resolves (`just setup` installs it via `uv tool install`); `APO_NOTES_ROOT` exists; `llama-server` answering on `:8099` (or Ollama with `bge-m3` if `APO_EMBED_BACKEND=ollama`); check MCP host logs for subprocess crash |
 | Empty / stale search | `just reindex` after model/backend change; confirm `APO_NOTES_ROOT`; `just watch-status` |
 | Writes don’t show in search | Ensure watcher is running (`just watch-status`); wait for debounce/poll (enqueue wakes watcher) |
-| Ollama `/api/embed` HTTP 500 | Check `ollama --version` and upgrade if needed before blaming vault content |
+| `Expected N dimensions but received M` | The index was built with another model or `APO_EMBED_DIM`: every client and the watcher must share one embed config. Fix the env, or `apo-engine index --rebuild` |
+| Ollama `/api/embed` HTTP 500 (`ollama` backend) | Check `ollama --version` and upgrade if needed before blaming vault content |
 
-Health (Ollama + index + watcher):
+Health (embedder + index + watcher):
 
 ```bash
-curl -sf http://127.0.0.1:11434/api/tags | grep -q bge-m3 && \
+curl -sf http://127.0.0.1:8099/health >/dev/null && \
   test -f "${APO_INDEX:-$HOME/.apo/index.db}" && \
   just watch-status && echo "Apo OK"
 ```

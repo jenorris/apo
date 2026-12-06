@@ -10,7 +10,8 @@ git clone https://github.com/jenorris/apo.git ~/Code/apo
 cd ~/Code/apo
 cp .env.example .env            # edit APO_NOTES_ROOT to point at a test vault
 just setup                      # engine venv + MCP extras (needs Python 3.11+)
-just ollama && ollama pull bge-m3
+brew install llama.cpp          # or your distro's llama.cpp; any build with llama-server
+llama-server -hf unsloth/embeddinggemma-2-GGUF:F16 --embeddings --port 8099 -c 16384 -b 4096 -ub 4096 --parallel 4 &   # default embedder on :8099
 ```
 
 See [docs/quickstart.md](docs/quickstart.md) for the full install and MCP
