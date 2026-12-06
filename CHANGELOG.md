@@ -4,6 +4,8 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.43.0] — 2026-12-06
+
 ### Added
 
 - **Type discovery: `vault(action="types")` and `apo types`.** Read-only; it
