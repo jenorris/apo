@@ -87,6 +87,12 @@ class DeprecationsTest(unittest.TestCase):
         out = ops.patch_note("areas/n.md", ops_, strict=False)
         self.assertTrue(out["ok"], out)  # explicit strict=False stays best-effort under 1.0
 
+    def test_unscoped_frontmatter_replace_carries_a_code(self):
+        (self.vault / "areas" / "n.md").write_text("---\nstatus: active\n---\n\n# N\n", encoding="utf-8")
+        out = ops.patch_note("areas/n.md", [{"op": "replace_text", "find": "active", "replace": "idle"}])
+        self.assertTrue(out["ok"], out)
+        self.assertIn("replace_text.frontmatter_default", out.get("deprecated", []))
+
     def test_vault_stats_reports_counts(self):
         ops.write_note("areas/n.md", "# N\n\nagain\n")
         stats = ops.vault_op("stats", days=1)
