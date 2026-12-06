@@ -1,0 +1,323 @@
+{
+ "append_note": {
+  "anchor": "string",
+  "body_hash": "string",
+  "bytes": "number",
+  "content_hash": "string",
+  "detail": "string",
+  "frontmatter_hash": "string",
+  "lines_added": "number",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "vault": "string"
+ },
+ "backlinks": {
+  "backlinks": [
+   {
+    "line": "number",
+    "path": "string",
+    "qualified_path": "string",
+    "text": "string"
+   }
+  ],
+  "has_more": "bool",
+  "ok": "bool",
+  "qualified_path": "string",
+  "target": "string",
+  "total": "number",
+  "vault": "string"
+ },
+ "filter_notes": {
+  "has_more": "bool",
+  "limit": "number",
+  "notes": [
+   {
+    "frontmatter": "object",
+    "modified": "string",
+    "path": "string",
+    "qualified_path": "string"
+   }
+  ],
+  "offset": "number",
+  "ok": "bool",
+  "total": "number",
+  "vault": "string"
+ },
+ "graph_neighbors": {
+  "depth": "number",
+  "direction": "string",
+  "edges": [
+   {
+    "direction": "string",
+    "from": "string",
+    "hop": "number",
+    "kind": "string",
+    "line": "number",
+    "qualified_from": "string",
+    "qualified_to": "string",
+    "status": "string",
+    "text": "string",
+    "to": "string"
+   }
+  ],
+  "has_more": "bool",
+  "nodes": [
+   "string"
+  ],
+  "ok": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "total_edges": "number",
+  "vault": "string"
+ },
+ "history.browse": {
+  "has_more": "bool",
+  "notes": [
+   {
+    "chunk_hash": "string",
+    "first_line": "string",
+    "heading": "string",
+    "modified": "string",
+    "path": "string",
+    "qualified_path": "string"
+   }
+  ],
+  "ok": "bool",
+  "vault": "string"
+ },
+ "patch_note.failed": {
+  "applied": "number",
+  "error": "string",
+  "message": "string",
+  "ok": "bool",
+  "op_index": "number",
+  "path": "string",
+  "results": [
+   {
+    "code": "string",
+    "message": "string",
+    "op": "number",
+    "status": "string"
+   }
+  ]
+ },
+ "patch_note.ok": {
+  "applied": "number",
+  "body_hash": "string",
+  "bytes": "number",
+  "content_hash": "string",
+  "enforcement": "string",
+  "failed": "number",
+  "frontmatter_hash": "string",
+  "mtime": "number",
+  "ok": "bool",
+  "partial": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "results": [
+   {
+    "detail": "string",
+    "op": "number",
+    "status": "string"
+   }
+  ],
+  "vault": "string"
+ },
+ "patch_note.partial": {
+  "applied": "number",
+  "body_hash": "string",
+  "bytes": "number",
+  "content_hash": "string",
+  "enforcement": "string",
+  "failed": "number",
+  "first_error": {
+   "code": "string",
+   "message": "string"
+  },
+  "frontmatter_hash": "string",
+  "mtime": "number",
+  "ok": "bool",
+  "op_index": "number",
+  "partial": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "results": [
+   {
+    "detail": "string",
+    "op": "number",
+    "status": "string"
+   }
+  ],
+  "tip": "string",
+  "vault": "string",
+  "warning": "string"
+ },
+ "patch_note.stale": {
+  "actual_mtime": "number",
+  "body_hash": "string",
+  "content_hash": "string",
+  "error": "string",
+  "expected_mtime": "number",
+  "frontmatter_hash": "string",
+  "message": "string",
+  "ok": "bool",
+  "path": "string",
+  "stale_region": "string",
+  "tip": "string"
+ },
+ "patch_table": {
+  "applied": "number",
+  "bytes": "number",
+  "failed": "number",
+  "mtime": "number",
+  "ok": "bool",
+  "partial": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "reembed": "string",
+  "results": [
+   {
+    "content_hash": "string",
+    "op": "string",
+    "op_index": "number",
+    "row_hash": "string",
+    "row_key": "string",
+    "status": "string",
+    "table_id": "string"
+   }
+  ],
+  "tip": "string",
+  "vault": "string"
+ },
+ "read_note": {
+  "body_hash": "string",
+  "content": "string",
+  "content_hash": "string",
+  "end_line": "number",
+  "frontmatter": {
+   "okf_type": "string",
+   "status": "string",
+   "title": "string"
+  },
+  "frontmatter_hash": "string",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "size": "number",
+  "start_line": "number",
+  "truncated": "bool",
+  "vault": "string"
+ },
+ "read_note.heading": {
+  "body_hash": "string",
+  "content": "string",
+  "content_hash": "string",
+  "end_line": "number",
+  "frontmatter": {
+   "okf_type": "string",
+   "status": "string",
+   "title": "string"
+  },
+  "frontmatter_hash": "string",
+  "heading": "string",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "size": "number",
+  "start_line": "number",
+  "truncated": "bool",
+  "vault": "string"
+ },
+ "read_note.missing": {
+  "error": "string",
+  "message": "string",
+  "ok": "bool",
+  "path": "string"
+ },
+ "read_note.toc": {
+  "file_bytes": "number",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "scope": "string",
+  "toc": [
+   {
+    "chunk_hash": "string",
+    "chunk_kind": "string",
+    "level": "number",
+    "section_bytes": "number",
+    "title": "string"
+   }
+  ],
+  "vault": "string"
+ },
+ "search_notes": {
+  "has_more": "bool",
+  "ok": "bool",
+  "results": [
+   {
+    "chunk_hash": "string",
+    "content": "string",
+    "content_hash": "string",
+    "file_bytes": "number",
+    "heading": "string",
+    "heading_level": "number",
+    "modified": "string",
+    "mtime": "number",
+    "score": "number",
+    "section_bytes": "number",
+    "source": "string"
+   }
+  ],
+  "tip": "string",
+  "vault": "string"
+ },
+ "vault.list": {
+  "action": "string",
+  "default_vault": "string",
+  "ok": "bool",
+  "vaults": {
+   "default": {
+    "collection": "string",
+    "contracts": [],
+    "default": "bool",
+    "ingest_dir": "string",
+    "root": "string",
+    "top_level_dirs": [
+     "string"
+    ]
+   }
+  }
+ },
+ "write_note.blind_overwrite": {
+  "action": "string",
+  "body_hash": "string",
+  "bytes": "number",
+  "content_hash": "string",
+  "enforcement": "string",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "tip": "string",
+  "vault": "string",
+  "warning": "string"
+ },
+ "write_note.create": {
+  "action": "string",
+  "body_hash": "string",
+  "bytes": "number",
+  "content_hash": "string",
+  "enforcement": "string",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "vault": "string"
+ }
+}

@@ -4,6 +4,14 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+### Added
+
+- **Golden reply shapes** (`engine/tests/test_reply_shapes.py`,
+  `tests/fixtures/reply_shapes.json`): the key set and value types of every
+  tool reply on a fixture vault. A shape change fails the test until it is
+  regenerated with `APO_UPDATE_REPLY_SHAPES=1` and recorded here.
+- CI runs the vault CLI tests, and runs on `develop` and `release/**` pushes.
+
 ## [0.44.0] — 2026-12-06
 
 Safety and discoverability pass over 0.40–0.43, ahead of deploying them to
