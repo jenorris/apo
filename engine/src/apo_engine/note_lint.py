@@ -220,6 +220,15 @@ def contract_flaws(vault_root: Path, *, vault: str = "") -> list[Flaw]:
     out: list[Flaw] = []
     for cid, entry in vault_contracts.discover_contracts(vault_root).items():
         rel = str(entry.get("path") or "")
+        if entry.get("legacy_name"):
+            out.append(Flaw(code="contract.legacy_name", severity="info", path=rel, vault=vault or None,
+                            evidence={"contract": cid}, remediation="human",
+                            message=f"{cid}: the file is a contract, not a schema; 0.45 reads {cid}.yaml first. "
+                                    "Rename with: apo-engine contracts migrate --apply"))
+        if entry.get("duplicate"):
+            out.append(Flaw(code="contract.duplicate", severity="warn", path=rel, vault=vault or None,
+                            evidence={"contract": cid, "ignored": entry["duplicate"]}, remediation="human",
+                            message=f"{cid}: {rel} is used and {entry['duplicate']} is ignored; delete one"))
         if not entry.get("ok", True):
             out.append(
                 Flaw(

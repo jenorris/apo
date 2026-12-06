@@ -31,6 +31,7 @@ from typing import Any
 from apo_engine import vault_contracts as vc
 
 TABLE_CONTRACT_CANDIDATES = (
+    Path("system") / "contracts" / "table-contract.yaml",  # 0.45 name (contract instance, not a schema)
     Path("system") / "contracts" / "table-contract.schema.yaml",
     Path("system") / "config" / "table-contract.schema.yaml",
 )
