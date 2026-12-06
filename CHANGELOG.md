@@ -76,6 +76,11 @@ fully (Cmd+Q) after upgrading.
   ops; thread mtime into `expected_mtime`), and dead `items[]` text is gone.
   `list_tools` drops from 31,895 to 28,485 chars (`patch_note` 5,995 → 5,158);
   the size ceilings are lowered to hold it.
+- A hit's breadcrumb prefers the section whose whole parent chain matches, so
+  "Thread › Status" picks `## Status` over a deeper `### Status`. An ambiguous
+  heading lists the candidates with their lines. `read_note mode=toc` returns
+  `mtime`. The section `expected_content_hash` description now says to take it
+  from `read_note` (a search hit's hash covers the chunk, not the section).
 - Patch failure replies no longer repeat the error as `error_detail`
   (`error`/`message`/`op_index` carry it). `vault lint` adds `flaws_total`,
   the key `vault types` uses. A bad `vault` action names the valid ones. The

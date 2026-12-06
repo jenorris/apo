@@ -535,7 +535,8 @@ def read_note(
             if err := _sqlite_index_err(e):
                 return err
             raise
-        toc_out.update({"ok": True, "path": path_s, "vault": b.name, "scope": "toc"})
+        toc_out.update({"ok": True, "path": path_s, "vault": b.name, "scope": "toc",
+                        "mtime": full.stat().st_mtime})
         return _stamp_qualified(toc_out, vault=b.name, path=path_s)
     out: dict[str, Any] = {
         "ok": True,

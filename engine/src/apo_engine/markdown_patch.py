@@ -131,6 +131,7 @@ def find_section(
             level = len(m.group(1))
 
     sections = parse_sections(lines)
+    asked = heading  # the caller's string, for messages
     from .markdown_sections import BREADCRUMB_SEP
 
     if BREADCRUMB_SEP.strip() in heading:
@@ -149,6 +150,9 @@ def find_section(
             return all(any(t == a for a in it) for t in trail)
 
         hits = [s for s in sections if _normalize_heading(s.title) == leaf and _has_trail(_ancestors(s))]
+        full_chain = [s for s in hits if _ancestors(s) == trail]
+        if len(full_chain) == 1:
+            return full_chain[0]
         if len(hits) == 1:
             return hits[0]
         heading = parts[-1]  # resolve (and suggest) on the leaf alone
@@ -202,8 +206,9 @@ def find_section(
         if len(matches) > 1:
             raise PatchError(
                 "anchor_ambiguous",
-                f"heading {heading!r} matches {len(matches)} sections; write the heading with its #s "
-                "(e.g. '### Notes') to pick a level, or pass chunk_hash from search_notes",
+                f"heading {asked!r} matches {len(matches)} sections: "
+                + ", ".join(f"'{'#' * s.level} {s.title}' (line {s.heading_line + 1})" for s in matches)
+                + "; re-send one with its #s, its breadcrumb ('Parent › Title'), or chunk_hash",
             )
         occurrence = 1
     if occurrence < 1 or occurrence > len(matches):

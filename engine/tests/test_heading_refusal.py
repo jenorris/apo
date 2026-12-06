@@ -104,6 +104,21 @@ class ServerOutputRoundTripTest(unittest.TestCase):
         self.assertNotIn("# Acme renewal thread?", e.exception.message)
         self.assertEqual(e.exception.suggestions[0]["heading"], "## Status history")
 
+    def test_hit_breadcrumb_prefers_the_full_chain(self):
+        note = "# Acme thread\n\n## Status\n\nmine\n\n## Other\n\n### Status\n\ntheirs\n"
+        r = apply_patch(note, [{"op": "replace_section", "heading": "Acme thread › Status", "text": "new"}],
+                        strict=True)
+        self.assertTrue(r.ok, r.results)
+        self.assertIn("## Status\n\nnew\n\n## Other", r.content)
+        self.assertIn("theirs", r.content)
+
+    def test_ambiguous_names_the_candidates(self):
+        dup = "## A\n\nx\n\n## Notes\n\ny\n\n## B\n\n## Notes\n\nz\n"
+        with self.assertRaises(PatchError) as e:
+            find_section(normalize_lines(dup), "Notes")
+        self.assertIn("'## Notes' (line 5)", e.exception.message)
+        self.assertNotIn("e.g.", e.exception.message)
+
     def test_long_heading_list_says_it_is_truncated(self):
         note = "".join(f"## H{i}\n\nx\n\n" for i in range(15))
         with self.assertRaises(PatchError) as e:

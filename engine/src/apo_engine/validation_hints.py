@@ -439,7 +439,7 @@ def format_tool_validation_error(
         return " ".join(unique)
 
     raw = str(exc).strip()
-    if name == "vault" and "union_tag_invalid" in raw:
+    if name == "vault" and ("union_tag_invalid" in raw or "union_tag_not_found" in raw):
         import difflib
         import re as _re
 
@@ -447,7 +447,9 @@ def format_tool_validation_error(
 
         valid = [a.strip() for a in VAULT_ACTION_FIELD_DESC.split("—")[0].split("|")]
         m = _re.search(r"Input tag '([^']*)'", raw)
-        tag = m.group(1) if m else ""
+        if not m:
+            return f'vault: request needs "action"; valid: {", ".join(valid)}.'
+        tag = m.group(1)
         guess = difflib.get_close_matches(tag, valid, n=1)
         return f"vault: unknown action {tag!r}; valid: {', '.join(valid)}." + (
             f" Did you mean {guess[0]!r}?" if guess else ""

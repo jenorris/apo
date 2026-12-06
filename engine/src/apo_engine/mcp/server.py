@@ -487,7 +487,7 @@ _FM_HASH_DESC = (
     "frontmatter_hash from a read: a frontmatter-only write proceeds when mtime is stale but this still matches."
 )
 _BODY_HASH_DESC = "body_hash from a read: same, for body ops."
-_CONTENT_HASH_DESC = "content_hash from a read or search hit: same, for that one section."
+_CONTENT_HASH_DESC = "content_hash from read_note(heading= or chunk_hash=): same, for that one section."
 
 _EXPECTED_MTIME_DESC = "mtime from your last read/write of this path. Stale → stale_write; re-read, retry."
 
@@ -669,7 +669,7 @@ async def patch_table(
     ] = None,
     expected_content_hash: Annotated[
         str | None,
-        Field(description=_CONTENT_HASH_DESC),
+        Field(description="Section content_hash from read_note; row ops take their own expected_content_hash or expected_row_hash."),
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:

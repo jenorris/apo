@@ -348,6 +348,18 @@ class VaultActionHintTest(unittest.TestCase):
         self.assertIn("Did you mean 'list'?", msg)
         self.assertLess(len(msg), 260)
 
+    def test_vault_request_without_action(self):
+        from pydantic import TypeAdapter, ValidationError
+
+        from apo_engine.mcp_action_schemas import VaultAction
+        from apo_engine.validation_hints import format_tool_validation_error
+
+        try:
+            TypeAdapter(VaultAction).validate_python({"vault": "work"})
+        except ValidationError as exc:
+            msg = format_tool_validation_error("vault", exc)
+        self.assertIn('needs "action"', msg)
+
 
 class FlattenPatchFailureErrorTest(unittest.TestCase):
     def test_nested_dict(self):

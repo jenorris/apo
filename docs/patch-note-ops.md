@@ -32,7 +32,8 @@ the same path (the `place` op guards **src** for in-vault moves, **dst** for hos
 When file mtime advanced from an *unrelated* edit, scoped writes may still proceed if
 **`expected_frontmatter_hash` / `expected_body_hash` / `expected_content_hash`** match
 (or a same-process prior `read_note` (including `chunk_hash=`) left a region snapshot). Reads
-return those hashes; search hits include `content_hash` for the chunk text.
+return those hashes. A search hit's `content_hash` hashes the chunk text: use it to
+spot change, not as a section precondition (take that from `read_note`).
 
 ## Roles (not one overloaded “anchor”)
 
