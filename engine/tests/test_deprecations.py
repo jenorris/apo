@@ -102,6 +102,24 @@ class DeprecationsTest(unittest.TestCase):
         self.assertNotIn("deprecated", out)
         self.assertTrue((self.vault / "areas" / "n.md").exists())
 
+    def test_deprecated_env_name_is_noted_once(self):
+        from apo_engine import config
+
+        os.environ["APO_TEST_OLD_NAME"] = "x"
+        try:
+            self.assertEqual(config.env_alias("APO_TEST_NEW_NAME", "APO_TEST_OLD_NAME"), "x")
+            self.assertEqual(deprecations.DEPRECATED_ENV["APO_TEST_OLD_NAME"], "APO_TEST_NEW_NAME")
+        finally:
+            os.environ.pop("APO_TEST_OLD_NAME", None)
+            deprecations.DEPRECATED_ENV.pop("APO_TEST_OLD_NAME", None)
+
+    def test_history_path_with_browse_params_is_flagged(self):
+        out = ops.history(path="areas/n.md", since="2026-01-01")
+        self.assertTrue(out["ok"], out)
+        self.assertIn("history.path_with_browse_params", out.get("deprecated", []))
+        out = ops.history(path="areas/n.md")
+        self.assertNotIn("deprecated", out)
+
     def test_vault_stats_reports_counts(self):
         ops.write_note("areas/n.md", "# N\n\nagain\n")
         stats = ops.vault_op("stats", days=1)

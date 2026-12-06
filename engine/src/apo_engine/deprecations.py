@@ -38,12 +38,28 @@ CODES: dict[str, str] = {
     "vault.lint_fix": "1.0 removes vault lint fix=true: use apo_admin invoke lint_fix",
     "vault.clone": "1.0 removes vault clone: use apo_admin invoke vault_clone",
     "apo_admin.memory_status": "1.0 renames apo_admin memory_status to status",
+    "mcp.tool_alias": "1.0 removes the hidden tool aliases (read, search, write, append, patch, filter): use the *_note names",
+    "history.path_with_browse_params": (
+        "history(path=) returns the git log and ignores since/until/preview/heading/exclude/fields; 1.0 refuses them"
+    ),
+    "env.deprecated_name": "1.0 removes deprecated APO_* environment names: rename to the canonical one",
     "patch_note.partial_default": (
         "1.0 makes strict the default: a patch applies all ops or none; pass strict=false for best-effort"
     ),
 }
 
 _warned: set[str] = set()
+# Deprecated env names this process read (old -> canonical), for status replies.
+DEPRECATED_ENV: dict[str, str] = {}
+
+
+def note_env(deprecated: str, canonical: str) -> None:
+    """A deprecated environment name supplied a value: warn once, count it."""
+    if deprecated in DEPRECATED_ENV:
+        return
+    DEPRECATED_ENV[deprecated] = canonical
+    log.warning("deprecated: environment name %s — rename to %s (removed in 1.0)", deprecated, canonical)
+    record("env.deprecated_name", tool=deprecated)
 
 
 def strict_mode() -> bool:

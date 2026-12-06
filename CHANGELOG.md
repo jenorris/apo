@@ -49,6 +49,13 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   `move_note`'s job). `vault(action=lint, fix=true)` and `vault(action=clone)`
   carry `vault.lint_fix` / `vault.clone`; 1.0 makes `vault` read-only. The
   unreachable `reindex_deferred` handler is removed.
+- **More 1.0 deprecations, counted in `vault stats`.** Deprecated `APO_*`
+  environment names warn once per process and are listed under
+  `deprecated_env` in `apo_admin status` (`env.deprecated_name`); calls through
+  the hidden tool aliases are counted (`mcp.tool_alias`); `history(path=)` with
+  browse-only params says they were ignored
+  (`history.path_with_browse_params`). The vaults resource is also served as
+  `apo://vaults` (`memory://vaults` goes in 1.0).
 
 ### Changed
 

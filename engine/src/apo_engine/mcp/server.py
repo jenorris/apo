@@ -372,7 +372,10 @@ def _memory_status_sync() -> dict:
             info["index"] = f"error: {e}"
         vaults[name] = info
 
+    from apo_engine import deprecations
+
     return {
+        "deprecated_env": dict(deprecations.DEPRECATED_ENV),
         "ok": True,
         "version": apo_version,
         "default_vault": DEFAULT_VAULT,
@@ -1244,7 +1247,8 @@ def note_resource(vault: str, path: str) -> str:
     return full.read_text(encoding="utf-8")
 
 
-@mcp.resource("memory://vaults", mime_type="application/json")
+@mcp.resource("apo://vaults", mime_type="application/json")
+@mcp.resource("memory://vaults", mime_type="application/json")  # deprecated name; removed in 1.0
 def vaults_resource() -> dict:
     """Registered vaults (roots, collections, top-level dirs) via memory://vaults."""
     return {
