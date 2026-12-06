@@ -28,6 +28,15 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   1.0 and is not flagged. Only partial patches that relied on the default carry
   `patch_note.partial_default`.
 
+### Changed
+
+- **Leaner published schemas.** `tools/list` collapses nullable optionals
+  (`anyOf [T, null] + default null` → `T`); validation still accepts an explicit
+  `null`. Closed string params (`read_note` `mode`/`format`/`sibling`,
+  `graph_neighbors` `direction`) list their values as `enum` hints (the engine
+  still answers an unknown value with `bad_request`). `list_tools` 28,806 →
+  24,694 chars (`patch_note` 4,370, `patch_table` 3,613); ceilings lowered.
+
 ## [0.44.0] — 2026-12-06
 
 Safety and discoverability pass over 0.40–0.43, ahead of deploying them to
