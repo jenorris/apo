@@ -68,6 +68,25 @@ class DeprecationsTest(unittest.TestCase):
         self.assertFalse(out["ok"], out)  # strict default: nothing applied
         self.assertNotIn("- b", (self.vault / "areas" / "n.md").read_text())
 
+    def test_overwrite_true_is_a_deliberate_replace(self):
+        out = ops.write_note("areas/n.md", "# N\n\nreplaced\n", overwrite=True)
+        self.assertTrue(out["ok"], out)
+        self.assertNotIn("deprecated", out)
+        self.assertNotIn("without expected_mtime", out.get("warning", ""))
+        os.environ["APO_STRICT_DEPRECATIONS"] = "1"
+        out = ops.write_note("areas/n.md", "# N\n\nagain\n", overwrite=True)
+        self.assertTrue(out["ok"], out)  # 1.0 accepts it too
+
+    def test_explicit_best_effort_is_not_deprecated(self):
+        ops_ = [{"op": "append", "heading": "Log", "text": "- b"},
+                {"op": "replace_section", "heading": "Nowhere", "text": "x"}]
+        out = ops.patch_note("areas/n.md", ops_, strict=False)
+        self.assertTrue(out["partial"], out)
+        self.assertNotIn("deprecated", out)
+        os.environ["APO_STRICT_DEPRECATIONS"] = "1"
+        out = ops.patch_note("areas/n.md", ops_, strict=False)
+        self.assertTrue(out["ok"], out)  # explicit strict=False stays best-effort under 1.0
+
     def test_vault_stats_reports_counts(self):
         ops.write_note("areas/n.md", "# N\n\nagain\n")
         stats = ops.vault_op("stats", days=1)
