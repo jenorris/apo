@@ -723,26 +723,24 @@ async def read_note(
     mode: Annotated[
         str,
         Field(
-            description=(
-                "Path mode: auto (default; body + size tip) | toc (lean outline from "
-                "index: level/title/chunk_hash per section, no body) | section."
-            ),
+            description="Path mode: auto = body + size tip; toc = outline, no body; section.",
+            json_schema_extra={"enum": ["auto", "toc", "section"]},
         ),
     ] = "auto",
     format: Annotated[
         str,
         Field(
             description=(
-                "chunk_hash mode: markdown (default) | json (whole table as "
-                "{headers, rows}) | row (table_row as {columns, row_key}) | "
-                "node (mermaid_node as {id, label, subgraph, diagram_id}). "
-                "Structured payloads are opt-in to avoid token bloat."
+                "chunk_hash mode: json = table {headers, rows}; row = table_row {columns, row_key}; "
+                "node = mermaid_node {id, label, subgraph, diagram_id}."
             ),
+            json_schema_extra={"enum": ["markdown", "json", "row", "node"]},
         ),
     ] = "markdown",
     sibling: Annotated[
         str | None,
-        Field(description="chunk_hash mode: hop to same-depth 'prev' or 'next' section/row."),
+        Field(description="chunk_hash mode: hop to the same-depth section/row.",
+              json_schema_extra={"enum": ["prev", "next"]}),
     ] = None,
     siblings: Annotated[
         bool,
@@ -877,7 +875,7 @@ async def graph_neighbors(
     depth: Annotated[int, Field(description="Traversal hops (1–3).")] = 1,
     direction: Annotated[
         str,
-        Field(description="Link direction: in (backlinks), out (outlinks), or both."),
+        Field(description="in = backlinks, out = outlinks.", json_schema_extra={"enum": ["in", "out", "both"]}),
     ] = "both",
     limit: int = 50,
     offset: int = 0,
@@ -1160,6 +1158,10 @@ for _alias, _canonical in TOOL_ALIASES.items():
 del _alias, _canonical, _fn
 
 mcp.add_middleware(AliasListingMiddleware())
+# Lean published schemas (nullable optionals collapse); validation is unchanged.
+from apo_engine.schema_slim import SchemaSlimMiddleware  # noqa: E402
+
+mcp.add_middleware(SchemaSlimMiddleware())
 
 
 ###############################################################################
