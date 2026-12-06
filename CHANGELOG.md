@@ -42,6 +42,13 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   The `patch_note` `place` op carries `patch_note.place_op` and `apo_admin
   delete_note` carries `apo_admin.delete_note`; both still work until 1.0. Hosts:
   add `move_note` to allow-lists if wanted, never `delete_note`.
+- **`apo_admin` capabilities** (7 → 11): `status` (the 1.0 name of
+  `memory_status`, which now carries `apo_admin.memory_status`), `lint_fix`
+  (confirm always), `vault_clone` (confirm unless `dry_run`), and `import_note`
+  (copy from a host file or another vault; refuses an in-vault src, which is
+  `move_note`'s job). `vault(action=lint, fix=true)` and `vault(action=clone)`
+  carry `vault.lint_fix` / `vault.clone`; 1.0 makes `vault` read-only. The
+  unreachable `reindex_deferred` handler is removed.
 
 ### Changed
 

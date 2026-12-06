@@ -446,17 +446,48 @@ def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     return out
 
 
-def _reindex_deferred_legacy_admin(params: dict[str, Any], *, vault: str = "") -> dict:
-    out = _reindex_admin({**params, "mode": "flush"}, vault=vault)
-    if out.get("ok"):
-        out = dict(out)
-        out["tip"] = "reindex_deferred renamed — use reindex(mode=flush)"
-    return out
-
-
 def _memory_status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
     del vault
+    from apo_engine import deprecations
+
+    return deprecations.mark(_memory_status_sync(), "apo_admin.memory_status", tool="apo_admin")
+
+
+def _status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
+    del vault
     return _memory_status_sync()
+
+
+def _lint_fix_admin(params: dict[str, Any], *, vault: str = "") -> dict:
+    v = vault or str(params.get("vault") or "")
+    return apo_ops.vault_op("lint", vault=v, folder=str(params.get("folder") or ""), fix=True, confirm=True,
+                            limit=int(params.get("limit") or 50), _route="admin")
+
+
+def _vault_clone_admin(params: dict[str, Any], *, vault: str = "") -> dict:
+    v = vault or str(params.get("vault") or "")
+    return apo_ops.vault_op("clone", vault=v, to=str(params.get("to") or ""),
+                            dry_run=bool(params.get("dry_run")), confirm=True, _route="admin")
+
+
+def _import_note_admin(params: dict[str, Any], *, vault: str = "") -> dict:
+    src = str(params.get("src") or "").strip()
+    dst = str(params.get("dst") or "").strip()
+    if not src or not dst:
+        return _err(error="bad_request", message="parameters.src and parameters.dst are required")
+    # Copy only: a src inside this vault is a move, which is move_note's job.
+    in_vault = not (os.path.isabs(src) or ":" in src)
+    if not in_vault and os.path.isabs(src):
+        real = os.path.realpath(src)
+        in_vault = any(real.startswith(os.path.realpath(str(v.root)) + os.sep) for v in VAULTS.values())
+    if in_vault:
+        return _err(error="bad_request", message="import_note copies from a host file or another vault; "
+                    "to move a note inside its vault use move_note")
+    fields = params.get("fields")
+    return apo_ops.place_note(src, dst, overwrite=bool(params.get("overwrite")),
+                              fields=fields if isinstance(fields, dict) else None,
+                              vault=vault or str(params.get("vault") or ""),
+                              allow_cross_vault=":" in src and not os.path.isabs(src))
 
 
 def _index_health_admin(params: dict[str, Any], *, vault: str = "") -> dict:
@@ -472,9 +503,12 @@ def _reload_config_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
 _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
     "reload_config": _reload_config_admin,
     "memory_status": _memory_status_admin,
+    "status": _status_admin,
+    "lint_fix": _lint_fix_admin,
+    "vault_clone": _vault_clone_admin,
+    "import_note": _import_note_admin,
     "index_health": _index_health_admin,
     "reindex": _reindex_admin,
-    "reindex_deferred": _reindex_deferred_legacy_admin,
     "delete_note": _delete_note_admin,
     "git_sync": _git_sync_admin,
     "list_refs": _list_refs_admin,

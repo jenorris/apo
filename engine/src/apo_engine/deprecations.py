@@ -35,6 +35,9 @@ CODES: dict[str, str] = {
         "1.0 removes the patch_note place op: use move_note (in-vault); host and cross-vault copy move to apo_admin"
     ),
     "apo_admin.delete_note": "1.0 removes apo_admin delete_note: use the delete_note tool",
+    "vault.lint_fix": "1.0 removes vault lint fix=true: use apo_admin invoke lint_fix",
+    "vault.clone": "1.0 removes vault clone: use apo_admin invoke vault_clone",
+    "apo_admin.memory_status": "1.0 renames apo_admin memory_status to status",
     "patch_note.partial_default": (
         "1.0 makes strict the default: a patch applies all ops or none; pass strict=false for best-effort"
     ),

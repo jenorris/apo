@@ -24,6 +24,10 @@ _ADMIN_CAPABILITIES = frozenset({
     "delete_note",
     "git_sync",
     "list_refs",
+    "status",
+    "lint_fix",
+    "vault_clone",
+    "import_note",
 })
 
 _TOP_LEVEL = frozenset({
