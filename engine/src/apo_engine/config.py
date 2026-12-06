@@ -73,9 +73,10 @@ NOTES_ROOT: Path = _path("APO_NOTES_ROOT", "~/Notes")
 # Single-file sqlite-vec index (rebuildable, git-ignored).
 INDEX_PATH: Path = _path("APO_INDEX", str(_ENGINE_ROOT / "index.db"))
 
-# Embedding backend: "ollama" (Metal/GPU, default), "llamacpp" (a llama-server
-# --embeddings process; use for GGUF models Ollama cannot load yet), or "fastembed" (ONNX).
-EMBED_BACKEND: str = os.environ.get("APO_EMBED_BACKEND", "ollama").lower()
+# Embedding backend: "llamacpp" (default since 0.43: a `llama-server --embeddings`
+# process serving EmbeddingGemma 2), "ollama" (bge-m3), or "fastembed" (ONNX).
+# Existing bge-m3 indexes need APO_EMBED_BACKEND=ollama set explicitly, or a rebuild.
+EMBED_BACKEND: str = os.environ.get("APO_EMBED_BACKEND", "llamacpp").lower()
 
 # Model. Defaults differ per backend — vectors are NOT interchangeable across models.
 _DEFAULT_MODEL = {
@@ -95,7 +96,10 @@ LLAMACPP_URL: str = os.environ.get("APO_LLAMACPP_URL", "http://127.0.0.1:8099").
 # Optional passage-side prefix, the counterpart of QUERY_PREFIX below. Prepended to every
 # indexed text (never to queries). Some models are trained with one (EmbeddingGemma 2:
 # "title: none | text: "); omitting it costs precision. Toggling it needs a reindex.
-DOC_PREFIX: str = os.environ.get("APO_DOC_PREFIX", "")
+_IS_EMBEDDINGGEMMA = MODEL_NAME.lower().startswith("embeddinggemma")
+DOC_PREFIX: str = os.environ.get(
+    "APO_DOC_PREFIX", "title: none | text: " if _IS_EMBEDDINGGEMMA else ""
+)
 
 # Matryoshka truncation: keep the first N dimensions and re-normalize (0 = model's native
 # size). Only valid for models trained for it (EmbeddingGemma 2: 128/256/512/768). The
@@ -105,10 +109,13 @@ EMBED_DIM: int = int(os.environ.get("APO_EMBED_DIM", "0"))
 # Optional query-side instruction prefix (BGE-family models are often asymmetric:
 # a query instruction prefix, no passage prefix). Applied in query_embed() ONLY —
 # the index/passage path is never prefixed, so no reindex is needed to toggle this.
-# Empty by default: turn on only after the search-eval harness shows a win for the
-# active APO_MODEL (getting query/passage prefixing backwards measurably hurts recall).
+# Defaults to EmbeddingGemma's task prefix for embeddinggemma models, else empty: turn
+# one on only after the search-eval harness shows a win for the active APO_MODEL
+# (getting query/passage prefixing backwards measurably hurts recall).
 # Example for bge: "Represent this sentence for searching relevant passages: "
-QUERY_PREFIX: str = os.environ.get("APO_QUERY_PREFIX", "")
+QUERY_PREFIX: str = os.environ.get(
+    "APO_QUERY_PREFIX", "task: search result | query: " if _IS_EMBEDDINGGEMMA else ""
+)
 
 # YAML catalog chunking (Markdown is section-indexed — see section_markdown).
 YAML_MAX_CHARS: int = int(

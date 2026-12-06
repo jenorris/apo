@@ -284,8 +284,13 @@ def embed(
         out = _embed_fastembed(texts)
     return [_truncate_dim(v) for v in out]
 def _query_embed_meta_key(norm_query: str) -> str:
+    # Everything that changes the query vector is in the key: the model label alone let a
+    # dimension or prefix change serve stale vectors ("expected 512 dimensions, got 768").
     model = (config.MODEL_NAME or "").strip()
-    digest = hashlib.blake2b(f"{model}\0{norm_query}".encode(), digest_size=16).hexdigest()
+    variant = f"{config.EMBED_BACKEND}\0{config.EMBED_DIM}\0{config.QUERY_PREFIX}"
+    digest = hashlib.blake2b(
+        f"{model}\0{variant}\0{norm_query}".encode(), digest_size=16
+    ).hexdigest()
     return f"qemb:{digest}"
 
 

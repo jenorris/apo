@@ -48,7 +48,7 @@ Most “AI memory” stacks ask you to trust a second database. Apo treats a fol
 | Spreadsheet / SaaS DB + RAG | Proprietary rows | The SaaS UI or a parallel upload | Schema drift, access silos |
 | **Apo** | **Your `.md` / `.yaml` files** | **The same files you open in an editor** | One machine, vault contracts, optional watcher |
 
-You keep Obsidian / git / plain-text workflows. Agents **filter and surgically update** typed fields through MCP, and use hybrid search when meaning recall beats exact catalog queries. Delete `index.db` anytime — rebuild with `just reindex`. Embeddings (Ollama `bge-m3` by default) are how Apo **updates the card catalog** after the shelves change — pride of craft, not the product identity.
+You keep Obsidian / git / plain-text workflows. Agents **filter and surgically update** typed fields through MCP, and use hybrid search when meaning recall beats exact catalog queries. Delete `index.db` anytime — rebuild with `just reindex`. Embeddings (EmbeddingGemma 2 via `llama-server` by default) are how Apo **updates the card catalog** after the shelves change — pride of craft, not the product identity.
 
 **Stack rank:** vault data plane → contracts → `filter_notes` / surgical writes → hybrid search → OKF interchange. Apo is not “an OKF product”; [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) is the flagship **contract** for typed Knowledge Bundles.
 
@@ -140,7 +140,7 @@ flowchart LR
   Watch["apo-engine watch"]
   Index["index.db"]
   Vault["Markdown + YAML vault"]
-  Embed["Ollama bge-m3"]
+  Embed["llama-server EmbeddingGemma 2"]
 
   Agent -->|"search · read · write"| MCP
   MCP --> Vault
@@ -152,7 +152,7 @@ flowchart LR
   MCP -->|"hybrid query"| Index
 ```
 
-> **Embeddings:** the default path depends on a local [Ollama](https://ollama.com) daemon and the `bge-m3` model (`just ollama && ollama pull bge-m3`). Optional ONNX via `fastembed` is supported, but Ollama is the desk/share default.
+> **Embeddings:** the default path is a local `llama-server --embeddings` serving EmbeddingGemma 2 on `127.0.0.1:8099` (see `.env.example` for the command). Ollama `bge-m3` (`APO_EMBED_BACKEND=ollama`) and ONNX via `fastembed` are still supported; each needs its own index (`index --rebuild`).
 
 Write path (why the watcher matters):
 
@@ -184,7 +184,7 @@ sequenceDiagram
 
 ## Quick start
 
-**Need:** macOS or Linux, Homebrew (or equivalent), [Ollama](https://ollama.com), a folder of `.md` notes, ~3 GB free while `bge-m3` is loaded.
+**Need:** macOS or Linux, Homebrew (or equivalent), [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-server`) and an EmbeddingGemma 2 GGUF (~0.6 GB), a folder of `.md` notes.
 
 ```bash
 git clone https://github.com/jenorris/apo.git ~/Code/apo   # or your preferred path
@@ -192,7 +192,7 @@ cd ~/Code/apo
 brew install ollama just              # Ollama is required for default embeddings; Python 3.11+
 cp .env.example .env                  # set APO_NOTES_ROOT
 just setup
-just ollama && ollama pull bge-m3     # local embed daemon + model
+llama-server -m embeddinggemma-2-F16.gguf --embeddings --port 8099 -c 16384 -b 4096 -ub 4096 --parallel 4   # local embedder
 just index
 just search "a phrase you know is in your vault"
 ```
@@ -318,9 +318,12 @@ Minimum to boot: set `APO_NOTES_ROOT` (and usually `APO_INDEX`) in `.env`.
 | `APO_INGEST_DIR` | `resources/wiki` | Advisory convention for wiki ingest paths |
 | `APO_SEND_ALLOW_ROOTS` | (empty) | Colon-separated host roots `place` may read. Unset allows no host path. |
 | `APO_SEND_MAX_BYTES` | `5242880` | Max size for host-source `.md` copies (place op) |
-| `APO_EMBED_BACKEND` | `ollama` | `ollama` or `fastembed` (ONNX) |
-| `APO_MODEL` | `bge-m3` | Ollama model, or a FastEmbed id when backend is `fastembed` |
-| `OLLAMA_KEEP_ALIVE` | `5m` | Keep embed model warm; `0` = unload when idle |
+| `APO_EMBED_BACKEND` | `llamacpp` | `llamacpp` (llama-server), `ollama`, or `fastembed` (ONNX) |
+| `APO_MODEL` | `embeddinggemma-2` | Label for llamacpp; `bge-m3` default for `ollama`; a FastEmbed id for `fastembed` |
+| `APO_LLAMACPP_URL` | `http://127.0.0.1:8099` | `llama-server --embeddings` endpoint |
+| `APO_DOC_PREFIX` / `APO_QUERY_PREFIX` | EmbeddingGemma's `title: none \| text: ` / `task: search result \| query: ` for `embeddinggemma*` models, else empty | Passage / query prefixes |
+| `APO_EMBED_DIM` | `0` (native) | Matryoshka truncation (EmbeddingGemma 2: 128/256/512/768) |
+| `OLLAMA_KEEP_ALIVE` | `5m` | Ollama backend only: keep the embed model warm; `0` = unload when idle |
 | `APO_WATCH_INTERVAL` | `30` | Periodic mtime scan (seconds); deprecated alias: `WATCH_INTERVAL` |
 | `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; deprecated alias: `WATCH_RECONCILE_INTERVAL` |
 | `APO_WATCH_DEBOUNCE` | `2` | Quiet seconds before re-embedding a path |
@@ -357,7 +360,7 @@ Tuning: [docs/index-concurrency.md](docs/index-concurrency.md).
 ## Boundaries
 
 - **Scope:** one machine, one vault root, local engine — no cloud gateway in this repo.
-- **Embeddings:** default stack needs Ollama + `bge-m3` running locally; ONNX is opt-in, not a drop-in without reindex.
+- **Embeddings:** default stack needs `llama-server` + EmbeddingGemma 2 running locally; Ollama/bge-m3 and ONNX are opt-in, and no backend is a drop-in for another without a reindex.
 - **Maturity:** daily-driver + shareable install path; Hermes projection and usage contracts ship for autonomous hosts.
 - **Interop:** produces conformant OKF v0.1 bundles and reads v0.1 + v0.2; a foreign bundle mounts read-only via `okf ingest`. Apo stays local markdown memory — OKF is a contract it honors, not its identity.
 - **Layouts:** PARA / OKF / thread workflows are optional vault **contracts** (or a [template](docs/contracts/)), not engine requirements — frontmatter filtering works either way. Apo’s principal capability is the vault data plane; OKF is the flagship contract, not a hard requirement.

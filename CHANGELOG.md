@@ -4,6 +4,27 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: the default embedder is now EmbeddingGemma 2 via `llama-server`.**
+  `APO_EMBED_BACKEND` defaults to `llamacpp` (was `ollama`), so `APO_MODEL` defaults to
+  `embeddinggemma-2` and `APO_LLAMACPP_URL` to `http://127.0.0.1:8099`. For
+  `embeddinggemma*` models, `APO_DOC_PREFIX` and `APO_QUERY_PREFIX` now default to the
+  model's own prefixes (`title: none | text: ` / `task: search result | query: `).
+  Measured on Grid (7900 XTX, F16, 4 slots): 12 ms per query vs 49 ms for Ollama bge-m3,
+  593 vs 1002 ms per 32 chunks; grid search-eval hit@5 100 % / MRR 0.847 vs 95.8 % / 0.854.
+  **Upgrade:** a deployment that relied on the old default must either set
+  `APO_EMBED_BACKEND=ollama` (keeps bge-m3 and its index) or run a `llama-server`
+  with EmbeddingGemma 2 and `index --rebuild` every vault. Mixing them fails loudly
+  (dimension mismatch, 1024 vs 768), it doesn't corrupt the index.
+
+### Fixed
+
+- **Query-embedding cache keyed on every input that changes the vector.** The key held
+  only the model label and the query, so changing `APO_EMBED_DIM`, `APO_QUERY_PREFIX`
+  or the backend without renaming `APO_MODEL` served stale vectors (seen as
+  "Expected 512 dimensions but received 768").
+
 ## [0.42.0] — 2026-12-06
 
 ### Added
