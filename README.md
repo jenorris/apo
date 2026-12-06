@@ -349,7 +349,8 @@ Tuning: [docs/index-concurrency.md](docs/index-concurrency.md).
 | [docs/index-concurrency.md](docs/index-concurrency.md) | Indexer / latency internals |
 | [docs/assets/apo-icon-prompt.md](docs/assets/apo-icon-prompt.md) | App mark brief |
 | [client/README.md](client/README.md) | `apo-remote` — thin Go MCP client for a running (e.g. containerized) engine |
-| [VERSIONING.md](VERSIONING.md) | Semver + jj release cut checklist |
+| [VERSIONING.md](VERSIONING.md) | Semver, branch model, git release cut checklist |
+| [UPGRADING.md](UPGRADING.md) | What changes per caller between releases, and what to do |
 
 ## Boundaries
 
