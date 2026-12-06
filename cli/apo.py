@@ -326,7 +326,9 @@ class Ops:
 
     def types(self) -> dict:
         """The engine's type-discovery report for this vault (read-only)."""
-        d = apo_call("vault", {"request": {"action": "types", "vault": self.s.vault}})
+        # The whole report: the MCP reply is paged and omits the draft by default.
+        d = apo_call("vault", {"request": {"action": "types", "vault": self.s.vault,
+                                           "full": True, "limit": None}})
         if not d.get("ok"):
             raise ApoError(d.get("message") or d.get("error") or "types failed")
         return d

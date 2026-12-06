@@ -16,6 +16,21 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   now return `resolved_heading` on the result row; an end `append` into a
   words-matched section that holds sub-sections is refused, since it would land
   after the last one.
+- **`vault(action="types")` replies are paged and lean.** Flaws page with
+  `limit` (default 50) / `offset`, with `flaws_total` and `next_offset`;
+  `counts_by_code` still covers all of them. The draft contract and inferred
+  type profiles come only with `full=true` (`apo types` asks for it). On a
+  2,800-note vault the reply was about 600 KB.
+- **`type.case` is one flaw per lowercase value, for the type field only.** It
+  carries the note count and sample paths, is `remediation: human`, and no
+  longer suggests a per-note `set_field`: renaming a type changes filters and
+  scripts keyed on the value. The legacy `type` field (keys of
+  `legacy_type_map`, often lowercase) is not case-flagged.
+- **`vault(action="lint", fix=true)` needs `confirm=true`.** Without it the
+  reply says how many files the fix would rewrite and changes nothing. The fix
+  writes in place with no note locks or index enqueue, and a git-synced vault
+  commits and pushes the result, so it should not be one agent call away. The
+  `fix` description now lists every auto-fix it applies, not only whitespace.
 - The ambiguous-heading error names fixes that exist (`### Notes` level syntax,
   or `chunk_hash`), not an `occurrence` key no op accepts.
 

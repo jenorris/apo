@@ -314,6 +314,20 @@ class FlawsWriteIntegration(unittest.TestCase):
         codes = {f.get("code") for f in (out.get("flaws") or [])}
         self.assertFalse(any(c.startswith("read_contract.") for c in codes))
 
+    def test_vault_lint_fix_requires_confirm(self):
+        path = self.root / "areas" / "threads" / "spacing.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = "---\ntitle: S\n---\n# H\nbody   \n"
+        path.write_text(raw, encoding="utf-8")
+        out = self.ops.vault_op("lint", fix=True, limit=50)
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "confirm_required")
+        self.assertGreaterEqual(out["files"], 1)
+        self.assertEqual(path.read_text(encoding="utf-8"), raw)
+        out = self.ops.vault_op("lint", fix=True, confirm=True, limit=50)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(path.read_text(encoding="utf-8"), "---\ntitle: S\n---\n# H\n\nbody\n")
+
     def test_read_note_lint_opt_in(self):
         path = "areas/threads/lintme.md"
         (self.root / "areas" / "threads").mkdir(parents=True, exist_ok=True)
