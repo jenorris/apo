@@ -545,6 +545,7 @@ async def write_note(
         str | None,
         Field(description=_CONTENT_HASH_DESC),
     ] = None,
+    overwrite: Annotated[bool, Field(description="Replace an existing note without expected_mtime (1.0 requires one of the two).")] = False,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Create or overwrite a note. Use content= (or sections[]/frontmatter). Prefer append_note / patch_note for edits."""
@@ -559,6 +560,7 @@ async def write_note(
         expected_body_hash=expected_body_hash,
         expected_content_hash=expected_content_hash,
         vault=vault,
+        overwrite=overwrite,
     )
 
 
@@ -618,7 +620,7 @@ async def patch_note(
         list[PatchNoteOp] | None,
         Field(description=OPS_FIELD_DESC),
     ] = None,
-    strict: bool = False,
+    strict: Annotated[bool | None, Field(description="All ops or none. Default: best-effort now, strict in 1.0.")] = None,
     dry_run: bool = False,
     verbose: bool = False,
     expected_mtime: Annotated[

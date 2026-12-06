@@ -19,6 +19,14 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   `APO_STRICT_DEPRECATIONS=1` turns each into its 1.0 behaviour (refusal, or
   strict patches) to rehearse the upgrade. Codes so far:
   `write_note.blind_overwrite`, `patch_note.partial_default`.
+- **`write_note overwrite=true`** (`apo-local write --overwrite`): replace an
+  existing note on purpose without `expected_mtime`. No deprecation, and 1.0
+  accepts it.
+- **`patch_note strict` is three-state.** Omitted means the default
+  (best-effort now, strict in 1.0 and under `APO_STRICT_DEPRECATIONS=1`); an
+  explicit `strict=false` (`apo-local patch --no-strict`) stays best-effort in
+  1.0 and is not flagged. Only partial patches that relied on the default carry
+  `patch_note.partial_default`.
 
 ## [0.44.0] — 2026-12-06
 
