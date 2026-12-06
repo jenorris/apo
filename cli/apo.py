@@ -207,8 +207,10 @@ class Ops:
             raise ApoError(f"read {rel} first (it is new to you or changed since you read it), "
                            "then use the line numbers from that read")
 
-    def _write_lines(self, rel: str, fm: str, lines: list[str], what: str, same_count: bool) -> str:
-        out = self._write(rel, "write_note", {"content": fm + "\n".join(lines) + "\n"}, what)
+    def _write_lines(self, rel: str, fm: str, lines: list[str], what: str, same_count: bool,
+                     based_on: float | None = None) -> str:
+        out = self._write(rel, "write_note", {"content": fm + "\n".join(lines) + "\n"}, what,
+                          based_on=based_on)
         if same_count:
             # Line numbers did not move: keep the model's view valid, and show it.
             _, mtime = self._raw(rel)
@@ -228,12 +230,17 @@ class Ops:
             raise
         return d["content"], d.get("mtime")
 
-    def _write(self, rel: str, tool: str, args: dict, what: str, allow_create: bool = False) -> str:
+    def _write(self, rel: str, tool: str, args: dict, what: str, allow_create: bool = False,
+               based_on: float | None = None) -> str:
+        """Write and return the diff. ``based_on``: the mtime of the read the new content
+        was computed from; the write is refused if the note changed since then."""
         self.s.check_write(rel)
         before, mtime = self._raw(rel)
         if before is None and not allow_create:
             raise ApoError(f"note '{rel}' does not exist")
         args = {"vault": self.s.vault, "path": rel, **args}
+        if based_on is not None:
+            mtime = based_on
         if mtime is not None:
             args["expected_mtime"] = mtime
         try:
@@ -414,7 +421,8 @@ class Ops:
         new = [] if text is None or text == "" else text.strip("\n").split("\n")
         new_lines = lines[: start - 1] + new + lines[end:]
         what = (f"deleted line(s) {start}-{end}" if not new else f"replaced line(s) {start}-{end}")
-        return self._write_lines(rel, fm, new_lines, what, same_count=len(new) == end - start + 1)
+        return self._write_lines(rel, fm, new_lines, what, same_count=len(new) == end - start + 1,
+                                 based_on=mtime)
 
     def insert_after(self, path: str, anchor: str, text: str) -> str:
         """Insert text after the one line that matches anchor (its text, quoted by the caller)."""
@@ -471,8 +479,9 @@ class Ops:
         self.s.check_write(rel)
         out, detail = self._patch(rel, {"op": "add_item", "heading": heading, "item": item,
                                         "position": position or "auto"}, f"added an item under '{heading}'")
-        if detail.startswith("NO CHANGE"):
-            return f"NO CHANGE to {rel}: {detail[len('NO CHANGE: '):]}"
+        if self.last.get("noop") or detail.startswith("NO CHANGE"):
+            why = detail[len("NO CHANGE: "):] if detail.startswith("NO CHANGE: ") else detail
+            return f"NO CHANGE to {rel}: {why}"
         self.seen.pop(rel, None)
         return out + "\nLine numbers have changed: read the note again before another line edit.\nPlacement: " + detail
 
@@ -572,14 +581,14 @@ class Ops:
             # The engine's unscoped replace_text runs over the whole file, frontmatter
             # included. This CLI never edits frontmatter, so when the text also appears
             # there, replace in the body here and write the frontmatter back unchanged.
-            raw, _ = self._raw(rel)
+            raw, raw_mtime = self._raw(rel)
             fm, body = split_frontmatter(raw or "")
             if any(v in fm for v in variants):
                 for variant, n in variants.items():
                     body = body.replace(variant, replace, n if all else 1)
                     if not all:
                         break
-                return self._write(rel, "write_note", {"content": fm + body}, what)
+                return self._write(rel, "write_note", {"content": fm + body}, what, based_on=raw_mtime)
         ops = []
         for variant, n in variants.items():
             op = {"op": "replace_text", "find": variant, "replace": replace, "count": n if all else 1}
@@ -958,7 +967,37 @@ INSTRUCTIONS = (
 )
 
 
+_TRUE = {"true", "1", "yes", "on"}
+_FALSE = {"false", "0", "no", "off", ""}
+
+
+def check_args(name: str, a: dict) -> dict:
+    """Small models send "false" for false and invent arguments. Booleans given as
+    strings are parsed; an argument the tool doesn't take is refused with the valid ones."""
+    tool = next((t for t in TOOLS if t["name"] == name), None)
+    if tool is None:
+        return a
+    props = tool["inputSchema"].get("properties") or {}
+    unknown = sorted(k for k in a if k not in props)
+    if unknown:
+        raise ApoError(f"{name} does not take {', '.join(unknown)}; its arguments are: {', '.join(props)}")
+    out = dict(a)
+    for k, v in a.items():
+        if props[k].get("type") == "boolean" and isinstance(v, str):
+            low = v.strip().lower()
+            if low in _TRUE:
+                out[k] = True
+            elif low in _FALSE:
+                out[k] = False
+            else:
+                raise ApoError(f"{k} must be true or false (got {v!r})")
+        elif props[k].get("type") == "integer" and isinstance(v, str) and v.strip().lstrip("-").isdigit():
+            out[k] = int(v)
+    return out
+
+
 def dispatch(ops: Ops, name: str, a: dict) -> str:
+    a = check_args(name, a)
     if name == "search":
         return ops.search(a["query"], a.get("folder"), a.get("limit", 5))
     if name == "list_notes":
