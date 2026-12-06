@@ -33,6 +33,14 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   items when the text is all list items, as the CLI already did.
 - A section's own list is the one before its first sub-heading: `add_item`
   never adds to a sub-section's list.
+- A table is a dated log by its date column (a header naming a date, else
+  the first column), for placement and lint; `list.dated_order` needs at
+  least 3 items, 80% of them dated. A ports table with an incidental date
+  in one cell is no longer flagged.
+- `apo mcp`: when `insert` is refused because the section holds a list, the
+  error carries the asked-for `position` over to `add_item` (first/last);
+  `add_item`'s `position` names the words that call for it (top, bottom,
+  pin, first, last).
 
 ### Fixed
 
