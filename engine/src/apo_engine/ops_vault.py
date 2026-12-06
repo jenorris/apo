@@ -173,7 +173,7 @@ def vault_op(
     op: str = "",
     confirm: bool = False,
 ) -> dict[str, Any]:
-    """Vault management: list | contracts | describe | merge | project | stats | lint | okf_dry_run | clone | export | grammar.
+    """Vault management: list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | clone | export | grammar.
 
     Read-only except ``stats`` (habit KPI rollups) and ``clone`` (file copy). ``project`` returns
     desk ``body`` + ``guidance``; ``mode="full"`` (default) is the complete body, ``mode="index"``
@@ -184,6 +184,8 @@ def vault_op(
     ``okf_dry_run`` (vault=, contract=<proposed okf-contract.schema.yaml text>) simulates
     that contract against the current corpus and reports what it would reclassify or
     newly flag — never writes anything, never touches the live contract on disk.
+    ``types`` (vault=) finds types forming in the notes (shapes, drift, inferred profiles) and
+    returns flaws plus a draft contract run through okf_dry_run — read-only, recommends only.
     ``clone`` (vault=<from>, to=<to>) copies every file under ``system/`` (contracts, config,
     schemas — not vault content) from an already-registered vault into another already-registered
     vault, for scaffolding a new persona/template vault from an existing one. ``dry_run=true``
@@ -215,13 +217,14 @@ def vault_op(
         "stats",
         "lint",
         "okf_dry_run",
+        "types",
         "clone",
         "export",
         "grammar",
     ):
         return _err(
             error="bad_action",
-            message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|clone|export|grammar",
+            message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|types|clone|export|grammar",
         )
 
     if act == "export":
@@ -252,6 +255,18 @@ def vault_op(
         from apo_engine import okf as okf_mod
 
         return okf_mod.okf_dry_run(b.resolved().root, b.name, contract)
+
+    if act == "types":
+        if vaults:
+            return _err(error="bad_request", message="types accepts vault= (single vault), not vaults=")
+        key = (vault or "").strip()
+        try:
+            b = _binding(key) if key else _binding("")
+        except OpsError as e:
+            return _err(error=e.code, message=e.message)
+        from apo_engine.type_discovery import discover_types
+
+        return discover_types(b.resolved().root, b.name)
 
     if act == "stats":
         from apo_engine import telemetry_ops

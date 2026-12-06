@@ -99,6 +99,25 @@ call|tools`.
 just cli-test      # offline: scope, vault resolution, diffs, MCP protocol, the call shim
 ```
 
+## Finding types: `apo types`
+
+`apo types` reads the whole vault and reports, without changing anything:
+
+- types forming: untyped notes collected in one folder, or notes sharing a shape
+  (frontmatter keys, `##` headings, dated filenames) with no type or mixed types;
+- drift: a type spelled two ways, a legacy `type` disagreeing with `okf_type`, a
+  note whose type doesn't match its folder's rule (with a suggested retype or
+  move, and the links a move would break), one concept under several date keys;
+- inferred profiles: required fields, a `dated_lists` direction, computed fields
+  such as `lora = {_path|strip:loras/}`;
+- frontmatter that isn't valid YAML (fixed on the next write when quoting a value
+  is enough).
+
+Names and folder layout are left to you: proposed types are called `Proposed1`,
+and spelling variants are counted without picking one. `apo types --contract`
+prints a draft contract with the proposed rules and profiles (already checked
+with `okf_dry_run`); `apo types --json` prints the full report.
+
 ## Dated lists
 
 `add_item` (and `apo add`) decide where an item goes, so a model never has to:

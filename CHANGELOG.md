@@ -4,6 +4,47 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+### Added
+
+- **Type discovery: `vault(action="types")` and `apo types`.** Read-only; it
+  recommends and never applies. It reports:
+  - **Types forming:** 3 or more untyped notes in one folder, or notes sharing a
+    shape (distinctive frontmatter keys, `##` heading skeleton, dated filename)
+    that are mostly untyped or carry mixed types. Names are placeholders
+    (`Proposed1`) for a person to choose.
+  - **Drift:** one type written several ways (`type.spelling`, counted, no winner
+    picked); the legacy `type` field disagreeing with `okf_type`
+    (`type.legacy_mismatch`); a type that doesn't match its folder's rule
+    (`type.off_rule`). For an off-rule note, its shape decides the suggestion:
+    `set_field` when it fits its folder's notes, a `place` move when it fits
+    another type's folder (with the links the move would break), otherwise a
+    question. `field.synonym` flags date or list keys that never appear
+    together within a type.
+  - **Inferred profiles:** required fields (90% of a type), a `dated_lists`
+    direction (3+ dated lists, two-thirds agreeing), and computed fields (one
+    template matching 95% of the notes carrying the field, one exception
+    tolerated from 6 notes up, exceptions listed). Hand-written fields (title,
+    description) and fields that most of the type's notes lack are reported but
+    not drafted.
+  - **A draft contract:** the live contract plus proposed rules and profiles,
+    run through `okf_dry_run` (notes retyped, newly flawed, shadowed rules) with
+    rule overlaps. `apo types --contract` prints it; `--json` prints the whole
+    report.
+- Computed-field templates can use the note's path: `{_path}` (no `.md`),
+  `{_stem}`, `{_dir}`, with the filters `|strip:PREFIX` and `|date` (the first
+  date in the value). `lora: "{_path|strip:loras/}"` keeps a LoRA note's `lora`
+  equal to its path.
+- `frontmatter.invalid_yaml` lint, auto-fixed on write: a top-level plain value
+  holding `: ` or ` #` is quoted, when that alone makes the frontmatter parse
+  and each value reads back exactly as written. `patch_note` applies it before
+  its ops, so `set_field` works on such a note. Other YAML errors are flagged
+  for a person.
+
+### Fixed
+
+- An optional `[...]` template part holding only a path builtin is dropped when
+  the note has no path, like one holding an empty field.
+
 ### Changed
 
 - **Breaking: the default embedder is now EmbeddingGemma 2 via `llama-server`.**

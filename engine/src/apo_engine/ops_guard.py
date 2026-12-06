@@ -268,7 +268,7 @@ def _prepare_write_content(
             root = _binding(vault).resolved().root if vault else None
         except Exception:  # noqa: BLE001 - no binding: nothing to compute against
             root = None
-        text, changed = type_profiles.apply_computed(root, text)
+        text, changed = type_profiles.apply_computed(root, text, path)
         if changed:
             flaws.append({"code": "field.computed", "severity": "info", "path": path, "vault": vault or None,
                           "status": "fixed", "remediation": "auto",

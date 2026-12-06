@@ -95,6 +95,11 @@ class VaultOkfDryRunRequest(_ActionBase):
     contract: Annotated[str, Field(description="Proposed okf-contract.schema.yaml text.")] = ""
 
 
+class VaultTypesRequest(_ActionBase):
+    action: Literal["types"]
+    vault: str = ""
+
+
 class VaultExportRequest(_ActionBase):
     action: Literal["export"]
     vault: str = ""
@@ -123,6 +128,7 @@ VaultAction = Annotated[
         VaultLintRequest,
         VaultCloneRequest,
         VaultOkfDryRunRequest,
+        VaultTypesRequest,
         VaultExportRequest,
         VaultGrammarRequest,
     ],
@@ -130,6 +136,6 @@ VaultAction = Annotated[
 ]
 
 VAULT_ACTION_FIELD_DESC = (
-    "list | contracts | describe | merge | project | stats | lint | clone | okf_dry_run | export | grammar — "
+    "list | contracts | describe | merge | project | stats | lint | clone | okf_dry_run | types | export | grammar — "
     "each variant lists only its own params."
 )

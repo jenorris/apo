@@ -1065,8 +1065,13 @@ def patch_note(
 
         if not catalog:
             from .list_items import ListItemError
+            from .note_lint import apply_invalid_yaml_fix
             from .type_profiles import prepare_ops
 
+            # Frontmatter that only fails because a plain value holds ': ' is quoted
+            # first, so field ops on such a note work (the write-time fix comes too late).
+            if path.lower().endswith(".md"):
+                content = apply_invalid_yaml_fix(content)
             try:
                 dict_ops = prepare_ops(root, content, dict_ops)
             except ListItemError as e:

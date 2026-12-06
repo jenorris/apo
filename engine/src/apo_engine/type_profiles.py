@@ -85,7 +85,7 @@ def prepare_ops(root: Path | None, content: str, ops: list[dict[str, Any]]) -> l
     return out
 
 
-def apply_computed(root: Path | None, content: str) -> tuple[str, list[str]]:
+def apply_computed(root: Path | None, content: str, rel: str | None = None) -> tuple[str, list[str]]:
     """Rebuild computed fields and their mirror sections. Returns (content, what changed, readable)."""
     okf_type, prof, _ = profile_for(root, content)
     computed = prof.get("computed") or {}
@@ -104,7 +104,7 @@ def apply_computed(root: Path | None, content: str) -> tuple[str, list[str]]:
     had_nl = content.endswith("\n")
     lines = normalize_lines(content)
     changed = []
-    for name, val in computed_values(fm, computed).items():
+    for name, val in computed_values(fm, computed, rel).items():
         if fm.get(name) != val:
             lines = _set_field_lines(lines, name, val)
             changed.append(f"{name} = {json.dumps(val, ensure_ascii=False)}")

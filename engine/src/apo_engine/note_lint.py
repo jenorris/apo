@@ -503,8 +503,89 @@ def detect_dated_lists(content: str, *, path: str, vault: str = "") -> list[Flaw
     return flaws
 
 
+_FM_PLAIN_KV_RE = re.compile(r"^([A-Za-z_][\w-]*):[ \t]+(.+?)[ \t]*$")
+
+
+def _fm_block(content: str) -> tuple[int, int] | None:
+    """(first, end) line indexes of the frontmatter body, between the --- fences."""
+    lines = content.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return None
+    for i in range(1, len(lines)):
+        if lines[i].strip() in ("---", "..."):
+            return 1, i
+    return None
+
+
+def _fm_parses(text: str) -> bool:
+    import yaml
+
+    try:
+        yaml.safe_load(text)
+        return True
+    except yaml.YAMLError:
+        return False
+
+
+def _quote_plain(value: str) -> str:
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def apply_invalid_yaml_fix(content: str) -> str:
+    """Quote top-level plain values that hold ': ' or ' #' when that alone makes the frontmatter valid.
+
+    Applied only if the result parses and each quoted value reads back
+    exactly as written; any other YAML error is left for a person.
+    """
+    import yaml
+
+    span = _fm_block(content)
+    if not span:
+        return content
+    lines = content.split("\n")
+    a, b = span
+    fm = "\n".join(lines[a:b])
+    if _fm_parses(fm):
+        return content
+    fixed, quoted = list(lines), {}
+    for i in range(a, b):
+        m = _FM_PLAIN_KV_RE.match(lines[i])
+        if not m:
+            continue
+        key, val = m.group(1), m.group(2)
+        if val[0] in "\"'[{|>&*!%@`" or (": " not in val and " #" not in val):
+            continue
+        fixed[i] = f"{key}: {_quote_plain(val)}"
+        quoted[key] = val
+    new_fm = "\n".join(fixed[a:b])
+    if not quoted or not _fm_parses(new_fm):
+        return content
+    data = yaml.safe_load(new_fm) or {}
+    if any(data.get(k) != v for k, v in quoted.items()):
+        return content
+    return "\n".join(fixed)
+
+
+def detect_invalid_yaml(content: str, *, path: str, vault: str = "") -> list[Flaw]:
+    if not path.lower().endswith(".md"):
+        return []
+    span = _fm_block(content)
+    if not span:
+        return []
+    lines = content.split("\n")
+    if _fm_parses("\n".join(lines[span[0]:span[1]])):
+        return []
+    fixable = apply_invalid_yaml_fix(content) != content
+    return [Flaw(code="frontmatter.invalid_yaml", severity="warn" if not fixable else "info", path=path,
+                 vault=vault or None, remediation="auto" if fixable else "human",
+                 message="frontmatter is not valid YAML" + (
+                     " (a plain value holds ': '; quoting it fixes this)" if fixable else
+                     "; fix it by hand, the auto-fix only quotes values holding ': '"))]
+
+
 # (detector, fixer) pairs applied in order by apply_auto_fixes.
 _AUTO_FIXES = (
+    (detect_invalid_yaml, apply_invalid_yaml_fix),
     (detect_trailing_ws, apply_trailing_ws_fix),
     (detect_double_pipe, apply_double_pipe_fix),
     (detect_wikilink_md, apply_wikilink_md_fix),

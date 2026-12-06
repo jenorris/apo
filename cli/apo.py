@@ -53,6 +53,51 @@ class ApoError(Exception):
 # --------------------------------------------------------------------------- engine
 
 
+def format_types(rep: dict) -> str:
+    """A person's summary of a types report: findings by kind, then the dry run."""
+    titles = {"frontmatter.invalid_yaml": "Frontmatter that isn't valid YAML",
+              "type.candidate": "Types forming (name them)",
+              "type.spelling": "One type written several ways",
+              "type.legacy_mismatch": "Legacy type field disagreeing with the type",
+              "type.off_rule": "Type doesn't match its folder's rule",
+              "field.synonym": "One concept under several keys",
+              "type.computed_field": "Fields that are always built from others",
+              "type.dated_lists": "Dated lists running against the default"}
+    out = [f"{rep['vault']}: {rep['notes_scanned']} notes scanned"]
+    by: dict = {}
+    for f in rep["flaws"]:
+        by.setdefault(f["code"], []).append(f)
+    for code, title in titles.items():
+        if code not in by:
+            continue
+        out.append(f"\n{title} ({len(by[code])})")
+        for f in by[code]:
+            op = f.get("suggested_op")
+            hint = ""
+            if op:
+                o = op["ops"][0]
+                hint = (f"  -> set {o['field']} = {o['value']}" if o["op"] == "set_field"
+                        else f"  -> move to {o['dst']}")
+            out.append(f"  {f['path']}: {f['message']}{hint}")
+    if not rep["flaws"]:
+        out.append("No findings.")
+    d = rep.get("dry_run") or {}
+    if d.get("retyped") or d.get("newly_flawed") or d.get("shadowed_rules") or rep.get("rule_overlaps"):
+        out.append("\nDraft contract (apo types --contract), simulated:")
+        for r in d.get("retyped_by", []):
+            out.append(f"  {r['notes']} notes retyped {r['from']} -> {r['to']}")
+        if d.get("newly_flawed"):
+            out.append(f"  {d['newly_flawed']} notes would gain a required-field flaw")
+        for o in rep.get("rule_overlaps", []):
+            out.append(f"  rule {o['proposed']} overlaps {o['existing']} ({o['existing_type']})")
+        for o in d.get("shadowed_rules", []):
+            out.append(f"  rule {o['match']} is shadowed by {o['shadowed_by']}")
+    for m in rep.get("moves", []):
+        out.append(f"  moving {m['src']} breaks {m['break']} link(s); {m['survive']} bare [[name]] link(s) survive")
+    out.append("\nRecommendations only: nothing was changed.")
+    return "\n".join(out)
+
+
 def apo_call(tool: str, args: dict) -> dict:
     try:
         proc = subprocess.run(
@@ -278,6 +323,13 @@ class Ops:
         if dl:
             out.append("Dated lists (add_item keeps their order): " + "; ".join(dl))
         return "\n".join(out)
+
+    def types(self) -> dict:
+        """The engine's type-discovery report for this vault (read-only)."""
+        d = apo_call("vault", {"request": {"action": "types", "vault": self.s.vault}})
+        if not d.get("ok"):
+            raise ApoError(d.get("message") or d.get("error") or "types failed")
+        return d
 
     def list_notes(self, folder: str, query: str | None = None, fields: list[str] | None = None,
                    max_lines: int = 400) -> str:
@@ -1073,6 +1125,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = ap.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
 
     sub.add_parser("vault", help="show which vault apo would use here, and why")
+    ty = sub.add_parser("types", help="find types forming in the notes and drift from them (recommends only)")
+    ty.add_argument("--json", action="store_true", help="print the full report as JSON")
+    ty.add_argument("--contract", action="store_true", help="print only the draft contract")
     s = sub.add_parser("search", help="find passages by meaning")
     s.add_argument("query"); s.add_argument("--folder"); s.add_argument("--limit", type=int, default=5)
     ls_ = sub.add_parser("ls", aliases=["list_notes"], help="list the notes in a folder, grouped, with chosen fields")
@@ -1141,6 +1196,10 @@ def main(argv: list[str] | None = None) -> int:
             out = ops.search(args.query, folder, args.limit)
         elif args.cmd == "ls":
             out = ops.list_notes(P(args.folder), args.query, args.fields)
+        elif args.cmd == "types":
+            rep = ops.types()
+            out = (json.dumps(rep, indent=2, ensure_ascii=False) if args.json
+                   else rep["draft_contract"] if args.contract else format_types(rep))
         elif args.cmd == "read":
             out = ops.read(P(args.path), args.heading, args.outline, numbered=args.lines)
         elif args.cmd == "insert":

@@ -42,7 +42,7 @@ _HEADING_LINE_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$")
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 
 
-_TPL_FIELD_RE = re.compile(r"\{([A-Za-z_][\w-]*)(?:\|(\w+))?\}")
+_TPL_FIELD_RE = re.compile(r"\{([A-Za-z_][\w-]*)((?:\|\w+(?::[^|{}]*)?)*)\}")
 
 
 _TPL_OPT_RE = re.compile(r"\[([^\[\]]*)\]")
@@ -53,16 +53,44 @@ def _computed_spec(spec) -> dict:
 
 
 def template_fields(template: str) -> list[str]:
-    return list(dict.fromkeys(m.group(1) for m in _TPL_FIELD_RE.finditer(template)))
+    """The note fields a template reads (path builtins such as _stem excluded)."""
+    return list(dict.fromkeys(m.group(1) for m in _TPL_FIELD_RE.finditer(template) if m.group(1) not in BUILTINS))
 
 
-def _tpl_value(v, filt: str | None) -> str:
-    if isinstance(v, list):
-        return ", ".join(map(str, v))
-    if filt == "float" and isinstance(v, (int, float)) and not isinstance(v, bool):
-        t = f"{float(v):g}"
-        return t if any(c in t for c in ".en") else t + ".0"
-    return str(v)
+#: Path builtins a template may use: {_path} (vault-relative, no .md), {_stem}, {_dir}.
+BUILTINS = ("_path", "_stem", "_dir")
+
+
+def path_builtins(rel: str | None) -> dict:
+    if not rel:
+        return {}
+    rel = rel.replace("\\", "/")
+    no_ext = rel[:-3] if rel.endswith(".md") else rel
+    return {"_path": no_ext, "_stem": no_ext.rsplit("/", 1)[-1],
+            "_dir": no_ext.rsplit("/", 1)[0] if "/" in no_ext else ""}
+
+
+def _tpl_value(v, filters: str | None) -> str:
+    """Render a value through filters: |float (1 -> 1.0), |strip:PREFIX, |date (its first date, ISO)."""
+    out = v
+    for f in [x for x in (filters or "").split("|") if x]:
+        name, _, arg = f.partition(":")
+        if name == "float" and isinstance(out, (int, float)) and not isinstance(out, bool):
+            t = f"{float(out):g}"
+            out = t if any(c in t for c in ".en") else t + ".0"
+        elif name == "strip":
+            out = str(out)
+            out = out[len(arg):] if out.startswith(arg) else out
+        elif name == "date":
+            d = item_date(str(out))
+            out = _fmt_date(d) if d else ""
+    if isinstance(out, list):
+        return ", ".join(map(str, out))
+    return str(out)
+
+
+def _fmt_date(d: tuple) -> str:
+    return f"{d[0]:04d}-{d[1]:02d}-{d[2]:02d}"
 
 
 def render_template(template: str, fields: dict) -> str:
@@ -72,7 +100,7 @@ def render_template(template: str, fields: dict) -> str:
 
     def opt(m):
         part = m.group(1)
-        return "" if any(empty(f) for f in template_fields(part)) else part
+        return "" if any(empty(m.group(1)) for m in _TPL_FIELD_RE.finditer(part)) else part
 
     t = _TPL_OPT_RE.sub(opt, template)
     return _TPL_FIELD_RE.sub(lambda m: "" if empty(m.group(1)) else _tpl_value(fields[m.group(1)], m.group(2)), t)
@@ -294,8 +322,6 @@ def item_date(text: str) -> tuple | None:
     return min(found)[1] if found else None
 
 
-def _fmt_date(d: tuple) -> str:
-    return f"{d[0]:04d}-{d[1]:02d}-{d[2]:02d}"
 
 
 ORDERS = {"oldest_first": "oldest first", "newest_first": "newest first"}
@@ -562,6 +588,7 @@ def _gap(prev: str | None, nxt: str | None) -> list[str]:
     return [""]
 
 
-def computed_values(fields: dict, computed: dict) -> dict:
-    """Each computed field's value from the note's fields."""
-    return {name: render_template(_computed_spec(spec)["template"], fields) for name, spec in computed.items()}
+def computed_values(fields: dict, computed: dict, rel: str | None = None) -> dict:
+    """Each computed field's value from the note's fields (and its path, for the _path builtins)."""
+    ctx = {**fields, **path_builtins(rel)}
+    return {name: render_template(_computed_spec(spec)["template"], ctx) for name, spec in computed.items()}
