@@ -23,7 +23,7 @@ WATCH_PID_FILE = Path.home() / ".apo" / "watch.pid"
 
 _WATCHER_TIP = (
     "watcher not running — write is on disk and enqueued, but search won't "
-    "update until apo-engine watch is up (just watch-status)"
+    "update until apo-engine watch is up (operator: apo-engine watch)"
 )
 
 
@@ -166,7 +166,7 @@ def reindex(
         if not watcher["running"]:
             out["warning"] = (
                 "no watcher detected — the deferred queue is signaled but nothing will "
-                "consume it until apo-engine watch is running (just watch-status)"
+                "consume it until apo-engine watch is running (operator: apo-engine watch)"
             )
         return out
 

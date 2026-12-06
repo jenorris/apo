@@ -1,4 +1,4 @@
-"""``apo`` — vault-facing CLI mirroring the FastMCP note/vault tools.
+"""``apo-local`` — vault-facing CLI mirroring the FastMCP note/vault tools.
 
 Calls straight into :mod:`apo_engine.ops` (shared index.db, no daemon) — the
 same backend ``engine/mcp/server.py``'s ``@mcp.tool`` functions call, so

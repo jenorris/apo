@@ -483,37 +483,19 @@ _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
 ###############################################################################
 
 
-_REGION_HASH_DESC = (
-    "Region precondition (16-hex blake2b from read/expand/search). "
-    "When expected_mtime is stale, a scoped write still proceeds if this hash matches "
-    "the untouched frontmatter, body, or section/chunk."
+_FM_HASH_DESC = (
+    "frontmatter_hash from a read: a frontmatter-only write proceeds when mtime is stale but this still matches."
 )
-_REGION_HASH_SINGLE_PATH_SUFFIX = " Single-path only; per-item for items[]."
+_BODY_HASH_DESC = "body_hash from a read: same, for body ops."
+_CONTENT_HASH_DESC = "content_hash from a read or search hit: same, for that one section."
 
-_EXPECTED_MTIME_DESC = (
-    "Optimistic concurrency: pass mtime from a prior read/write for this path. "
-    "On stale_write, re-read and retry (or pass matching region hashes)."
-)
-_EXPECTED_MTIME_PATCH_DESC = (
-    "Single-path only: optimistic concurrency mtime. "
-    "Multi-path: set expected_mtime per items[] entry. "
-    "Stale mtime + matching region hash still allows scoped ops."
-)
+_EXPECTED_MTIME_DESC = "mtime from your last read/write of this path. Stale → stale_write; re-read, retry."
 
-_VAULT_REL_PATH_DESC = (
-    "Vault-relative path, or vault_id:rel (e.g. work:areas/threads/x.md). "
-    "Prefix must name a vault configured on this MCP process; unknown → bad_vault. "
-    "Disagrees with vault= → bad_request. Writes are limited to this server's registry."
-)
+_VAULT_REL_PATH_DESC = "Vault-relative path, or vault_id:rel (work:areas/x.md)."
 
-_VAULT_FOLDER_DESC = (
-    "Folder scope, optionally vault_id:rel (same write/read gate as path). "
-    "Unprefixed uses vault= / process default."
-)
+_VAULT_FOLDER_DESC = "Folder scope; may be vault_id:rel."
 
-_VAULT_ARG_DESC = (
-    "Vault id from this MCP process registry when path/folder has no vault_id: prefix."
-)
+_VAULT_ARG_DESC = "Vault id; omit when the path carries vault_id: or for the default vault."
 
 _READ_NOTE_PATH_DESC = _VAULT_REL_PATH_DESC + " XOR with chunk_hash."
 _READ_NOTE_CHUNK_HASH_DESC = "Section anchor from search_notes hits (XOR with path)."
@@ -553,15 +535,15 @@ async def write_note(
     ] = None,
     expected_frontmatter_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_FM_HASH_DESC),
     ] = None,
     expected_body_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_BODY_HASH_DESC),
     ] = None,
     expected_content_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_CONTENT_HASH_DESC),
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
@@ -597,15 +579,15 @@ async def append_note(
     ] = None,
     expected_frontmatter_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_FM_HASH_DESC),
     ] = None,
     expected_body_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_BODY_HASH_DESC),
     ] = None,
     expected_content_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_CONTENT_HASH_DESC),
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
@@ -645,15 +627,15 @@ async def patch_note(
     ] = None,
     expected_frontmatter_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_FM_HASH_DESC),
     ] = None,
     expected_body_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_BODY_HASH_DESC),
     ] = None,
     expected_content_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_CONTENT_HASH_DESC),
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
@@ -687,7 +669,7 @@ async def patch_table(
     ] = None,
     expected_content_hash: Annotated[
         str | None,
-        Field(description=_REGION_HASH_DESC),
+        Field(description=_CONTENT_HASH_DESC),
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
@@ -1115,8 +1097,8 @@ async def apo_admin(
         bool,
         Field(
             description=(
-                "invoke only: required true for delete_note, reindex(force=true), "
-                "and git_sync(action=run|pull|rebase)."
+                "invoke: true for delete_note, reindex(mode=rebuild or force), "
+                "git_sync(run|pull|rebase)."
             ),
         ),
     ] = False,

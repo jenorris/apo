@@ -65,6 +65,23 @@ fully (Cmd+Q) after upgrading.
   parsed, and an argument the tool doesn't take is refused with the valid ones.
   `add_item`'s NO CHANGE reply reads the engine's structured `noop`.
 
+- **What the server returns can be sent back to it.** A heading from a search
+  hit or `history` ("Thread › Status") resolves to that section, and a miss
+  suggests the leaf, not the H1. After a write, the `expected_mtime` tip names
+  the mtime the write just produced (it named the pre-write one, so following
+  it gave `stale_write`).
+- **Leaner, truer schema and handshake.** Shared parameter descriptions are
+  rewritten (the three region-hash params now say which hash goes where), the
+  handshake states the two rules 0.44.0 enforces (exact heading for replacing
+  ops; thread mtime into `expected_mtime`), and dead `items[]` text is gone.
+  `list_tools` drops from 31,895 to 28,485 chars (`patch_note` 5,995 → 5,158);
+  the size ceilings are lowered to hold it.
+- Patch failure replies no longer repeat the error as `error_detail`
+  (`error`/`message`/`op_index` carry it). `vault lint` adds `flaws_total`,
+  the key `vault types` uses. A bad `vault` action names the valid ones. The
+  note's-headings list says when it is truncated. `apo_admin` `confirm` text
+  matches the code. The CLI reports the release version.
+
 ### Fixed
 
 - **`apo lines` and the frontmatter-safe `apo replace` guard on the read they

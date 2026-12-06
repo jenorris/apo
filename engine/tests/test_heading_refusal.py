@@ -88,6 +88,29 @@ class DestructiveOpsRefuseWordMatchTest(unittest.TestCase):
         self.assertIn("chunk_hash", e.exception.message)
 
 
+class ServerOutputRoundTripTest(unittest.TestCase):
+    """A heading the server returned (search hit / history breadcrumb) can be sent back."""
+
+    def test_breadcrumb_heading_resolves_to_the_leaf(self):
+        r = apply_patch(NOTE, [{"op": "replace_section", "heading": "Acme renewal thread › Status history",
+                                "text": "- new"}], strict=True)
+        self.assertTrue(r.ok, r.results)
+        self.assertIn("## Status history\n\n- new\n\n## Decision log", r.content)
+        self.assertIn("chose plan B", r.content)
+
+    def test_breadcrumb_miss_suggests_the_leaf_not_the_h1(self):
+        with self.assertRaises(PatchError) as e:
+            find_section(normalize_lines(NOTE), "Acme renewal thread › Status histry")
+        self.assertNotIn("# Acme renewal thread?", e.exception.message)
+        self.assertEqual(e.exception.suggestions[0]["heading"], "## Status history")
+
+    def test_long_heading_list_says_it_is_truncated(self):
+        note = "".join(f"## H{i}\n\nx\n\n" for i in range(15))
+        with self.assertRaises(PatchError) as e:
+            find_section(normalize_lines(note), "Nowhere")
+        self.assertIn("+3 more; read_note mode=toc", e.exception.message)
+
+
 class AddsResolveByWordsTest(unittest.TestCase):
     def test_hash_line_in_code_is_not_a_subsection(self):
         note = "## Log\n\n```sh\n# comment\n```\n\n## Other\n\nx\n"

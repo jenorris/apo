@@ -38,7 +38,7 @@ class FormatToolValidationErrorTest(unittest.TestCase):
         msg = format_tool_validation_error("patch_note", exc)
         self.assertIn('missing required "op"', msg)
         self.assertIn("replace_text", msg)
-        self.assertIn("field/find/replace", msg)
+        self.assertIn("set_field(field,value)", msg)
         self.assertNotIn("union_tag_not_found", msg)
         self.assertNotIn("errors.pydantic.dev", msg)
 
@@ -333,6 +333,22 @@ class FormatToolValidationErrorTest(unittest.TestCase):
         self.assertIn("JSON array", msg)
 
 
+class VaultActionHintTest(unittest.TestCase):
+    def test_unknown_vault_action_names_the_valid_ones(self):
+        from pydantic import TypeAdapter, ValidationError
+
+        from apo_engine.mcp_action_schemas import VaultAction
+        from apo_engine.validation_hints import format_tool_validation_error
+
+        try:
+            TypeAdapter(VaultAction).validate_python({"action": "lst"})
+        except ValidationError as exc:
+            msg = format_tool_validation_error("vault", exc)
+        self.assertIn("unknown action 'lst'", msg)
+        self.assertIn("Did you mean 'list'?", msg)
+        self.assertLess(len(msg), 260)
+
+
 class FlattenPatchFailureErrorTest(unittest.TestCase):
     def test_nested_dict(self):
         out = flatten_patch_failure_error(
@@ -342,7 +358,7 @@ class FlattenPatchFailureErrorTest(unittest.TestCase):
         self.assertEqual(out["error"], "anchor_not_found")
         self.assertIn("heading 'X'", out["message"])
         self.assertEqual(out["op_index"], 0)
-        self.assertEqual(out["error_detail"]["code"], "anchor_not_found")
+        self.assertNotIn("error_detail", out)  # error/message/op_index carry it once
         self.assertEqual(out["suggestions"], [{"heading": "History"}])
 
     def test_none(self):

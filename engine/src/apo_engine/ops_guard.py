@@ -209,9 +209,13 @@ def _attach_mtime_tip(
             and prior is not None
             and (now - prior.mono) <= _RECENT_TOUCH_TTL_S
         ):
-            stored_mtime = prior.mtime
-            if stored_mtime is not None:
-                tip = f"pass expected_mtime={stored_mtime} to avoid stale_write"
+            # On a successful write the stored mtime is the one this write just made
+            # stale: hand back the new one, the value the next write must send.
+            new_mtime = out.get("mtime") if out.get("ok") else None
+            if isinstance(new_mtime, (int, float)):
+                tip = f"next write to this path: expected_mtime={new_mtime}"
+            elif prior.mtime is not None:
+                tip = f"pass expected_mtime={prior.mtime} to avoid stale_write"
             else:
                 tip = _MTIME_TIP
             out = _attach_tip(out, tip)

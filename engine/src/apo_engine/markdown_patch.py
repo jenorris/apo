@@ -87,6 +87,13 @@ def _normalize_heading(title: str) -> str:
     return t.lower()
 
 
+def _heading_list(sections: list[Section], limit: int = 12) -> str:
+    out = ", ".join(repr(s.title) for s in sections[:limit])
+    if len(sections) > limit:
+        out += f" … (+{len(sections) - limit} more; read_note mode=toc lists all)"
+    return out
+
+
 def has_subsections(lines: list[str], section: Section) -> bool:
     """True when a real heading (not a ``#`` line in fenced code) sits inside the section."""
     return any(section.heading_line < s.heading_line < section.body_end for s in parse_sections(lines))
@@ -123,8 +130,30 @@ def find_section(
         if m:
             level = len(m.group(1))
 
-    target = _normalize_heading(heading)
     sections = parse_sections(lines)
+    from .markdown_sections import BREADCRUMB_SEP
+
+    if BREADCRUMB_SEP.strip() in heading:
+        # A search hit's or history's heading ("Thread › Status"): the leaf section
+        # whose enclosing sections carry the earlier titles. This is the server's own
+        # output handed back, so a unique match is exact.
+        parts = [_normalize_heading(p) for p in heading.split(BREADCRUMB_SEP.strip()) if p.strip()]
+        leaf, trail = parts[-1], parts[:-1]
+
+        def _ancestors(sec: Section) -> list[str]:
+            return [_normalize_heading(a.title) for a in sections
+                    if a.heading_line < sec.heading_line < a.body_end]
+
+        def _has_trail(anc: list[str]) -> bool:
+            it = iter(anc)
+            return all(any(t == a for a in it) for t in trail)
+
+        hits = [s for s in sections if _normalize_heading(s.title) == leaf and _has_trail(_ancestors(s))]
+        if len(hits) == 1:
+            return hits[0]
+        heading = parts[-1]  # resolve (and suggest) on the leaf alone
+        level = None
+    target = _normalize_heading(heading)
     matches = [s for s in sections if _normalize_heading(s.title) == target and (level is None or s.level == level)]
     if not matches:
         # One heading holding every word asked for: "log" finds "Render log", "logs" too.
@@ -140,7 +169,7 @@ def find_section(
                     "anchor_inexact",
                     f"heading {heading!r} not found; did you mean {exact_hint!r}? "
                     "Re-send with that heading (this op replaces text, so it needs the exact heading). "
-                    "The note's headings: " + ", ".join(repr(s.title) for s in sections[:12]),
+                    "The note's headings: " + _heading_list(sections),
                     [{"heading": exact_hint, "line": hit.heading_line + 1}],
                 )
             matches = [
@@ -166,7 +195,7 @@ def find_section(
         if suggestions:
             msg += f" (did you mean {suggestions[0]['heading']}?)"
         if sections:
-            msg += ". The note's headings: " + ", ".join(repr(s.title) for s in sections[:12])
+            msg += ". The note's headings: " + _heading_list(sections)
         raise PatchError("anchor_not_found", msg, suggestions)
 
     if occurrence is None:

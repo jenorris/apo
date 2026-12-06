@@ -3,10 +3,12 @@
 Discriminated union on `op`. Files are source of truth; this document is the
 wire contract for MCP clients.
 
-**Alias freeze:** keep existing aliases (`target`≡`heading`, top-level
-`heading`≡`scope.heading`, `limit`≡`top_k`, `filters`≡`where`,
-`content`≡`text` on `append_note`, `text`≡`content` on `write_note`). Do **not**
-add new aliases without an agent-success regression and a docs bump.
+**Alias freeze:** keep existing aliases. Op keys: `target`≡`heading`, top-level
+`heading`≡`scope.heading`. Tool params (`arg_coercion._RENAMES`): `limit` ←
+`k`/`max_results`/`num_results` on `search_notes` and `filter_notes`; `ops` ←
+`operations`/`edits`/`updates` on `patch_note`; `content` ← `body`/`text` on
+`write_note`; `text` ← `content`/`body` on `append_note`. Do **not** add new
+aliases without an agent-success regression and a docs bump.
 
 ## Write routing (append paths)
 
@@ -26,10 +28,10 @@ add new aliases without an agent-success regression and a docs bump.
 | Browse by mtime / file git log | `history` (`since`/`until`, `preview=first\|last`, `heading=`, `exclude=`, `fields=`, `chunk_hash`; `path=` + git contract → commits) — status sweeps still use `filter_notes` |
 
 Thread `mtime` from read/write into **`expected_mtime`** on the next mutate for
-the same path (`place_note` guards **src** for in-vault moves, **dst** for host copies).
+the same path (the `place` op guards **src** for in-vault moves, **dst** for host copies).
 When file mtime advanced from an *unrelated* edit, scoped writes may still proceed if
 **`expected_frontmatter_hash` / `expected_body_hash` / `expected_content_hash`** match
-(or a same-process prior `read_note` / `expand_chunk` left a region snapshot). Reads
+(or a same-process prior `read_note` (including `chunk_hash=`) left a region snapshot). Reads
 return those hashes; search hits include `content_hash` for the chunk text.
 
 ## Roles (not one overloaded “anchor”)

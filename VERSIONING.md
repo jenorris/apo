@@ -17,6 +17,7 @@ Docs-only commits may land on `main` **without** a version bump (this file’s f
 
 1. [`engine/pyproject.toml`](engine/pyproject.toml) — `[project].version`
 2. [`engine/src/apo_engine/__init__.py`](engine/src/apo_engine/__init__.py) — `__version__`
+   and [`cli/apo.py`](cli/apo.py) — `VERSION` (the vault CLI and `apo mcp` serverInfo)
 3. [`CHANGELOG.md`](CHANGELOG.md) — move `## [Unreleased]` bullets under `## [X.Y.Z] — YYYY-MM-DD`
 4. [`engine/uv.lock`](engine/uv.lock) — run `uv lock` in `engine/` after the bump (only the `apo-engine` version line should change)
 

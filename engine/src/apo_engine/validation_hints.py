@@ -17,8 +17,7 @@ _OPS_HINT = (
     'Each ops[] item needs "op". '
     "Ops: set_field(field,value); replace_text(find,replace,scope.heading|heading); "
     "replace_section(heading,text); append(heading,text); add_item(heading,item); "
-    "insert_after(after,text) (prose add → append_note; list item → add_item). "
-    "Keys: field/find/replace — never path/key/old/new/old_text/new_text."
+    "insert_after(after,text) (prose add → append_note; list item → add_item)."
 )
 
 
@@ -439,13 +438,27 @@ def format_tool_validation_error(
     if unique:
         return " ".join(unique)
 
-    # Fallback: strip pydantic URL footers; keep first line of the raw message
     raw = str(exc).strip()
+    if name == "vault" and "union_tag_invalid" in raw:
+        import difflib
+        import re as _re
+
+        from apo_engine.mcp_action_schemas import VAULT_ACTION_FIELD_DESC
+
+        valid = [a.strip() for a in VAULT_ACTION_FIELD_DESC.split("—")[0].split("|")]
+        m = _re.search(r"Input tag '([^']*)'", raw)
+        tag = m.group(1) if m else ""
+        guess = difflib.get_close_matches(tag, valid, n=1)
+        return f"vault: unknown action {tag!r}; valid: {', '.join(valid)}." + (
+            f" Did you mean {guess[0]!r}?" if guess else ""
+        )
+
+    # Fallback: strip pydantic URL footers; keep first line of the raw message
     lines = [ln for ln in raw.splitlines() if ln.strip() and "errors.pydantic.dev" not in ln]
     body = " ".join(ln.strip() for ln in lines[:6]) if lines else raw
     return (
         f"Invalid arguments for {name}: {body}. "
-        f"Fix args to match the tool schema (GetMcpTools), then retry."
+        f"Fix args to match the tool schema, then retry."
     )
 
 
@@ -465,7 +478,6 @@ def flatten_patch_failure_error(
         out["message"] = str(error.get("message") or "patch failed")
         if "op_index" in error and error["op_index"] is not None:
             out["op_index"] = error["op_index"]
-        out["error_detail"] = error
     elif error is None:
         out["error"] = "patch_failed"
         out["message"] = "patch failed"
