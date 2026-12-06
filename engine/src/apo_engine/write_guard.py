@@ -165,6 +165,12 @@ def _touch_section_hash(touch: PathTouch | None, heading: str) -> str | None:
     return touch.sections.get(_normalize_heading(heading))
 
 
+def _touch_section_for(touch: PathTouch | None, section: Section, heading: str) -> str | None:
+    """Snapshot for ``section``: reads record it under the resolved title or under the
+    heading the caller asked for ("history" for "## Change history"); try both."""
+    return _touch_section_hash(touch, section.title) or _touch_section_hash(touch, heading)
+
+
 # Cached-touch lookup only: accepts an expected_mtime rounded to milliseconds.
 _TOUCH_MTIME_TOLERANCE = 2e-3
 
@@ -315,7 +321,24 @@ def check_write_precondition(
                 actual_hash=current.body_hash,
             )
 
+    # Headings that name the same section ("log" and "Render log") are one region:
+    # resolve each to its section title so the single-section path still applies
+    # and the touch snapshot (keyed by resolved title) is found.
+    def _resolved_title(h: str) -> str:
+        if h == "__chunk__":
+            return h
+        try:
+            return _normalize_heading(find_section(lines, h).title)
+        except Exception:
+            return _normalize_heading(h)
+
+    distinct_sections = {_resolved_title(h) for h in regions.sections}
+    checked: set[str] = set()
     for heading in regions.sections:
+        resolved_key = _resolved_title(heading)
+        if resolved_key in checked:
+            continue
+        checked.add(resolved_key)
         if heading == "__chunk__" and chunk_section is not None:
             actual_sec = section_content_hash(lines, chunk_section)
             want = _resolve_expected(
@@ -350,13 +373,13 @@ def check_write_precondition(
             return _stale(path, expected_mtime, actual_mtime, current=current, reason="section")
         actual_sec = section_content_hash(lines, section)
         want = None
-        if len(regions.sections) == 1:
+        if len(distinct_sections) == 1:
             want = _resolve_expected(
                 explicit=expected_content_hash or expected_body_hash,
-                from_touch=_touch_section_hash(cached, heading),
+                from_touch=_touch_section_for(cached, section, heading),
             )
         else:
-            want = _touch_section_hash(cached, heading)
+            want = _touch_section_for(cached, section, heading)
         if want is None and _body_unchanged(
             expected_body_hash, expected_content_hash, cached, current
         ):

@@ -201,6 +201,24 @@ class TablePatchTest(unittest.TestCase):
         self.assertEqual(out["error"], "bad_request")
 
 
+    def test_table_op_refuses_word_matched_heading(self):
+        out = ops.patch_note(
+            "maint.md",
+            [{"op": "append_row", "heading": "Maintenance", "row": {"Date": "2026-08-01", "Mileage": "1", "Service": "x"}}],
+        )
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "anchor_inexact")
+        self.assertIn("Maintenance History", out["message"])
+
+    def test_table_op_unknown_heading_is_a_clean_error(self):
+        out = ops.patch_note(
+            "maint.md",
+            [{"op": "append_row", "heading": "Nowhere", "row": {"Date": "2026-08-01", "Mileage": "1", "Service": "x"}}],
+        )
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "anchor_not_found")
+
+
 class ReembedReuseTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

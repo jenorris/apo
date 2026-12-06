@@ -11,12 +11,15 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from .list_items import ORDERS, ListItemError, _computed_spec, coerce_field, computed_values, template_fields
+
+_HEADING_LINE = re.compile(r"^#{1,6}\s")
 
 
 def _contract(root: Path | None):
@@ -112,8 +115,12 @@ def apply_computed(root: Path | None, content: str, rel: str | None = None) -> t
         if not sec:
             continue
         try:
-            s = find_section(lines, sec)
+            s = find_section(lines, sec, exact_only=True)
         except PatchError:
+            continue
+        if any(_HEADING_LINE.match(ln) for ln in lines[s.body_start:s.body_end]):
+            # The mirror would replace the whole body, sub-sections included.
+            changed.append(f"section '{sec}' not updated: it holds sub-sections")
             continue
         if [ln for ln in lines[s.body_start:s.body_end] if ln.strip()] != [val]:
             lines, _ = apply_replace_section(lines, sec, val)

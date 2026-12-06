@@ -4,6 +4,31 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+### Changed
+
+- **A heading found only by its words never drives a destructive edit.**
+  `replace_section`, `replace_text` with a heading scope, every table op, and
+  computed-field mirror sections now need the exact heading. A words-only match
+  ("Status" for "Status history", "Renewal" for the H1 "Acme renewal thread")
+  is refused with `anchor_inexact`, the heading to re-send, and the note's
+  headings. Before, it replaced the matched section's body, sub-sections
+  included. Adds (`append`, `prepend`, `add_item`) still resolve by words and
+  now return `resolved_heading` on the result row; an end `append` into a
+  words-matched section that holds sub-sections is refused, since it would land
+  after the last one.
+- The ambiguous-heading error names fixes that exist (`### Notes` level syntax,
+  or `chunk_hash`), not an `occurrence` key no op accepts.
+
+### Fixed
+
+- A computed-field mirror section that holds sub-sections is left alone and
+  reported, instead of being replaced by one line.
+- A table op whose heading isn't found returns its error instead of raising.
+- Write guard: two headings naming one section ("history" and "Change
+  history") count as one region, and the read snapshot is found under either
+  the resolved title or the heading asked for, so word-matched adds no longer
+  fail as `stale_write` after an unrelated edit.
+
 ## [0.43.0] — 2026-12-06
 
 ### Added

@@ -27,6 +27,9 @@ class Section:
     heading_line: int
     body_start: int
     body_end: int
+    # False when the heading was found only by its words ("log" -> "Render log"),
+    # not by an exact title match. Destructive callers refuse such a match.
+    exact: bool = True
 
 
 @dataclass
@@ -90,7 +93,15 @@ def find_section(
     *,
     occurrence: int | None = None,
     level: int | None = None,
+    exact_only: bool = False,
 ) -> Section:
+    """Find the section for ``heading``.
+
+    An exact title match wins. Failing that, one heading holding every word asked
+    for is returned with ``exact=False`` — unless ``exact_only`` (destructive
+    callers: replace_section, replace_text scope, table ops, computed mirrors),
+    which refuse it with ``anchor_inexact`` and name the heading to re-send.
+    """
     if not heading or heading.lower() in ("eof", "preamble"):
         raise PatchError(
             "anchor_not_found",
@@ -117,7 +128,19 @@ def find_section(
         by_words = [s for s in sections if want and want <= {stem(w) for w in _normalize_heading(s.title).split()}
                     and (level is None or s.level == level)]
         if len(by_words) == 1:
-            matches = by_words
+            hit = by_words[0]
+            if exact_only:
+                exact_hint = f"{'#' * hit.level} {hit.title}"
+                raise PatchError(
+                    "anchor_inexact",
+                    f"heading {heading!r} not found; did you mean {exact_hint!r}? "
+                    "Re-send with that heading (this op replaces text, so it needs the exact heading). "
+                    "The note's headings: " + ", ".join(repr(s.title) for s in sections[:12]),
+                    [{"heading": exact_hint, "line": hit.heading_line + 1}],
+                )
+            matches = [
+                Section(hit.level, hit.title, hit.heading_line, hit.body_start, hit.body_end, exact=False)
+            ]
     if not matches:
         # get_close_matches returns best-first, so suggestions[0] is the actual best guess
         # (not just document order) — and de-duped, unlike running two overlapping matchers.
@@ -145,7 +168,8 @@ def find_section(
         if len(matches) > 1:
             raise PatchError(
                 "anchor_ambiguous",
-                f"heading {heading!r} matches {len(matches)} sections; pass occurrence",
+                f"heading {heading!r} matches {len(matches)} sections; write the heading with its #s "
+                "(e.g. '### Notes') to pick a level, or pass chunk_hash from search_notes",
             )
         occurrence = 1
     if occurrence < 1 or occurrence > len(matches):
@@ -415,6 +439,17 @@ def apply_append(
     # Land inside the body, not in the blank lines that pad it: after the blank
     # under the heading (start), or before the blank above the next heading (end).
     # _splice_block then puts one blank line wherever two blocks meet.
+    if position == "end" and not section.exact and any(
+        _HEADING_RE.match(ln) for ln in lines[section.body_start : section.body_end]
+    ):
+        hint = f"{'#' * section.level} {section.title}"
+        raise PatchError(
+            "anchor_inexact",
+            f"heading {heading!r} not found; did you mean {hint!r}? It holds sub-sections, "
+            "so an append would land after the last one. Re-send with the exact heading of the "
+            "section you mean.",
+            [{"heading": hint, "line": section.heading_line + 1}],
+        )
     if position == "start":
         at = section.body_start
         while at < section.body_end and not lines[at].strip():
@@ -445,7 +480,7 @@ def apply_replace_text(
             "count is the exact number of replacements, there is no replace-all value",
         )
     if scope_heading:
-        section = find_section(lines, scope_heading)
+        section = find_section(lines, scope_heading, exact_only=True)
         segment = "\n".join(lines[section.body_start : section.body_end])
         if find not in segment:
             preview = find if len(find) <= 80 else find[:77] + "..."
@@ -486,7 +521,7 @@ def apply_replace_section(lines: list[str], heading: str, text: str) -> tuple[li
     from .list_items import tighten_list
 
     text = tighten_list(text)
-    section = find_section(lines, heading)
+    section = find_section(lines, heading, exact_only=True)
     new_body = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     new_body = _trim_blank_edges(_strip_leading_anchor_heading(new_body, section.title))
     if not new_body:
@@ -610,6 +645,20 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
     )
 
 
+def _inexact_resolution(lines: list[str], op: dict[str, Any]) -> str | None:
+    """``'## Title'`` when an additive op's heading matched only by its words."""
+    if op.get("op") not in ("append", "prepend", "add_item") or op.get("_section"):
+        return None
+    try:
+        heading = _target_heading_from_op(op)
+        if not heading:
+            return None
+        sec = find_section(lines, heading)
+    except PatchError:
+        return None  # apply_op raises the real error
+    return None if sec.exact else f"{'#' * sec.level} {sec.title}"
+
+
 def apply_patch(content: str, ops: list[dict[str, Any]], *, strict: bool = False) -> PatchResult:
     had_nl = content.endswith("\n")
     lines = normalize_lines(content)
@@ -622,11 +671,16 @@ def apply_patch(content: str, ops: list[dict[str, Any]], *, strict: bool = False
     for i, op in enumerate(ops):
         try:
             before_len = len(lines)
+            resolved = _inexact_resolution(lines, op)
             lines, detail = apply_op(lines, op)
             added = max(0, len(lines) - before_len)
             if op.get("op") in ("append", "prepend", "append_eof"):
                 lines_added += added
-            results.append({"op": i, "status": "ok", "detail": detail})
+            row: dict[str, Any] = {"op": i, "status": "ok", "detail": detail}
+            if resolved:
+                row["resolved_heading"] = resolved
+                row["detail"] = f"{detail} (heading {_target_heading_from_op(op)!r} matched {resolved!r} by its words)"
+            results.append(row)
             applied += 1
         except PatchError as e:
             results.append({"op": i, "status": "error", "code": e.code, "message": e.message})

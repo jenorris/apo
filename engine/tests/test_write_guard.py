@@ -301,5 +301,39 @@ class WriteGuardTest(unittest.TestCase):
         self.assertEqual(bad["stale_region"], "frontmatter")
 
 
+    def test_word_matched_append_uses_touch_snapshot(self):
+        # Read and patch both name "history" (-> "## Change history"); an unrelated
+        # section changes in between. The snapshot is keyed by the resolved title, so
+        # the append must pass, not fail as stale.
+        self._full().write_text(_NOTE.replace("## History", "## Change history"), encoding="utf-8")
+        read = ops.read_note(self.path, heading="history")
+        mtime = read["mtime"]
+        text = self._full().read_text(encoding="utf-8")
+        self._full().write_text(text.replace("- todo", "- todo\n- more"), encoding="utf-8")
+        out = ops.patch_note(
+            self.path,
+            [{"op": "append", "heading": "history", "text": "- newer"}],
+            expected_mtime=mtime,
+        )
+        self.assertTrue(out["ok"], out)
+        self.assertIn("- old\n- newer", self._full().read_text(encoding="utf-8"))
+
+    def test_word_and_exact_heading_count_as_one_region(self):
+        self._full().write_text(_NOTE.replace("## History", "## Change history"), encoding="utf-8")
+        read = ops.read_note(self.path, heading="Change history")
+        mtime = read["mtime"]
+        text = self._full().read_text(encoding="utf-8")
+        self._full().write_text(text.replace("- todo", "- todo\n- more"), encoding="utf-8")
+        out = ops.patch_note(
+            self.path,
+            [
+                {"op": "append", "heading": "history", "text": "- a"},
+                {"op": "append", "heading": "Change history", "text": "- b"},
+            ],
+            expected_mtime=mtime,
+        )
+        self.assertTrue(out["ok"], out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -582,7 +582,10 @@ def _locate_table(content: str, rel: str, table_id: str | None, heading: str | N
                 return t, span(t)
         raise _TableOpError("table_not_found", f"table_id {table_id!r} not found (re-search after reindex)")
     if heading:
-        sec = find_section(full_lines, heading)
+        try:
+            sec = find_section(full_lines, heading, exact_only=True)
+        except PatchError as e:
+            raise _TableOpError(e.code, e.message, e.suggestions or None) from e
         matches = [
             t for t in tables
             if sec.heading_line <= (fm_off + t.start_line) < sec.body_end
