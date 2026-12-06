@@ -132,6 +132,12 @@ def _write_body_args_provided(
     return False
 
 
+def _join_warning(out: dict[str, Any], text: str) -> str:
+    """Add ``text`` to a reply's warning without dropping one already there."""
+    prior = out.get("warning")
+    return f"{prior} | {text}" if prior else text
+
+
 def write_note(
     path: str,
     content: str | None = None,
@@ -256,6 +262,14 @@ def write_note(
                 "catalog_format": "json",
                 "tip": "raw catalog write (no OKF frontmatter wrapper)",
             }
+            if existed and expected_mtime is None and not any(
+                (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
+            ):
+                out["warning"] = _join_warning(out,
+                    "overwrote an existing catalog without expected_mtime: a concurrent edit would have "
+                    "been lost. Pass the mtime from read_note, or patch_note set_field for one key. "
+                    "A later release refuses blind overwrites."
+                )
             if not isinstance(json_value, dict):
                 out["index_status"] = "unsupported_json_top_level"
                 out["index_reason"] = "only top-level JSON objects are catalog records"
@@ -334,6 +348,16 @@ def write_note(
         if alias_key:
             out = _attach_tip(
                 out, f"write_note: used {alias_key}= alias; prefer content="
+            )
+        if existed and expected_mtime is None and not any(
+            (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
+        ):
+            # Deprecation step: a later release refuses this. Callers that mean to
+            # replace the note pass the mtime from their read (or use patch_note).
+            out["warning"] = _join_warning(out,
+                "overwrote an existing note without expected_mtime: a concurrent edit would "
+                "have been lost. Pass the mtime from read_note, or use patch_note/append_note "
+                "for part of a note. A later release refuses blind overwrites."
             )
         return out
 
@@ -489,6 +513,7 @@ def append_note(
 
         try:
             anchor_label = "EOF"
+            words_match = None
             if from_hash and hash_start is not None:
                 section = chunk_section or section_from_chunk(
                     lines, hash_start, int(hash_level or 0)
@@ -500,6 +525,11 @@ def append_note(
                     lines, text, heading=resolved_heading, position=position
                 )
                 anchor_label = resolved_heading
+                hit = find_section(lines, resolved_heading)
+                if not hit.exact:
+                    words_match = f"{'#' * hit.level} {hit.title}"
+                    anchor_label = words_match
+                    detail = f"{detail} (heading {resolved_heading!r} matched {words_match!r} by its words)"
             else:
                 merged, detail = apply_append(lines, text, heading=None, position="end")
         except PatchError as e:
@@ -525,6 +555,18 @@ def append_note(
             "mtime": _mtime(full),
             "vault": b.name,
         }
+        if words_match:
+            out["resolved_heading"] = words_match
+        if not from_hash and resolved_heading:
+            from .list_items import append_order_tip
+
+            try:
+                sec = find_section(lines, resolved_heading)
+                order_tip = append_order_tip(lines, sec.heading_line, sec.body_end, text, position)
+            except Exception:  # noqa: BLE001 - a tip never fails a write
+                order_tip = None
+            if order_tip:
+                tip = f"{tip}; {order_tip}" if tip else order_tip
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(
             out,
@@ -582,7 +624,10 @@ def _locate_table(content: str, rel: str, table_id: str | None, heading: str | N
                 return t, span(t)
         raise _TableOpError("table_not_found", f"table_id {table_id!r} not found (re-search after reindex)")
     if heading:
-        sec = find_section(full_lines, heading)
+        try:
+            sec = find_section(full_lines, heading, exact_only=True)
+        except PatchError as e:
+            raise _TableOpError(e.code, e.message, e.suggestions or None) from e
         matches = [
             t for t in tables
             if sec.heading_line <= (fm_off + t.start_line) < sec.body_end
@@ -1187,7 +1232,8 @@ def patch_note(
             # so it is not only visible inside results[].
             out["warning"] = (
                 f"partial patch: {failed} of {len(result.results)} op(s) failed "
-                "and were not applied; see first_error / results[]"
+                "and were not applied; see first_error / results[]. Pass strict=true to "
+                "apply all ops or none; a later release makes strict the default."
             )
             out["first_error"] = {
                 "code": str(result.error.get("code") or "patch_failed"),
@@ -1238,7 +1284,17 @@ def _dispatch_place_op(
     *,
     vault: str,
     expected_mtime: float | None = None,
+    dry_run: bool = False,
+    region_hashes: bool = False,
 ) -> dict[str, Any]:
+    # place moves or copies a file in one step: it has no preview and no region
+    # preconditions. Refuse them instead of ignoring them (a dry run used to move).
+    if dry_run:
+        return _err(error="bad_request",
+                    message="place has no dry run; it moves or copies at once. Re-send without dry_run.")
+    if region_hashes:
+        return _err(error="bad_request",
+                    message="place guards with expected_mtime only, not region hashes.")
     src = str(op.get("src") or "").strip()
     dst = str(op.get("dst") or "").strip()
     if not src or not dst:
@@ -1334,6 +1390,10 @@ def patch_entry(
             _op_to_dict(ops[0]),
             vault=vault,
             expected_mtime=expected_mtime,
+            dry_run=dry_run,
+            region_hashes=any(
+                (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
+            ),
         )
     if has_single:
         return patch_note(
@@ -1537,6 +1597,7 @@ def patch_notes(
                     _op_to_dict(ops_list[0]),
                     vault=b.name,
                     expected_mtime=expected,
+                    dry_run=dry_run,
                 )
         else:
             item_out = patch_note(

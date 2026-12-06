@@ -74,7 +74,11 @@ class VaultLintRequest(_ActionBase):
     folder: str = ""
     limit: int | None = 50
     offset: int = 0
-    fix: Annotated[bool, Field(description="Trailing-whitespace auto-fix.")] = False
+    fix: Annotated[
+        bool,
+        Field(description="Apply every auto-fix (whitespace, block spacing, wikilink .md, table pipes, YAML quoting) in place; needs confirm=true."),
+    ] = False
+    confirm: bool = False
     known_skills: list[str] | None = None
 
 
@@ -98,6 +102,9 @@ class VaultOkfDryRunRequest(_ActionBase):
 class VaultTypesRequest(_ActionBase):
     action: Literal["types"]
     vault: str = ""
+    limit: int | None = 50
+    offset: int = 0
+    full: Annotated[bool, Field(description="Include the draft contract and inferred type profiles.")] = False
 
 
 class VaultExportRequest(_ActionBase):

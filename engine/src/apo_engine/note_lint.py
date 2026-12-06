@@ -248,13 +248,121 @@ def contract_flaws(vault_root: Path, *, vault: str = "") -> list[Flaw]:
     return out
 
 
+_HTML_BLOCK_RE = re.compile(
+    r"^ {0,3}</?(address|article|aside|blockquote|center|details|div|dl|fieldset|figcaption|figure|"
+    r"footer|form|h[1-6]|header|hr|iframe|li|main|nav|ol|p|section|summary|table|tbody|td|tfoot|th|"
+    r"thead|tr|ul)(?:[\s/>]|$)",
+    re.IGNORECASE,
+)
+_HTML_RAW_RE = re.compile(r"^ {0,3}<(pre|script|style|textarea)(?:[\s>]|$)", re.IGNORECASE)
+
+
+def verbatim_regions(lines: list[str]) -> list[int]:
+    """Per line: 0 = Markdown, else an id shared by the lines of one verbatim block.
+
+    Verbatim blocks are content whose whitespace and ``#`` lines are not Markdown
+    structure: fenced code, HTML comments, CommonMark HTML blocks (a block-level
+    tag up to the next blank line; ``<pre>``/``<script>``/``<style>`` up to their
+    closing tag), and ``$$`` display math. Write-time fixers leave them alone.
+    """
+    out = [0] * len(lines)
+    rid = 0
+    i = 0
+    n = len(lines)
+    while i < n:
+        ln = lines[i]
+        s = ln.strip()
+        end: int | None = None
+        m = _FENCE_OPEN_RE.match(ln)
+        if m:
+            fence = m.group(1)
+            j = i + 1
+            while j < n:
+                c = lines[j].strip()
+                if c and set(c) == {fence[0]} and len(c) >= len(fence):
+                    break
+                j += 1
+            end = min(j, n - 1)
+        elif s.startswith("<!--"):
+            j = i
+            while j < n and "-->" not in (lines[j][lines[j].find("<!--") + 4:] if j == i else lines[j]):
+                j += 1
+            end = min(j, n - 1)
+        elif _HTML_RAW_RE.match(ln):
+            tag = _HTML_RAW_RE.match(ln).group(1).lower()
+            j = i
+            while j < n and f"</{tag}" not in lines[j].lower():
+                j += 1
+            end = min(j, n - 1)
+        elif _HTML_BLOCK_RE.match(ln):
+            # Up to the next blank line; inside a list item, also up to the first
+            # line indented less than the tag (the item ends there).
+            indent = len(ln) - len(ln.lstrip(" "))
+            j = i
+            while j + 1 < n and lines[j + 1].strip() and (
+                indent == 0 or len(lines[j + 1]) - len(lines[j + 1].lstrip(" ")) >= indent
+            ):
+                j += 1
+            end = j
+        elif s.startswith("$$") and (s == "$$" or "$$" not in s[2:]):
+            # Display math opens on a line with no second $$ ("$$x$$ text" is inline).
+            # It runs to the line ending in $$; with no closer, to the next blank line.
+            j = i + 1
+            while j < n and lines[j].strip() and not lines[j].strip().endswith("$$"):
+                j += 1
+            if j >= n or not lines[j].strip():
+                j -= 1
+            end = min(j, n - 1)
+        if end is None:
+            i += 1
+            continue
+        rid += 1
+        for k in range(i, end + 1):
+            out[k] = rid
+        i = end + 1
+    return out
+
+
+def _is_hard_break(lines: list[str], i: int) -> bool:
+    """Two or more trailing spaces before more paragraph text: a CommonMark hard break."""
+    ln = lines[i]
+    body = ln.rstrip(" ")
+    if not body.strip() or len(ln) - len(body) < 2 or body != body.rstrip(" \t"):
+        return False
+    if _ATX_HEADING_RE.match(ln) or body.lstrip().startswith("|"):
+        return False  # headings and table rows have no hard breaks
+    if i + 1 >= len(lines):
+        return False
+    nxt = lines[i + 1]
+    # Only a following paragraph line continues the break: a heading, fence, list
+    # item, table row or HTML/math block starts a new block (and block_spacing may
+    # put a blank line there, which would leave these spaces dangling).
+    return bool(nxt.strip()) and not (
+        _ATX_HEADING_RE.match(nxt)
+        or _FENCE_OPEN_RE.match(nxt)
+        or _LIST_ITEM_START_RE.match(nxt)
+        or nxt.lstrip().startswith(("|", "<", "$$"))
+    )
+
+
+_LIST_ITEM_START_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
+
+
+def _trailing_ws_keep(lines: list[str]) -> list[bool]:
+    regions = verbatim_regions(lines)
+    fm_end = _frontmatter_end(lines)  # frontmatter is YAML: no hard breaks there
+    return [bool(regions[i]) or (i >= fm_end and _is_hard_break(lines, i)) for i in range(len(lines))]
+
+
 def _trailing_ws_lines(content: str) -> list[int]:
     bad: list[int] = []
-    for i, line in enumerate(content.splitlines(), 1):
-        if line != line.rstrip(" \t"):
+    lines = content.splitlines()
+    keep = _trailing_ws_keep(lines)
+    for i, line in enumerate(lines, 1):
+        if line != line.rstrip(" \t") and not keep[i - 1]:
             bad.append(i)
     if content and not content.endswith("\n"):
-        bad.append(len(content.splitlines()) or 1)
+        bad.append(len(lines) or 1)
     return bad
 
 
@@ -281,11 +389,17 @@ def detect_trailing_ws(
 
 
 def apply_trailing_ws_fix(content: str) -> str:
-    """Strip trailing spaces/tabs per line; ensure a final newline when non-empty."""
+    """Strip trailing spaces/tabs per line; ensure a final newline when non-empty.
+
+    Lines in verbatim blocks (fenced code, HTML, ``$$`` math) and two-space hard
+    line breaks are kept: stripping them changes what the note renders.
+    """
     if not content:
         return content
     lines = content.splitlines()
-    fixed = "\n".join(line.rstrip(" \t") for line in lines)
+    keep = _trailing_ws_keep(lines)
+    # Verbatim blocks (code, HTML, math) and hard line breaks keep their spaces.
+    fixed = "\n".join(line if keep[i] else line.rstrip(" \t") for i, line in enumerate(lines))
     if content.endswith("\n") or lines:
         fixed += "\n"
     return fixed
@@ -313,8 +427,9 @@ def apply_block_spacing_fix(content: str) -> str:
     """One blank line around ATX headings, no runs of blank lines, none at EOF.
 
     Purely cosmetic in CommonMark: blank lines around a heading and the length
-    of a blank run never change the rendered output. Fenced code, frontmatter,
-    and blank runs inside indented code blocks are left exactly as they are.
+    of a blank run never change the rendered output. Fenced code, HTML comments
+    and blocks, ``$$`` math, frontmatter, and blank runs inside indented code
+    blocks are left exactly as they are (a ``#`` line there is not a heading).
     Paragraph/list boundaries are not touched (a list may legitimately follow a
     paragraph directly).
     """
@@ -327,24 +442,24 @@ def apply_block_spacing_fix(content: str) -> str:
     start = _frontmatter_end(lines)
     out = lines[:start]
 
-    fence: str | None = None
+    body = lines[start:]
+    regions = verbatim_regions(body)
     pending: list[str] = []  # blank lines waiting for the next block
     prev: str | None = None  # last emitted non-blank line in the body
     prev_heading = False
-    for ln in lines[start:]:
-        if fence is not None:
+    for i, ln in enumerate(body):
+        rid = regions[i]
+        if rid and i > 0 and regions[i - 1] == rid:
+            # Inside a verbatim block (code, HTML, math): every line as written.
             out.extend(pending)
             pending = []
             out.append(ln)
-            close = ln.strip()
-            if close and set(close) == {fence[0]} and len(close) >= len(fence):
-                fence = None
             prev, prev_heading = ln, False
             continue
         if not ln.strip():
             pending.append(ln)
             continue
-        heading = bool(_ATX_HEADING_RE.match(ln))
+        heading = not rid and bool(_ATX_HEADING_RE.match(ln))
         if prev is None:
             gap = pending[:1]
         elif pending and len(pending) > 1 and _is_indented_code(prev) and _is_indented_code(ln):
@@ -356,12 +471,9 @@ def apply_block_spacing_fix(content: str) -> str:
         out.extend(gap)
         pending = []
         out.append(ln)
-        m = _FENCE_OPEN_RE.match(ln)
-        if m:
-            fence = m.group(1)
         prev, prev_heading = ln, heading
-    # Blank lines at EOF are dropped; an unclosed fence keeps them as content.
-    if fence is not None:
+    # Blank lines at EOF are dropped; an unclosed verbatim block keeps them as content.
+    if body and regions[-1] and pending:
         out.extend(pending)
     fixed = "\n".join(out)
     return fixed + "\n" if had_nl else fixed  # the final newline is trailing_ws's job

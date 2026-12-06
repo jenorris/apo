@@ -64,7 +64,11 @@ def is_contract_schema_path(path: str | Path) -> bool:
     rel = str(path).replace("\\", "/").lstrip("/")
     if not is_yaml_note(rel):
         return False
-    if not (rel.startswith("system/contracts/") or rel.startswith("system/config/")):
+    if rel.startswith("system/contracts/"):
+        # Every YAML file here is control plane (git sync, OKF, search policy),
+        # whatever its name: a future loader may read git-contract.yaml too.
+        return True
+    if not rel.startswith("system/config/"):
         return False
     name = Path(rel).name.lower()
     return (

@@ -60,7 +60,7 @@ _WRITE_HABIT_LINES: dict[str, str] = {
     "patch_note_wire": (
         "- **`patch_note` wire:** every op needs `\"op\"`; `set_field` uses `field=` not `path`; "
         "`replace_text` uses `find`/`replace` not `old_text`/`new_text`; section ops use `text=` "
-        "not `content=`; batch uses `items=[{path, ops}]`."
+        "not `content=`; one call per path (no MCP `items=` batch)."
     ),
     "chunk_hash_surgical": (
         "- Search → write via `chunk_hash` / `heading` from hits — skip `read_note` when an "

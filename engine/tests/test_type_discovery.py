@@ -98,6 +98,24 @@ class CandidateTest(VaultCase):
         self.assertIn("where should they live", c["message"])
 
 
+class McpPagingTest(VaultCase):
+    def test_types_reply_is_paged_and_lean_by_default(self):
+        from apo_engine.type_discovery import page_types_report as _page_types_report
+
+        rep = {"ok": True, "flaws": [{"code": "x", "i": i} for i in range(7)], "counts_by_code": {"x": 7},
+               "draft_contract": "okf_version: 0.1\n", "type_profiles": {"A": {}}}
+        out = _page_types_report(dict(rep), limit=3, offset=0, full=False)
+        self.assertEqual([f["i"] for f in out["flaws"]], [0, 1, 2])
+        self.assertEqual(out["flaws_total"], 7)
+        self.assertEqual(out["next_offset"], 3)
+        self.assertIsNone(out["draft_contract"])
+        self.assertIn("full=true", out["tip"])
+        out = _page_types_report(dict(rep), limit=None, offset=0, full=True)
+        self.assertEqual(len(out["flaws"]), 7)
+        self.assertNotIn("next_offset", out)
+        self.assertTrue(out["draft_contract"])
+
+
 class DriftTest(VaultCase):
     def test_spelling_variants_recommend_the_proper_noun(self):
         self.journal(3, type="changelog")
@@ -107,9 +125,18 @@ class DriftTest(VaultCase):
         self.assertEqual(f["evidence"]["variants"], {"changelog": 3, "Changelog": 1})
         self.assertEqual(f["evidence"]["recommended"], "Changelog")
         self.assertIn("use Changelog", f["message"])
-        fixes = self.flaws(r, "type.case")
-        self.assertEqual(len(fixes), 3)
-        self.assertEqual(fixes[0]["suggested_op"]["ops"], [{"op": "set_field", "field": "type", "value": "Changelog"}])
+        # The legacy `type` field is never case-flagged: legacy_type_map keys it.
+        self.assertEqual(self.flaws(r, "type.case"), [])
+
+    def test_lowercase_type_is_one_flaw_per_value(self):
+        for i in range(3):
+            self.put(f"log/2026-12-0{i + 1}-x.md", fm(okf_type="changelog") + "\n# X\n")
+        r = self.run_types()
+        (case,) = self.flaws(r, "type.case")  # one per value, not one per note
+        self.assertEqual(case["evidence"]["notes"], 3)
+        self.assertEqual(case["evidence"]["proper"], "Changelog")
+        self.assertEqual(case["remediation"], "human")
+        self.assertFalse(case.get("suggested_op"))
 
     def test_capitalized_types_are_not_flagged(self):
         self.journal(3, type="Changelog")

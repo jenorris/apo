@@ -89,7 +89,9 @@ class HabitTipsTest(unittest.TestCase):
         self.assertTrue(second["ok"], second)
         tip = second.get("tip", "")
         self.assertIn("expected_mtime", tip)
-        self.assertIn(str(first["mtime"]), tip)
+        # The tip names the mtime the next write must send: this write's, not the stale one.
+        self.assertIn(str(second["mtime"]), tip)
+        self.assertNotIn(str(first["mtime"]), tip)
 
     def test_second_write_with_mtime_skips_tip(self):
         path = "areas/note.md"
@@ -111,7 +113,7 @@ class HabitTipsTest(unittest.TestCase):
         self.assertTrue(write["ok"], write)
         tip = write.get("tip", "")
         self.assertIn("expected_mtime", tip)
-        self.assertIn(str(read["mtime"]), tip)
+        self.assertIn(str(write["mtime"]), tip)
 
 
 if __name__ == "__main__":

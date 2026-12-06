@@ -217,7 +217,7 @@ class AppendEofOp(_OpBase):
 
 
 class AddItemOp(_OpBase):
-    """Item for the list/table under heading; dated lists keep their order."""
+    # Item for the list/table under heading; dated lists keep their order.
 
     op: Literal["add_item"]
     heading: str
@@ -226,7 +226,7 @@ class AddItemOp(_OpBase):
 
 
 class InsertAfterOp(_OpBase):
-    """Insert text after the line matching after."""
+    # Insert text after the line matching after.
 
     op: Literal["insert_after"]
     after: str
@@ -352,14 +352,13 @@ TABLE_OPS = frozenset(
 
 OPS_FIELD_DESC = (
     "Note/section mutators; discriminated by op (table row ops → patch_table). "
-    "Keys: field/find/replace — never path/key/old/new/old_text/new_text (aliases accepted). "
     "Ops: set_field(field,value); delete_field(field); "
     "replace_text(find,replace,scope.heading|heading|chunk_hash); "
     "replace_section(heading|chunk_hash,text; target=heading alias — use replace_text to rename headings); "
     "append/prepend(text,heading|target|chunk_hash); append_eof(text); "
-    "place(src,dst,overwrite?,fields?,allow_cross_vault?). "
-    "Standalone add → append_note. Multi-path batch → apo-local/apo `patch --items` "
-    "only (no MCP tool for it)."
+    "add_item(heading,item,position?): list/log item, date order kept; insert_after(after=line,text); "
+    "place(src,dst,overwrite?,fields?,allow_cross_vault?)=move/copy note. "
+    "Prose add → append_note. One path per call."
 )
 
 TABLE_OPS_FIELD_DESC = (
@@ -370,16 +369,6 @@ TABLE_OPS_FIELD_DESC = (
     "append_row(row); delete_row(row_key); replace_table(rows|csv,merge?); "
     "alter_table_schema(rename_columns|add_column|drop_column, confirm?)."
 )
-
-PATCH_NOTES_ITEMS_DESC = (
-    "Multi-path mode for patch_note: same-vault batch (paths may be vault_id:rel; "
-    "mixed vaults in one batch → bad_request). "
-    "Each item: path + ops, or place-only ops without path (+ optional expected_mtime). "
-    "Max 20 items; duplicate paths rejected. Partial failures continue; check per-item ok. "
-    "XOR with path+ops — do not pass both. "
-    "Cross-role parallel writes (e.g. two different notes) stay separate MCP calls."
-)
-
 
 class PatchNotesItem(BaseModel):
     """One path in a ``patch_notes`` batch."""

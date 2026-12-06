@@ -264,9 +264,10 @@ def vault_op(
             b = _binding(key) if key else _binding("")
         except OpsError as e:
             return _err(error=e.code, message=e.message)
-        from apo_engine.type_discovery import discover_types
+        from apo_engine.type_discovery import discover_types, page_types_report
 
-        return discover_types(b.resolved().root, b.name)
+        out = discover_types(b.resolved().root, b.name)
+        return page_types_report(out, limit=limit, offset=offset, full=full)
 
     if act == "stats":
         from apo_engine import telemetry_ops
@@ -304,6 +305,25 @@ def vault_op(
         folder_s = (folder or "").strip()
         lim = 50 if limit is None else int(limit)
         off = int(offset)
+        if fix and not confirm:
+            # fix=true rewrites every note with an auto-fixable flaw, in place: no note
+            # locks, no index enqueue, and a git-synced vault commits and pushes it.
+            preview = _vault_lint_merged_payload(b, folder_s=folder_s, fix=False, known_skills=known_skills)
+            auto = {
+                f.get("path")
+                for f in preview["merged_flaws"]
+                if f.get("remediation") == "auto" and f.get("path")
+            }
+            return _err(
+                error="confirm_required",
+                message=(
+                    f"lint fix=true would rewrite {len(auto)} file(s) in place (no note locks, no index "
+                    "enqueue; a git-synced vault commits and pushes them). Stop other writers, then "
+                    "re-send with confirm=true."
+                ),
+                files=len(auto),
+                counts_by_code=preview["counts_by_code"],
+            )
         merged = _vault_lint_merged_payload(
             b,
             folder_s=folder_s,
@@ -321,6 +341,7 @@ def vault_op(
             "flaws": sliced,
             "counts_by_code": counts,
             "total_flaws": len(merged_flaws),
+            "flaws_total": len(merged_flaws),  # same key as vault types; total_flaws kept for callers
             "has_more": (off + len(sliced)) < len(merged_flaws),
             "offset": off,
             "limit": lim,

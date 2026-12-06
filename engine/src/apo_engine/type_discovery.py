@@ -388,15 +388,23 @@ def discover_types(vault_root: Path, vault_name: str = "", *, dry_run: bool = Tr
 
     # Drift: a type is a proper noun, so it starts with a capital; and one type written several ways.
     for fld in dict.fromkeys((tf, ltf)):
-        for n in notes:
+        # One flaw per lowercase value, not per note: renaming a type is one decision
+        # (it changes filters and scripts keyed on the value), so a person makes it.
+        # Only the type field: legacy `type` values are keys of legacy_type_map, often lowercase.
+        lower: dict[str, list[str]] = defaultdict(list)
+        for n in (notes if fld == tf else []):
             v = _s(n.fm[fld]).strip() if _scalar(n.fm.get(fld)) else ""
             if v and v[0].isalpha() and v[0].islower():
-                proper = v[0].upper() + v[1:]
-                flaws.append(Flaw(code="type.case", severity="info", path=n.rel, vault=vault_name or None,
-                                  remediation="llm", evidence={"field": fld, "value": v, "proper": proper},
-                                  suggested_op={"tool": "patch_note",
-                                                "ops": [{"op": "set_field", "field": fld, "value": proper}]},
-                                  message=f"`{fld}` {v} is a type, a proper noun: write {proper}"))
+                lower[v].append(n.rel)
+        for v, paths in sorted(lower.items(), key=lambda kv: -len(kv[1])):
+            proper = v[0].upper() + v[1:]
+            flaws.append(Flaw(code="type.case", severity="info", path=paths[0], vault=vault_name or None,
+                              remediation="human",
+                              evidence={"field": fld, "value": v, "proper": proper, "notes": len(paths),
+                                        "paths": paths[:_MAX_PATHS]},
+                              message=f"`{fld}` {v} ({len(paths)} notes) is a type, a proper noun: {proper} "
+                                      "reads better. Renaming changes filters and scripts that match the "
+                                      "value, so decide it once (contract legacy_type_map), not note by note"))
         vals = Counter(_s(n.fm[fld]).strip() for n in notes if _scalar(n.fm.get(fld)))
         groups: dict[str, Counter] = defaultdict(Counter)
         for v, c in vals.items():
@@ -585,3 +593,25 @@ def _draft_contract(contract, candidates, type_profiles, profiles) -> tuple[str,
     if tp:
         base["type_profiles"] = tp
     return yaml.safe_dump(base, sort_keys=False, allow_unicode=True), overlaps
+
+
+def page_types_report(out: dict[str, Any], *, limit: int | None, offset: int, full: bool) -> dict[str, Any]:
+    """Keep an MCP ``types`` reply small: page the flaws, and leave the draft contract
+    and inferred profiles out unless ``full``. ``counts_by_code`` always covers every flaw."""
+    if not out.get("ok"):
+        return out
+    flaws = out.get("flaws") or []
+    start = max(0, int(offset or 0))
+    end = len(flaws) if limit is None else start + max(0, int(limit))
+    out["flaws"] = flaws[start:end]
+    out["flaws_total"] = len(flaws)
+    if start < end < len(flaws):
+        out["next_offset"] = end
+    if not full:
+        for key in ("draft_contract", "type_profiles"):
+            if out.get(key):
+                out[key] = None
+                out.setdefault("omitted", []).append(key)
+        if out.get("omitted"):
+            out["tip"] = "pass full=true for the draft contract and inferred type profiles"
+    return out

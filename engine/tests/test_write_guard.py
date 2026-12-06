@@ -301,5 +301,81 @@ class WriteGuardTest(unittest.TestCase):
         self.assertEqual(bad["stale_region"], "frontmatter")
 
 
+    def test_word_matched_append_uses_touch_snapshot(self):
+        # Read and patch both name "history" (-> "## Change history"); an unrelated
+        # section changes in between. The snapshot is keyed by the resolved title, so
+        # the append must pass, not fail as stale.
+        self._full().write_text(_NOTE.replace("## History", "## Change history"), encoding="utf-8")
+        read = ops.read_note(self.path, heading="history")
+        mtime = read["mtime"]
+        text = self._full().read_text(encoding="utf-8")
+        self._full().write_text(text.replace("- todo", "- todo\n- more"), encoding="utf-8")
+        out = ops.patch_note(
+            self.path,
+            [{"op": "append", "heading": "history", "text": "- newer"}],
+            expected_mtime=mtime,
+        )
+        self.assertTrue(out["ok"], out)
+        self.assertIn("- old\n- newer", self._full().read_text(encoding="utf-8"))
+
+    def test_word_and_exact_heading_count_as_one_region(self):
+        self._full().write_text(_NOTE.replace("## History", "## Change history"), encoding="utf-8")
+        read = ops.read_note(self.path, heading="Change history")
+        mtime = read["mtime"]
+        text = self._full().read_text(encoding="utf-8")
+        self._full().write_text(text.replace("- todo", "- todo\n- more"), encoding="utf-8")
+        out = ops.patch_note(
+            self.path,
+            [
+                {"op": "append", "heading": "history", "text": "- a"},
+                {"op": "append", "heading": "Change history", "text": "- b"},
+            ],
+            expected_mtime=mtime,
+        )
+        self.assertTrue(out["ok"], out)
+
+    def test_append_note_reports_words_match(self):
+        self._full().write_text(_NOTE.replace("## History", "## Change history"), encoding="utf-8")
+        out = ops.append_note(self.path, text="- x", heading="history")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["resolved_heading"], "## Change history")
+        self.assertEqual(out["anchor"], "## Change history")
+        out = ops.append_note(self.path, text="- y", heading="Change history")
+        self.assertNotIn("resolved_heading", out)
+
+    def test_blind_overwrite_warns_and_precondition_silences_it(self):
+        out = ops.write_note(self.path, content=_NOTE + "\nmore\n")
+        self.assertTrue(out["ok"], out)
+        self.assertIn("without expected_mtime", out.get("warning", ""))
+        out = ops.write_note(self.path, content=_NOTE, expected_mtime=out["mtime"])
+        self.assertTrue(out["ok"], out)
+        self.assertNotIn("without expected_mtime", out.get("warning", ""))
+        out = ops.write_note("areas/new.md", content="# New\n")
+        self.assertNotIn("without expected_mtime", out.get("warning", ""))  # creating is not overwriting
+
+    def test_partial_patch_warning_names_strict(self):
+        out = ops.patch_note(self.path, [
+            {"op": "append", "heading": "Next", "text": "- a"},
+            {"op": "replace_section", "heading": "Nowhere", "text": "x"},
+        ])
+        self.assertTrue(out["partial"], out)
+        self.assertIn("strict=true", out["warning"])
+
+    def test_append_at_wrong_end_of_dated_list_tips_add_item(self):
+        note = _NOTE.replace("- old", "- 2026-12-05 c\n- 2026-12-03 b\n- 2026-12-01 a")
+        self._full().write_text(note, encoding="utf-8")
+        out = ops.append_note(self.path, text="- 2026-12-06 d", heading="History")
+        self.assertTrue(out["ok"], out)
+        self.assertIn("add_item", out.get("tip", ""))
+        out = ops.append_note(self.path, text="Met Bob on 2026-12-07 about it.", heading="History")
+        self.assertNotIn("add_item", out.get("tip", "") or "")  # prose, even with a date
+
+    def test_append_of_an_older_item_at_the_end_is_in_order(self):
+        note = _NOTE.replace("- old", "- 2026-12-05 c\n- 2026-12-03 b")
+        self._full().write_text(note, encoding="utf-8")
+        out = ops.append_note(self.path, text="- 2026-11-01 z", heading="History")
+        self.assertNotIn("add_item", out.get("tip", "") or "")
+
+
 if __name__ == "__main__":
     unittest.main()

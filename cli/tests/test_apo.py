@@ -76,10 +76,14 @@ class FakeEngine:
         new, changed = TP.apply_computed(".", new)
         if changed:
             flaws.append({"code": "field.computed", "message": "rebuilt computed: " + "; ".join(changed)})
-        if new != self.note:
+        unchanged = new == self.note
+        if not unchanged:
             self.note = new
             self.mtime += 1
-        return {"ok": True, "results": results if tool == "patch_note" else [], "flaws": flaws}
+        out = {"ok": True, "results": results if tool == "patch_note" else [], "flaws": flaws}
+        if unchanged and tool == "patch_note":
+            out["noop"] = True
+        return out
 
 
 class ScopeTest(unittest.TestCase):
@@ -329,6 +333,26 @@ class LineAndFieldOpsTest(unittest.TestCase):
 
     def body(self):
         return A.strip_frontmatter(self.note)
+
+    def test_edit_lines_refuses_a_concurrent_edit(self):
+        self.ops.read("n.md", numbered=True)
+        real_raw = self.ops._raw
+        calls = {"n": 0}
+
+        def raw_then_someone_edits(rel):
+            out = real_raw(rel)
+            calls["n"] += 1
+            if calls["n"] == 1:  # after edit_lines computed its new content
+                self.eng.note = self.eng.note.replace("line b", "line b (theirs)")
+                self.eng.mtime += 1
+            return out
+
+        self.ops._raw = raw_then_someone_edits
+        with self.assertRaises(A.ApoError) as e:
+            self.ops.edit_lines("n.md", 3, None, "line a (mine)")
+        self.assertIn("changed since it was read", str(e.exception))
+        self.assertIn("(theirs)", self.note)
+        self.assertNotIn("(mine)", self.note)
 
     def test_read_numbers_body_lines_and_shows_fields(self):
         out = self.ops.read("n.md", numbered=True)
@@ -678,6 +702,25 @@ class McpTest(unittest.TestCase):
 
     def test_notification_gets_no_reply(self):
         self.assertIsNone(A.mcp_handle(self.ops, {"jsonrpc": "2.0", "method": "notifications/initialized"}))
+
+    def test_string_booleans_are_parsed(self):
+        self.assertEqual(A.check_args("read", {"path": "a.md", "outline": "false"})["outline"], False)
+        self.assertEqual(A.check_args("read", {"path": "a.md", "outline": "True"})["outline"], True)
+        with self.assertRaises(A.ApoError):
+            A.check_args("read", {"path": "a.md", "outline": "maybe"})
+
+    def test_bad_integer_is_a_tool_error(self):
+        with self.assertRaises(A.ApoError):
+            A.check_args("search", {"query": "x", "limit": "--5"})
+        self.assertEqual(A.check_args("search", {"query": "x", "limit": "3"})["limit"], 3)
+
+    def test_unknown_argument_is_refused_with_the_valid_ones(self):
+        r = A.mcp_handle(self.ops, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {
+            "name": "read", "arguments": {"path": "scratch/omp-trial/x.md", "depth": 2}}})
+        self.assertTrue(r["result"]["isError"])
+        text = r["result"]["content"][0]["text"]
+        self.assertIn("read does not take depth", text)
+        self.assertIn("path", text)
 
     def test_tools_list(self):
         r = A.mcp_handle(self.ops, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})

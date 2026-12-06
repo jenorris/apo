@@ -4,6 +4,115 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.44.0] — 2026-12-06
+
+Safety and discoverability pass over 0.40–0.43, ahead of deploying them to
+frontier-model clients: a heading found only by its words never drives a
+destructive edit, write-time whitespace fixes never change what a note renders,
+`vault types` replies stay small, and `vault lint fix` needs confirmation.
+MCP schemas changed (new `vault` params, op descriptions): quit Cursor/Claude
+fully (Cmd+Q) after upgrading.
+
+### Changed
+
+- **A heading found only by its words never drives a destructive edit.**
+  `replace_section`, `replace_text` with a heading scope, every table op, and
+  computed-field mirror sections now need the exact heading. A words-only match
+  ("Status" for "Status history", "Renewal" for the H1 "Acme renewal thread")
+  is refused with `anchor_inexact`, the heading to re-send, and the note's
+  headings. Before, it replaced the matched section's body, sub-sections
+  included. Adds (`append`, `prepend`, `add_item`) still resolve by words and
+  now return `resolved_heading` on the result row; an end `append` into a
+  words-matched section that holds sub-sections is refused, since it would land
+  after the last one.
+- **`vault(action="types")` replies are paged and lean.** Flaws page with
+  `limit` (default 50) / `offset`, with `flaws_total` and `next_offset`;
+  `counts_by_code` still covers all of them. The draft contract and inferred
+  type profiles come only with `full=true` (`apo types` asks for it). On a
+  2,800-note vault the reply was about 600 KB.
+- **`type.case` is one flaw per lowercase value, for the type field only.** It
+  carries the note count and sample paths, is `remediation: human`, and no
+  longer suggests a per-note `set_field`: renaming a type changes filters and
+  scripts keyed on the value. The legacy `type` field (keys of
+  `legacy_type_map`, often lowercase) is not case-flagged.
+- **`vault(action="lint", fix=true)` needs `confirm=true`.** Without it the
+  reply says how many files the fix would rewrite and changes nothing. The fix
+  writes in place with no note locks or index enqueue, and a git-synced vault
+  commits and pushes the result, so it should not be one agent call away. The
+  `fix` description now lists every auto-fix it applies, not only whitespace.
+- The ambiguous-heading error names fixes that exist (`### Notes` level syntax,
+  or `chunk_hash`), not an `occurrence` key no op accepts.
+
+- **`add_item` and `insert_after` are described where clients look.** The
+  `patch_note` `ops` description, the malformed-op hint, the MCP handshake and
+  `docs/patch-note-ops.md` list both; `append_note` is described as the prose
+  add, with list or log items routed to `add_item`. Multi-path batch is
+  described one way everywhere (one `patch_note` per path; scripts use
+  `apo-local patch --items`); the stale `apo patch --items` and MCP `items=`
+  mentions are gone. The handshake names move (`place`) and delete
+  (`apo_admin delete_note`) instead of the stats KPI clause. README and CLI
+  docs no longer describe the retired `apo` dispatcher or "five operations".
+- `append_note` returns `resolved_heading` when its heading matched by words.
+
+- **Deprecation warnings ahead of safer defaults.** `write_note` over an
+  existing note without `expected_mtime` (or a region hash) returns a
+  `warning`; a later release will refuse it. A partial `patch_note` warning now
+  names `strict=true`, which will become the default. Nothing is refused yet.
+- **`append_note` tips `add_item` when a dated item lands at the wrong end** of
+  a dated list (a newest-first log appended at the end, or an oldest-first one
+  prepended). Prose and undated text get no tip; nothing is refused.
+- **`apo mcp` argument checks.** Booleans sent as strings (`"false"`) are
+  parsed, and an argument the tool doesn't take is refused with the valid ones.
+  `add_item`'s NO CHANGE reply reads the engine's structured `noop`.
+
+- **What the server returns can be sent back to it.** A heading from a search
+  hit or `history` ("Thread › Status") resolves to that section, and a miss
+  suggests the leaf, not the H1. After a write, the `expected_mtime` tip names
+  the mtime the write just produced (it named the pre-write one, so following
+  it gave `stale_write`).
+- **Leaner, truer schema and handshake.** Shared parameter descriptions are
+  rewritten (the three region-hash params now say which hash goes where), the
+  handshake states the two rules 0.44.0 enforces (exact heading for replacing
+  ops; thread mtime into `expected_mtime`), and dead `items[]` text is gone.
+  `list_tools` drops from 31,895 to 28,485 chars (`patch_note` 5,995 → 5,158);
+  the size ceilings are lowered to hold it.
+- A hit's breadcrumb prefers the section whose whole parent chain matches, so
+  "Thread › Status" picks `## Status` over a deeper `### Status`. An ambiguous
+  heading lists the candidates with their lines. `read_note mode=toc` returns
+  `mtime`. The section `expected_content_hash` description now says to take it
+  from `read_note` (a search hit's hash covers the chunk, not the section).
+- Patch failure replies no longer repeat the error as `error_detail`
+  (`error`/`message`/`op_index` carry it). `vault lint` adds `flaws_total`,
+  the key `vault types` uses. A bad `vault` action names the valid ones. The
+  note's-headings list says when it is truncated. `apo_admin` `confirm` text
+  matches the code. The CLI reports the release version.
+
+### Fixed
+
+- **A `place` dry run no longer moves the file.** `patch_note(ops=[place],
+  dry_run=true)` executed the move; `place` now refuses `dry_run` and region
+  hashes (it guards with `expected_mtime` only) instead of ignoring them.
+- **Every YAML file under `system/contracts/` is control plane.** Only
+  `*.schema.yaml` names were write-protected, so `git-contract.yaml` could be
+  written over MCP; any name there is now `protected_control_plane`.
+- The blind-overwrite deprecation warning covers `.json` catalogs too.
+- **`apo lines` and the frontmatter-safe `apo replace` guard on the read they
+  were computed from.** They re-read the note before writing and sent the newer
+  mtime, so an edit made in between was overwritten; now it is refused as stale.
+- **Write-time whitespace fixes no longer change what a note renders.**
+  `format.trailing_ws` keeps two-space hard line breaks and leaves fenced code,
+  HTML comments and blocks, and `$$` math as written. `format.block_spacing`
+  no longer treats a `#` line inside an HTML comment, HTML block or `$$` math
+  as a heading. Both share `note_lint.verbatim_regions`.
+- A computed-field mirror section that holds sub-sections is left alone and
+  reported as `field.computed_skipped` (`remediation: human`), instead of
+  being replaced by one line.
+- A table op whose heading isn't found returns its error instead of raising.
+- Write guard: two headings naming one section ("history" and "Change
+  history") count as one region, and the read snapshot is found under either
+  the resolved title or the heading asked for, so word-matched adds no longer
+  fail as `stale_write` after an unrelated edit.
+
 ## [0.43.0] — 2026-12-06
 
 ### Added

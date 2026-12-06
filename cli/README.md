@@ -13,8 +13,8 @@ it reaches the engine through the Go client `apo-remote` (`just client-install`)
 | `apo rewrite PATH HEADING --text T` | `patch_note` `replace_section` | replace one section's body; refuses empty text or a stray heading line |
 | `apo read PATH -n [--heading H]` | `read_note` | fields, numbered body lines (for `lines`), and each dated list's direction |
 | `apo lines PATH START [END] --text T` / `--delete` | `write_note` | replace or delete body lines by number (frontmatter kept byte-identical) |
-| `apo insert PATH --after LINE --text T` | `write_note` | add text after the one line matching LINE, no heading needed (after a list item it becomes the next item, renumbered) |
-| `apo add PATH HEADING --text ITEM [--position auto\|first\|last]` | `write_note` | add an item to the list or table under HEADING; dated lists keep their order (see below) |
+| `apo insert PATH --after LINE --text T` | `patch_note` `insert_after` | add text after the one line matching LINE, no heading needed (after a list item it becomes the next item, renumbered) |
+| `apo add PATH HEADING --text ITEM [--position auto\|first\|last]` | `patch_note` `add_item` | add an item to the list or table under HEADING; dated lists keep their order (see below) |
 | `apo field PATH [NAME [VALUE]] [--add] [--remove]` | `patch_note` `set_field` | show fields; set one (VALUE parsed as JSON when it can be); `--add` appends to a list |
 | `apo ls FOLDER [QUERY] [-f FIELD ...]` | `filter_notes` | list a folder's notes (recursively), grouped by folder, with chosen fields |
 | `apo vault` | | which vault apo would use here, and why |
@@ -52,7 +52,8 @@ APO_VAULT=atlas apo search "quarterly planning"   # from anywhere
 ## For agents: `apo mcp`
 
 A stdio MCP server exposing the same operations as tools (`search`, `read`,
-`add_item`, `insert`, `edit_lines`, `replace_text`, `rewrite_section`, `set_field`) with
+`add_item`, `insert`, `edit_lines`, `replace_text`, `rewrite_section`, `set_field`,
+`list_notes`) with
 flat schemas. `read` always numbers lines here, and a line edit is refused
 until the model has read the note's current state, so it never edits by stale
 line numbers. `--lock-field NAME` (repeatable) keeps fields another tool

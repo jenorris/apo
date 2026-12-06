@@ -189,6 +189,7 @@ from apo_engine.ops_read import (
     history,
 )
 from apo_engine.ops_mutate import (
+    _join_warning,
     _write_atomic,
     _assemble_structured_note,
     _write_body_args_provided,

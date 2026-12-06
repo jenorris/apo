@@ -108,7 +108,7 @@ Optional but high-leverage: a daily note under `inbox/daily/YYYY-MM-DD.md` with 
 - New note → `write_note`
 - Log / History / additive → `append_note` (`heading`, `position`)
 - Frontmatter or targeted replace → `patch_note`
-- Rename / archive → `place_note` (never read→write→delete)
+- Rename / archive → `patch_note` `place` op (never read→write→delete)
 - After a batch of index-deferred writes → `reindex_deferred`
 
 Always check tool `ok`. After successful mutate, inspect **`flaws[]`** when present: address `remediation: llm` via `suggested_op` (one pass per finding per turn) before the end-of-turn gate; surface `human`; never overload `tip`/`warning` as corpus quality. See [library-scribe.md](../library-scribe.md).
@@ -119,7 +119,7 @@ Inbox is temporary. Flag or triage items older than ~7 days. Don’t treat `inbo
 
 ### 5. Archives are moves
 
-Completed projects and dead areas → `archives/` via `place_note`, preserving history.
+Completed projects and dead areas → `archives/` via the `patch_note` `place` op, preserving history.
 
 ## Apo wiring
 

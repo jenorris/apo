@@ -18,6 +18,9 @@ import yaml
 
 from .list_items import ORDERS, ListItemError, _computed_spec, coerce_field, computed_values, template_fields
 
+# A ``changed`` entry with this prefix is a skip a person should look at, not a fix.
+SKIPPED_PREFIX = "skipped: "
+
 
 def _contract(root: Path | None):
     if root is None:
@@ -96,6 +99,7 @@ def apply_computed(root: Path | None, content: str, rel: str | None = None) -> t
         _set_field_lines,
         apply_replace_section,
         find_section,
+        has_subsections,
         join_lines,
         normalize_lines,
     )
@@ -112,8 +116,12 @@ def apply_computed(root: Path | None, content: str, rel: str | None = None) -> t
         if not sec:
             continue
         try:
-            s = find_section(lines, sec)
+            s = find_section(lines, sec, exact_only=True)
         except PatchError:
+            continue
+        if has_subsections(lines, s):
+            # The mirror would replace the whole body, sub-sections included.
+            changed.append(f"{SKIPPED_PREFIX}section '{sec}' not updated: it holds sub-sections")
             continue
         if [ln for ln in lines[s.body_start:s.body_end] if ln.strip()] != [val]:
             lines, _ = apply_replace_section(lines, sec, val)
