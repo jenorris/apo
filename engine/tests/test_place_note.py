@@ -70,6 +70,21 @@ class PlaceNoteTest(unittest.TestCase):
         self.assertFalse(src.exists())
         self.assertTrue((self.vault / "archives" / "a.md").is_file())
 
+    def test_place_dry_run_is_refused_not_executed(self):
+        src = self.vault / "inbox" / "dry.md"
+        src.parent.mkdir(parents=True)
+        src.write_text("# Dry\n", encoding="utf-8")
+        out = ops.patch_entry(ops=[{"op": "place", "src": "inbox/dry.md", "dst": "archives/dry.md"}],
+                              dry_run=True)
+        self.assertFalse(out["ok"], out)
+        self.assertIn("no dry run", out["message"])
+        self.assertTrue(src.exists())
+        self.assertFalse((self.vault / "archives" / "dry.md").exists())
+        out = ops.patch_entry(ops=[{"op": "place", "src": "inbox/dry.md", "dst": "archives/dry.md"}],
+                              expected_body_hash="abc")
+        self.assertFalse(out["ok"], out)
+        self.assertTrue(src.exists())
+
     def test_absolute_in_vault_moves(self):
         src = self.vault / "inbox" / "b.md"
         src.parent.mkdir(parents=True)

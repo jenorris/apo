@@ -188,6 +188,10 @@ class NotePathGateTests(NotePathGateBase):
         )
         self.assertEqual(out.get("error"), "protected_control_plane")
 
+    def test_any_yaml_under_system_contracts_is_protected(self):
+        out = ops.write_note("system/contracts/git-contract.yaml", "sync: {enabled: true}\n", vault="meta")
+        self.assertEqual(out.get("error"), "protected_control_plane")
+
     def test_normalized_contract_schema_aliases_are_protected_for_all_mutators(self):
         original = (
             self.root / "system" / "contracts" / "okf-contract.schema.yaml"

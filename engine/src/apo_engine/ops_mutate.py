@@ -256,6 +256,14 @@ def write_note(
                 "catalog_format": "json",
                 "tip": "raw catalog write (no OKF frontmatter wrapper)",
             }
+            if existed and expected_mtime is None and not any(
+                (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
+            ):
+                out["warning"] = (
+                    "overwrote an existing catalog without expected_mtime: a concurrent edit would have "
+                    "been lost. Pass the mtime from read_note, or patch_note set_field for one key. "
+                    "A later release refuses blind overwrites."
+                )
             if not isinstance(json_value, dict):
                 out["index_status"] = "unsupported_json_top_level"
                 out["index_reason"] = "only top-level JSON objects are catalog records"
@@ -1270,7 +1278,17 @@ def _dispatch_place_op(
     *,
     vault: str,
     expected_mtime: float | None = None,
+    dry_run: bool = False,
+    region_hashes: bool = False,
 ) -> dict[str, Any]:
+    # place moves or copies a file in one step: it has no preview and no region
+    # preconditions. Refuse them instead of ignoring them (a dry run used to move).
+    if dry_run:
+        return _err(error="bad_request",
+                    message="place has no dry run; it moves or copies at once. Re-send without dry_run.")
+    if region_hashes:
+        return _err(error="bad_request",
+                    message="place guards with expected_mtime only, not region hashes.")
     src = str(op.get("src") or "").strip()
     dst = str(op.get("dst") or "").strip()
     if not src or not dst:
@@ -1366,6 +1384,10 @@ def patch_entry(
             _op_to_dict(ops[0]),
             vault=vault,
             expected_mtime=expected_mtime,
+            dry_run=dry_run,
+            region_hashes=any(
+                (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
+            ),
         )
     if has_single:
         return patch_note(
@@ -1569,6 +1591,7 @@ def patch_notes(
                     _op_to_dict(ops_list[0]),
                     vault=b.name,
                     expected_mtime=expected,
+                    dry_run=dry_run,
                 )
         else:
             item_out = patch_note(

@@ -89,6 +89,13 @@ fully (Cmd+Q) after upgrading.
 
 ### Fixed
 
+- **A `place` dry run no longer moves the file.** `patch_note(ops=[place],
+  dry_run=true)` executed the move; `place` now refuses `dry_run` and region
+  hashes (it guards with `expected_mtime` only) instead of ignoring them.
+- **Every YAML file under `system/contracts/` is control plane.** Only
+  `*.schema.yaml` names were write-protected, so `git-contract.yaml` could be
+  written over MCP; any name there is now `protected_control_plane`.
+- The blind-overwrite deprecation warning covers `.json` catalogs too.
 - **`apo lines` and the frontmatter-safe `apo replace` guard on the read they
   were computed from.** They re-read the note before writing and sent the newer
   mtime, so an edit made in between was overwritten; now it is refused as stale.
