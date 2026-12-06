@@ -128,7 +128,7 @@ def classify_patch_regions(ops: list[dict[str, Any]], *, yaml_note: bool = False
         if kind in ("set_field", "delete_field"):
             fm = True
             continue
-        if kind == "append_eof":
+        if kind in ("append_eof", "add_item", "insert_after"):
             body = True
             continue
         if kind in ("append", "prepend", "replace_section"):

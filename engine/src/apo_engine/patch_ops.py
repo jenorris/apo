@@ -216,6 +216,23 @@ class AppendEofOp(_OpBase):
     text: str
 
 
+class AddItemOp(_OpBase):
+    """Item for the list/table under heading; dated lists keep their order."""
+
+    op: Literal["add_item"]
+    heading: str
+    item: str
+    position: Literal["auto", "first", "last"] = "auto"
+
+
+class InsertAfterOp(_OpBase):
+    """Insert text after the line matching after."""
+
+    op: Literal["insert_after"]
+    after: str
+    text: str
+
+
 class PlaceOp(_OpBase):
     op: Literal["place"]
     src: str
@@ -288,6 +305,8 @@ PatchNoteOp = Annotated[
         AppendOp,
         PrependOp,
         AppendEofOp,
+        AddItemOp,
+        InsertAfterOp,
         PlaceOp,
     ],
     Field(discriminator="op"),
@@ -314,6 +333,8 @@ PatchOp = Annotated[
         AppendOp,
         PrependOp,
         AppendEofOp,
+        AddItemOp,
+        InsertAfterOp,
         PlaceOp,
         UpdateCellOp,
         UpdateRowOp,

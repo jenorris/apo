@@ -4,6 +4,41 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.42.0] — 2026-12-06
+
+### Added
+
+- **Placement and computed fields in the engine.** `patch_note` gains
+  `add_item` (an item for the list or table under a heading; dated lists
+  keep their order, with the OKF contract's `dated_lists` as the default
+  direction) and `insert_after` (text after the line matching `after`; after
+  a list item it becomes the next item, renumbered). The logic moved from
+  the vault CLI into `apo_engine.list_items`, so every client gets one
+  implementation; the CLI now calls these ops.
+- **OKF `type_profiles` drive writes.** `computed` fields (a template plus an
+  optional mirror section) are rebuilt on every write and refused as
+  `set_field` targets; `field_types` coerce `set_field` values. The contract
+  also carries a top-level `dated_lists` default.
+- **Lint rules from a survey of the Grid vault.** Auto-fixed on write:
+  `table.double_pipe` (tables whose every row starts with `||`) and
+  `link.wikilink_md_suffix` (`[[a/b.md]]` → `[[a/b]]`, outside code and for
+  local links only). Flagged: `list.dated_order` (out-of-order items in a
+  dated list) and `list.date_format_mixed`.
+
+### Changed
+
+- Headings resolve by their words when no heading matches exactly and one
+  heading holds every word asked for; a miss lists the note's headings.
+- `append`, `prepend` and `replace_section` drop blank lines between list
+  items when the text is all list items, as the CLI already did.
+- A section's own list is the one before its first sub-heading: `add_item`
+  never adds to a sub-section's list.
+
+### Fixed
+
+- `apo mcp` `insert` checked the write scope after reading the note; an
+  out-of-scope insert now fails before any engine call.
+
 ## [0.41.0] — 2026-12-06
 
 ### Added

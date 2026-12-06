@@ -111,6 +111,14 @@ def find_section(
     sections = parse_sections(lines)
     matches = [s for s in sections if _normalize_heading(s.title) == target and (level is None or s.level == level)]
     if not matches:
+        # One heading holding every word asked for: "log" finds "Render log", "logs" too.
+        stem = lambda w: w[:-1] if len(w) > 3 and w.endswith("s") else w  # noqa: E731
+        want = {stem(w) for w in target.split()}
+        by_words = [s for s in sections if want and want <= {stem(w) for w in _normalize_heading(s.title).split()}
+                    and (level is None or s.level == level)]
+        if len(by_words) == 1:
+            matches = by_words
+    if not matches:
         # get_close_matches returns best-first, so suggestions[0] is the actual best guess
         # (not just document order) — and de-duped, unlike running two overlapping matchers.
         close = difflib.get_close_matches(
@@ -129,6 +137,8 @@ def find_section(
         msg = f"heading {heading!r} not found"
         if suggestions:
             msg += f" (did you mean {suggestions[0]['heading']}?)"
+        if sections:
+            msg += ". The note's headings: " + ", ".join(repr(s.title) for s in sections[:12])
         raise PatchError("anchor_not_found", msg, suggestions)
 
     if occurrence is None:
@@ -376,7 +386,9 @@ def apply_append(
 ) -> tuple[list[str], str]:
     # str.split("\n") on a "\n"-terminated string already yields a trailing "" element,
     # so insert_lines is correctly shaped for either case without further adjustment.
-    insert_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    from .list_items import tighten_list
+
+    insert_lines = tighten_list(text.replace("\r\n", "\n").replace("\r", "\n")).split("\n")
 
     if section is None and heading:
         section = find_section(lines, heading)
@@ -471,6 +483,9 @@ def apply_replace_text(
 
 
 def apply_replace_section(lines: list[str], heading: str, text: str) -> tuple[list[str], str]:
+    from .list_items import tighten_list
+
+    text = tighten_list(text)
     section = find_section(lines, heading)
     new_body = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     new_body = _trim_blank_edges(_strip_leading_anchor_heading(new_body, section.title))
@@ -569,10 +584,29 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
         return apply_replace_section(lines, heading, str(op.get("text", "")))
     if kind == "append_eof":
         return apply_append(lines, op.get("text", ""), heading=None, section=None, position="end")
+    if kind in ("add_item", "insert_after"):
+        from .list_items import ListItemError, apply_add_item, apply_insert_after
+
+        try:
+            if kind == "insert_after":
+                return apply_insert_after(lines, str(op.get("after") or ""), str(op.get("text") or ""))
+            heading = _target_heading_from_op(op)
+            if not heading:
+                raise PatchError("invalid_op", "add_item requires heading (the section the list is in)")
+            sec = find_section(lines, heading)
+            return apply_add_item(
+                lines, sec.heading_line + 1, sec.body_end, str(op.get("item") or ""),
+                position=str(op.get("position") or "auto"),
+                default_order=str(op.get("_default_order") or "oldest_first"),
+                default_source=str(op.get("_default_source") or "default"),
+                heading=sec.title,
+            )
+        except ListItemError as e:
+            raise PatchError(e.code, str(e)) from e
     raise PatchError(
         "invalid_op",
         f"unknown op {kind!r}; allowed: set_field, delete_field, replace_text, "
-        "replace_section, append, prepend, append_eof",
+        "replace_section, append, prepend, append_eof, add_item, insert_after",
     )
 
 

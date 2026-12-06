@@ -47,9 +47,9 @@ link-bins:
 client-install:
     cd client && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$(git describe --tags --always)" -o "${HOME}/.local/bin/apo-remote" .
 
-# Vault CLI tests (stdlib, offline).
+# Vault CLI tests (offline). The engine's Python: some tests run the engine's patch logic.
 cli-test:
-    cd cli && python3 -m unittest discover -s tests
+    cd cli && ../engine/.venv/bin/python -m unittest discover -s tests
 
 # Re-sync the locked environment and refresh PATH links.
 tool-reinstall:

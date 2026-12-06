@@ -1,0 +1,121 @@
+"""Per-type note behaviour from the OKF contract's ``type_profiles``.
+
+- ``computed``: fields built from other fields by a template, optionally
+  mirrored as the whole body of one section. They are rebuilt on every write
+  and cannot be set directly.
+- ``field_types``: number / text / list; set_field values are coerced or refused.
+- ``dated_lists``: oldest_first | newest_first, the default direction for a
+  dated list too short to tell (else the contract's top-level ``dated_lists``,
+  else oldest_first).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .list_items import ORDERS, ListItemError, _computed_spec, coerce_field, computed_values, template_fields
+
+
+def _contract(root: Path | None):
+    if root is None:
+        return None
+    from .okf.contract import get_contract
+
+    return get_contract(root)
+
+
+def frontmatter_of(content: str) -> dict[str, Any]:
+    if not content.startswith("---"):
+        return {}
+    lines = content.split("\n")
+    for i in range(1, len(lines)):
+        if lines[i].strip() in ("---", "..."):
+            try:
+                d = yaml.safe_load("\n".join(lines[1:i])) or {}
+            except yaml.YAMLError:
+                return {}
+            return d if isinstance(d, dict) else {}
+    return {}
+
+
+def profile_for(root: Path | None, content: str) -> tuple[str | None, dict[str, Any], Any]:
+    c = _contract(root)
+    if c is None:
+        return None, {}, None
+    fm = frontmatter_of(content)
+    okf_type = fm.get(c.type_field) or fm.get(c.legacy_type_field)
+    prof = (c.type_profiles or {}).get(okf_type) if okf_type else None
+    return okf_type, (prof if isinstance(prof, dict) else {}), c
+
+
+def default_order(root: Path | None, content: str) -> tuple[str, str]:
+    okf_type, prof, c = profile_for(root, content)
+    if prof.get("dated_lists") in ORDERS:
+        return prof["dated_lists"], f"default for {okf_type} notes"
+    if c is not None and c.dated_lists in ORDERS:
+        return c.dated_lists, "vault's default"
+    return "oldest_first", "default"
+
+
+def prepare_ops(root: Path | None, content: str, ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Inject list defaults, refuse writes to computed fields, coerce typed fields."""
+    if not any(op.get("op") in ("add_item", "set_field") for op in ops):
+        return ops
+    okf_type, prof, _ = profile_for(root, content)
+    computed = prof.get("computed") or {}
+    types = prof.get("field_types") or {}
+    out = []
+    for op in ops:
+        kind = op.get("op")
+        if kind == "add_item":
+            order, source = default_order(root, content)
+            op = {**op, "_default_order": order, "_default_source": source}
+        elif kind == "set_field":
+            name = str(op.get("field") or "")
+            if name in computed:
+                ins = ", ".join(template_fields(_computed_spec(computed[name])["template"]))
+                raise ListItemError(f"field {name!r} is computed from {ins} ({okf_type} notes): set those instead",
+                                    code="computed_field")
+            if name in types:
+                op = {**op, "value": coerce_field(name, op.get("value"), str(types[name]))}
+        out.append(op)
+    return out
+
+
+def apply_computed(root: Path | None, content: str) -> tuple[str, list[str]]:
+    """Rebuild computed fields and their mirror sections. Returns (content, what changed, readable)."""
+    okf_type, prof, _ = profile_for(root, content)
+    computed = prof.get("computed") or {}
+    if not computed:
+        return content, []
+    from .markdown_patch import (
+        PatchError,
+        _set_field_lines,
+        apply_replace_section,
+        find_section,
+        join_lines,
+        normalize_lines,
+    )
+
+    fm = frontmatter_of(content)
+    had_nl = content.endswith("\n")
+    lines = normalize_lines(content)
+    changed = []
+    for name, val in computed_values(fm, computed).items():
+        if fm.get(name) != val:
+            lines = _set_field_lines(lines, name, val)
+            changed.append(f"{name} = {json.dumps(val, ensure_ascii=False)}")
+        sec = _computed_spec(computed[name]).get("section")
+        if not sec:
+            continue
+        try:
+            s = find_section(lines, sec)
+        except PatchError:
+            continue
+        if [ln for ln in lines[s.body_start:s.body_end] if ln.strip()] != [val]:
+            lines, _ = apply_replace_section(lines, sec, val)
+            changed.append(f"section '{sec}' updated to match")
+    return join_lines(lines, had_nl), changed

@@ -13,6 +13,75 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import apo as A  # noqa: E402
 
 
+
+ENGINE_SRC = os.path.join(os.path.dirname(__file__), "..", "..", "engine", "src")
+sys.path.insert(0, ENGINE_SRC)
+from types import SimpleNamespace  # noqa: E402
+
+try:  # the engine's own deps (ruamel.yaml, ...): run these tests with engine/.venv/bin/python
+    import ruamel.yaml  # noqa: E402,F401
+    from apo_engine import markdown_patch as MP, type_profiles as TP  # noqa: E402
+    from apo_engine.list_items import render_template  # noqa: E402
+    ENGINE = None
+except ImportError as e:  # pragma: no cover
+    ENGINE = f"needs the engine's Python (engine/.venv/bin/python): {e}"
+needs_engine = unittest.skipIf(ENGINE, ENGINE or "")
+
+
+class FakeEngine:
+    """One in-memory note behind A.apo_call. patch_note runs the real engine
+    (prepare_ops, apply_patch, apply_computed) so CLI tests cover the logic the
+    CLI now delegates; the contract is whatever the test sets."""
+
+    def __init__(self, note: str, contract: dict | None = None):
+        self.note, self.mtime, self.contract, self.notes = note, 1.0, contract or {}, []
+
+    def install(self, test):
+        orig, orig_contract = A.apo_call, TP._contract
+        A.apo_call = self
+        TP._contract = lambda root: SimpleNamespace(
+            type_profiles=self.contract.get("type_profiles") or {}, dated_lists=self.contract.get("dated_lists"),
+            type_field="okf_type", legacy_type_field="type") if self.contract else None
+        test.addCleanup(lambda: (setattr(A, "apo_call", orig), setattr(TP, "_contract", orig_contract)))
+
+    def fields(self):
+        return TP.frontmatter_of(self.note)
+
+    def __call__(self, tool, args):
+        if tool == "vault":
+            return {"contracts": {"okf-contract": {"data": self.contract}}}
+        if tool == "read_note":
+            if args.get("raw"):
+                return {"content": self.note, "mtime": self.mtime}
+            return {"frontmatter": self.fields(), "content": A.strip_frontmatter(self.note)}
+        if tool == "filter_notes":
+            return {"notes": self.notes, "has_more": False}
+        if args.get("expected_mtime") not in (None, self.mtime):
+            raise A.ApoError("stale_write")
+        flaws = []
+        if tool == "write_note":
+            new = args["content"]
+        elif tool == "patch_note":
+            try:
+                ops = TP.prepare_ops(".", self.note, args["ops"])
+            except ValueError as e:
+                raise A.ApoError(str(e)) from e
+            r = MP.apply_patch(self.note, ops, strict=True)
+            if not r.ok:
+                raise A.ApoError(f"{r.error['code']}: {r.error['message']}")
+            new = r.content
+            results = r.results
+        else:
+            raise AssertionError(tool)
+        new, changed = TP.apply_computed(".", new)
+        if changed:
+            flaws.append({"code": "field.computed", "message": "rebuilt computed: " + "; ".join(changed)})
+        if new != self.note:
+            self.note = new
+            self.mtime += 1
+        return {"ok": True, "results": results if tool == "patch_note" else [], "flaws": flaws}
+
+
 class ScopeTest(unittest.TestCase):
     def setUp(self):
         self.s = A.Scope("grid", ["scratch/omp-trial"], ["scratch"])
@@ -239,52 +308,24 @@ class TightenListTest(unittest.TestCase):
             self.assertEqual(A.tighten_list(text), text)
 
 
+@needs_engine
 class LineAndFieldOpsTest(unittest.TestCase):
     """Numbered reads, line edits with the stale-number guard, insert-after-line, fields."""
 
     NOTE = "---\ntitle: T\ntrigger: x\n---\n\n# T\n\nline a\nline b\n\n## S\n\n- one\n"
 
     def setUp(self):
-        self.note, self.mtime = self.NOTE, 1.0
-
-        def fields():
-            fm, _ = A.split_frontmatter(self.note)
-            out = {}
-            for ln in fm.split("\n")[1:-2]:
-                k, _, v = ln.partition(": ")
-                out[k] = json.loads(v) if v[:1] in "[\"0123456789tf" and v not in ("x",) and not v.isalpha() else v
-            return out
-
-        def write_fields(d):
-            _, body = A.split_frontmatter(self.note)
-            self.note = "---\n" + "".join(f"{k}: {json.dumps(v) if not isinstance(v, str) else v}\n" for k, v in d.items()) + "---\n" + body
-
-        def fake(tool, args):
-            if tool == "read_note":
-                if args.get("raw"):
-                    return {"content": self.note, "mtime": self.mtime}
-                return {"frontmatter": fields(), "content": A.strip_frontmatter(self.note)}
-            if args.get("expected_mtime") not in (None, self.mtime):
-                raise A.ApoError("stale_write")
-            if tool == "write_note":
-                self.note = args["content"]
-            elif tool == "patch_note":
-                d = fields()
-                for op in args["ops"]:
-                    if op["op"] == "set_field":
-                        d[op["field"]] = op["value"]
-                    elif op["op"] == "delete_field":
-                        d.pop(op["field"], None)
-                write_fields(d)
-            self.mtime += 1
-            return {"ok": True}
-
-        self._orig = A.apo_call
-        A.apo_call = fake
+        self.eng = FakeEngine(self.NOTE)
+        self.eng.install(self)
         self.ops = A.Ops(A.Scope("v", ["."], ["."], ["trigger"]), guard_lines=True)
 
-    def tearDown(self):
-        A.apo_call = self._orig
+    @property
+    def note(self):
+        return self.eng.note
+
+    @note.setter
+    def note(self, v):
+        self.eng.note = v
 
     def body(self):
         return A.strip_frontmatter(self.note)
@@ -367,35 +408,25 @@ class LineAndFieldOpsTest(unittest.TestCase):
         self.assertEqual(A.find_heading_span(lines, "b"), (6, 7))
 
 
+@needs_engine
 class AddItemTest(unittest.TestCase):
     """add_item: the tool, not the model, decides where a list item or table row goes."""
 
     def setUp(self):
-        self.note, self.mtime = "", 1.0
-        self.contract, self.fm = {}, {}
-        A.Ops._contract_cache = None
-
-        def fake(tool, args):
-            if tool == "vault":
-                return {"contracts": {"okf-contract": {"data": self.contract}}}
-            if tool == "read_note":
-                return {"content": self.note, "mtime": self.mtime, "frontmatter": self.fm}
-            if tool == "write_note":
-                self.note = args["content"]
-                self.mtime += 1
-                return {"ok": True}
-            raise AssertionError(tool)
-
-        self._orig = A.apo_call
-        A.apo_call = fake
+        self.eng = FakeEngine("")
+        self.eng.install(self)
         self.ops = A.Ops(A.Scope("v", ["."]), guard_lines=True)
 
-    def tearDown(self):
-        A.apo_call = self._orig
-        A.Ops._contract_cache = None
+    @property
+    def note(self):
+        return self.eng.note
+
+    @note.setter
+    def note(self, v):
+        self.eng.note = v
 
     def add(self, body, item, heading="Log", position="auto"):
-        self.note = body
+        self.eng.note = body
         out = self.ops.add_item("n.md", heading, item, position)
         return out, self.note
 
@@ -466,19 +497,17 @@ class AddItemTest(unittest.TestCase):
 
     def test_type_profile_then_vault_contract_set_the_default(self):
         one = "## Log\n\n- 2026-12-04: only\n"
-        self.contract = {"dated_lists": "newest_first"}
+        self.eng.contract = {"dated_lists": "newest_first"}
         out, n = self.add(one, "2026-12-06: new")
         self.assertIn("- 2026-12-06: new\n- 2026-12-04: only", n)
         self.assertIn("vault's default", out)
-        A.Ops._contract_cache = None
-        self.contract = {"dated_lists": "newest_first", "type_profiles": {"Prompt": {"dated_lists": "oldest_first"}}}
-        self.fm = {"okf_type": "Prompt"}
-        out, n = self.add(one, "2026-12-06: new")
+        self.eng.contract = {"dated_lists": "newest_first", "type_profiles": {"Prompt": {"dated_lists": "oldest_first"}}}
+        out, n = self.add("---\nokf_type: Prompt\n---\n" + one, "2026-12-06: new")
         self.assertIn("- 2026-12-04: only\n- 2026-12-06: new", n)
         self.assertIn("default for Prompt notes", out)
 
     def test_the_list_itself_beats_the_contract_default(self):
-        self.contract = {"dated_lists": "oldest_first"}
+        self.eng.contract = {"dated_lists": "oldest_first"}
         _, n = self.add(self.DESC, "2026-12-06: d")
         self.assertIn("## Log\n\n- 2026-12-06: d\n- 2026-12-04: c", n)
 
@@ -558,7 +587,7 @@ class AddItemTest(unittest.TestCase):
     def test_section_without_a_list_starts_one(self):
         out, n = self.add("## Log\n\nSome intro.\n\n## Next\n", "2026-12-06 a")
         self.assertIn("Some intro.\n\n- 2026-12-06 a\n\n## Next", n)
-        self.assertIn("no list", out)
+        self.assertIn("it had none", out)
 
     def test_list_in_a_code_fence_or_a_subsection_is_not_used(self):
         body = "## Log\n\n```\n- not a list\n```\n\n- 2026-11-28 a\n- 2026-12-02 b\n"
@@ -577,6 +606,7 @@ class AddItemTest(unittest.TestCase):
         self.assertIn("did you mean", str(e.exception))
 
 
+@needs_engine
 class ComputedFieldsTest(unittest.TestCase):
     """Contract-driven computed fields (e.g. a LoRA's activation) and list_notes."""
 
@@ -588,70 +618,30 @@ class ComputedFieldsTest(unittest.TestCase):
         "field_types": {"weight": "number", "trigger": "text"}}}}
 
     def setUp(self):
-        self.note, self.mtime = self.NOTE, 1.0
-        A.Ops._contract_cache = None
-
-        def fields():
-            fm, _ = A.split_frontmatter(self.note)
-            return yaml_load(fm)
-
-        def put_fields(d):
-            _, body = A.split_frontmatter(self.note)
-            self.note = "---\n" + "".join(f"{k}: {json.dumps(v)}\n" for k, v in d.items()) + "---\n" + body
-
-        def fake(tool, args):
-            if tool == "vault":
-                return {"contracts": {"okf-contract": {"data": self.CONTRACT}}}
-            if tool == "read_note":
-                return {"content": self.note, "mtime": self.mtime, "frontmatter": fields()}
-            if tool == "filter_notes":
-                return {"notes": [
-                    {"path": "loras/Krea2/foo.md", "frontmatter": {"activation": "<lora:Krea2/foo:1.0>"}},
-                    {"path": "loras/Krea2/foo.metadata.json", "frontmatter": {}},
-                    {"path": "loras/Krea2/Character/bar.md", "frontmatter": {"activation": "<lora:B:0.7> <trigger:bar>"}},
-                ], "has_more": False}
-            if tool == "patch_note":
-                d = fields()
-                for op in args["ops"]:
-                    if op["op"] == "set_field":
-                        d[op["field"]] = op["value"]
-                    else:
-                        d.pop(op["field"], None)
-                put_fields(d)
-            elif tool == "write_note":
-                self.note = args["content"]
-            self.mtime += 1
-            return {"ok": True}
-
-        def yaml_load(fm):
-            out = {}
-            for ln in fm.strip().split("\n")[1:-1]:
-                k, _, v = ln.partition(": ")
-                try:
-                    out[k] = json.loads(v)
-                except ValueError:
-                    out[k] = v
-            return out
-
-        self._orig = A.apo_call
-        A.apo_call = fake
+        self.eng = FakeEngine(self.NOTE, contract=self.CONTRACT)
+        self.eng.notes = [
+            {"path": "loras/Krea2/foo.md", "frontmatter": {"activation": "<lora:Krea2/foo:1.0>"}},
+            {"path": "loras/Krea2/foo.metadata.json", "frontmatter": {}},
+            {"path": "loras/Krea2/Character/bar.md", "frontmatter": {"activation": "<lora:B:0.7> <trigger:bar>"}},
+        ]
+        self.eng.install(self)
         self.ops = A.Ops(A.Scope("v", ["."]), guard_lines=True)
 
-    def tearDown(self):
-        A.apo_call = self._orig
-        A.Ops._contract_cache = None
+    @property
+    def note(self):
+        return self.eng.note
 
     def test_template(self):
         t = "<lora:{lora}:{weight|float}>[ <trigger:{trigger}>]"
-        self.assertEqual(A.render_template(t, {"lora": "a", "weight": 1}), "<lora:a:1.0>")
-        self.assertEqual(A.render_template(t, {"lora": "a", "weight": -20, "trigger": ["x", "y"]}),
+        self.assertEqual(render_template(t, {"lora": "a", "weight": 1}), "<lora:a:1.0>")
+        self.assertEqual(render_template(t, {"lora": "a", "weight": -20, "trigger": ["x", "y"]}),
                          "<lora:a:-20.0> <trigger:x, y>")
-        self.assertEqual(A.render_template(t, {"lora": "a", "weight": 0.75, "trigger": ""}), "<lora:a:0.75>")
+        self.assertEqual(render_template(t, {"lora": "a", "weight": 0.75, "trigger": ""}), "<lora:a:0.75>")
 
     def test_setting_an_input_recomputes_the_field_and_its_section(self):
         out = self.ops.set_field("n.md", "trigger", "fotoshot")
         self.assertIn("<lora:Krea2/foo:1.0> <trigger:fotoshot>", out)
-        self.assertIn('activation: "<lora:Krea2/foo:1.0> <trigger:fotoshot>"', self.note)
+        self.assertEqual(TP.frontmatter_of(self.note)["activation"], "<lora:Krea2/foo:1.0> <trigger:fotoshot>")
         self.assertIn("## Activate\n\n<lora:Krea2/foo:1.0> <trigger:fotoshot>\n\n## Use for", self.note)
         self.ops.set_field("n.md", "weight", "-1.5")  # a string number is stored as a number
         self.assertIn("weight: -1.5", self.note)

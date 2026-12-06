@@ -140,6 +140,8 @@ class Ops:
         # so a model never edits by stale line numbers. Off for people at a shell.
         self.guard_lines = guard_lines
         self.seen: dict[str, float | None] = {}
+        self.last: dict = {}
+        self.last_patch: dict = {}
 
     def _body_lines(self, rel: str) -> tuple[str, list[str], float | None]:
         raw, mtime = self._raw(rel)
@@ -190,13 +192,22 @@ class Ops:
         if mtime is not None:
             args["expected_mtime"] = mtime
         try:
-            apo_call(tool, args)
+            self.last = apo_call(tool, args) or {}
         except ApoError as e:
             if "stale" in str(e).lower():
                 raise ApoError(f"'{rel}' changed since it was read; read it again and retry") from e
             raise
         after, _ = self._raw(rel)
         return render_diff(rel, before or "", after or "", what)
+
+    def _patch(self, rel: str, op: dict, what: str) -> tuple[str, str]:
+        """One engine patch_note op; returns (diff, the op's detail sentence)."""
+        out = self._write(rel, "patch_note", {"ops": [op], "strict": True}, what)
+        res = (self.last.get("results") or [{}])[0]
+        rebuilt = [f.get("message", "") for f in self.last.get("flaws") or [] if f.get("code") == "field.computed"]
+        if rebuilt:
+            out += "\n" + "; ".join(rebuilt) + "."
+        return out, str(res.get("detail") or "")
 
     # -- the five operations
     def search(self, query: str, folder: str | None = None, limit: int = 5) -> str:
@@ -267,36 +278,6 @@ class Ops:
         if dl:
             out.append("Dated lists (add_item keeps their order): " + "; ".join(dl))
         return "\n".join(out)
-
-    _contract_cache: dict | None = None
-
-    def _okf_contract(self) -> dict:
-        if Ops._contract_cache is None:
-            try:
-                d = apo_call("vault", {"request": {"action": "describe", "vaults": [self.s.vault], "full": True}})
-                Ops._contract_cache = (((d or {}).get("contracts") or {}).get("okf-contract") or {}).get("data") or {}
-            except ApoError:
-                Ops._contract_cache = {}
-        return Ops._contract_cache
-
-    def default_order(self, rel: str) -> tuple[str, str]:
-        """Which way a dated list runs when the list itself cannot tell: the note's OKF type
-        profile (dated_lists), else the vault contract's dated_lists, else oldest first."""
-        data = self._okf_contract()
-        okf_type = (self._fields(rel) or {}).get("okf_type")
-        prof = ((data.get("type_profiles") or {}).get(okf_type) or {}) if okf_type else {}
-        for val, src in ((prof.get("dated_lists"), f"default for {okf_type} notes"),
-                         (data.get("dated_lists"), "vault's default")):
-            if val in ORDERS:
-                return val, src
-        return "oldest_first", "default"
-
-    def type_profile(self, rel: str, fields: dict | None = None) -> tuple[str | None, dict]:
-        """The note's OKF type and its type_profiles entry from the vault contract ({} if none)."""
-        okf_type = (fields if fields is not None else self._fields(rel) or {}).get("okf_type")
-        if not okf_type:
-            return None, {}
-        return okf_type, ((self._okf_contract().get("type_profiles") or {}).get(okf_type) or {})
 
     def list_notes(self, folder: str, query: str | None = None, fields: list[str] | None = None,
                    max_lines: int = 400) -> str:
@@ -385,27 +366,9 @@ class Ops:
         """Insert text after the one line that matches anchor (its text, quoted by the caller)."""
         rel = self.s.rel(path)
         self.s.check_write(rel)
-        block = tighten_list((text or "").strip("\n")).split("\n")
-        if not "".join(block).strip():
-            raise ApoError("text is empty")
-        fm, lines, _ = self._body_lines(rel)
-        n = find_anchor_line(lines, anchor)
-        # After a list item, skip its indented continuation lines.
-        if _LIST_ITEM_RE.match(lines[n - 1]):
-            while n < len(lines) and lines[n].startswith((" ", "\t")) and lines[n].strip() \
-                    and not _LIST_ITEM_RE.match(lines[n]):
-                n += 1
-        anchor_line = lines[find_anchor_line(lines, anchor) - 1]
-        as_item = bool(_LIST_ITEM_RE.match(anchor_line)) and len(block) == 1
-        if as_item:
-            # Text placed after a list item is the next item: same marker, and renumbered.
-            block = _as_list_item(block[0], _marker_of(anchor_line))
-        before, after = lines[:n], lines[n:]
-        new = before + _gap(before[-1] if before else None, block[0]) + block \
-            + _gap(block[-1], after[0] if after else None) + after
-        if as_item:
-            new = renumber_list_at(new, n)  # n = 0-based index of the new item
-        return self._write_lines(rel, fm, new, f"inserted after line {n}", same_count=False)
+        out, detail = self._patch(rel, {"op": "insert_after", "after": anchor, "text": text}, "inserted text")
+        self.seen.pop(rel, None)
+        return out + f"\n{detail[:1].upper() + detail[1:]}. Line numbers have changed: read the note again before another line edit."
 
     def check_not_a_list_item(self, path: str, heading: str | None, text: str) -> None:
         """Refuse insert of a list item or dated line where add_item should place it: into a
@@ -447,58 +410,15 @@ class Ops:
                            "with that heading. To add it as plain text anyway, give insert a heading or after")
 
     def add_item(self, path: str, heading: str, item: str, position: str = "auto") -> str:
-        """Add one item to the first list or table in a section, in the place it belongs."""
+        """Add one item to the list or table under a heading; the engine decides where it goes."""
         rel = self.s.rel(path)
         self.s.check_write(rel)
-        if position not in ("auto", "first", "last"):
-            raise ApoError("position must be auto, first or last")
-        item = (item or "").strip("\n")
-        if not item.strip():
-            raise ApoError("item is empty")
-        fm, lines, _ = self._body_lines(rel)
-        h_start, h_end = find_heading_span(lines, heading)
-        blk = find_list_block(lines, h_start, h_end)
-        if blk is None:
-            # No list yet: start one at the end of the section.
-            new_item = _as_list_item(item, "- ")
-            sec = lines[:h_end]
-            while sec and not sec[-1].strip() and len(sec) > h_start:
-                sec.pop()
-            rest = lines[h_end:]
-            new = sec + _gap(sec[-1], new_item[0]) + new_item + _gap(new_item[-1], rest[0] if rest else None) + rest
-            return self._write_lines(rel, fm, new, f"added the first item to section '{heading}'",
-                                     same_count=False) + "\nPlacement: the section had no list, so a new list was started."
-        kind, first, last, items, header = blk
-        if kind == "table":
-            new_item = [_as_table_row(item, header)]
-        else:
-            new_item = _as_list_item(item, _marker_of(items[0][0]))
-        texts = ["\n".join(it) for it in items]
-        restyled = ""
-        if kind == "list":
-            fixed, restyled = match_date_style(texts, new_item[0])
-            new_item[0] = fixed
-        else:
-            fixed, restyled = match_date_style(texts, new_item[0])
-            new_item = [fixed]
-        key = lambda t: _norm_item(t)  # noqa: E731
-        if any(key(t) == key("\n".join(new_item)) for t in texts):
-            return f"NO CHANGE to {rel}: that item is already in the list under '{heading}'."
-        order, source = self.default_order(rel)
-        k, why = place_item(texts, "\n".join(new_item), position, order, source)
-        why += restyled
-        items = items[:k] + [new_item] + items[k:]
-        if kind == "list":
-            items = _renumber(items)
-        loose = kind == "list" and any(not ln.strip() for ln in lines[first - 1:last])
-        region: list[str] = []
-        for i, it in enumerate(items):
-            if i and loose:
-                region.append("")
-            region += it
-        new = lines[: first - 1] + region + lines[last:]
-        return self._write_lines(rel, fm, new, f"added an item to the {kind} under '{heading}'",
-                                 same_count=False) + f"\nPlacement: {why}"
+        out, detail = self._patch(rel, {"op": "add_item", "heading": heading, "item": item,
+                                        "position": position or "auto"}, f"added an item under '{heading}'")
+        if detail.startswith("NO CHANGE"):
+            return f"NO CHANGE to {rel}: {detail[len('NO CHANGE: '):]}"
+        self.seen.pop(rel, None)
+        return out + "\nLine numbers have changed: read the note again before another line edit.\nPlacement: " + detail
 
     def set_field(self, path: str, name: str, value=None, action: str = "set") -> str:
         if action not in ("set", "add", "remove"):
@@ -515,14 +435,6 @@ class Ops:
         if raw is None:
             raise ApoError(f"note not found: {rel}")
         before = self._fields(rel)
-        okf_type, prof = self.type_profile(rel, before)
-        computed = prof.get("computed") or {}
-        if name in computed:
-            ins = ", ".join(template_fields(_computed_spec(computed[name])["template"]))
-            raise ApoError(f"field '{name}' is computed from {ins} ({okf_type} notes): set those instead")
-        ftype = (prof.get("field_types") or {}).get(name)
-        if ftype and value is not None and action != "remove":
-            value = coerce_field(name, value, ftype)
         if remove:
             if name not in before:
                 return f"NO CHANGE to {rel}: it has no field '{name}'."
@@ -542,7 +454,7 @@ class Ops:
         if mtime is not None:
             args["expected_mtime"] = mtime
         try:
-            apo_call("patch_note", args)
+            self.last_patch = apo_call("patch_note", args)
         except ApoError as e:
             if "stale" in str(e).lower():
                 raise ApoError(f"'{rel}' changed since it was read; read it again and retry") from e
@@ -551,7 +463,9 @@ class Ops:
         old, new = before.get(name), after.get(name)
         if name in before and name in after and old == new:
             return f"NO CHANGE to {rel}: field '{name}' was already {json.dumps(new, ensure_ascii=False)}."
-        extra = self._recompute(rel, after, computed, changed=name)
+        rebuilt = [f.get("message", "") for f in (self.last_patch or {}).get("flaws") or []
+                   if f.get("code") == "field.computed"]
+        extra = ("\n" + "; ".join(rebuilt) + ".") if rebuilt else ""
         if self.seen.get(rel) == mtime:  # fields changed, body lines did not move
             self.seen[rel] = self._raw(rel)[1]
         fmt = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731
@@ -560,36 +474,6 @@ class Ops:
         if name not in before:
             return f"CHANGED {rel}: added field '{name}': {fmt(new)}." + extra
         return f"CHANGED {rel}: field '{name}': {fmt(old)} → {fmt(new)}." + extra
-
-    def _recompute(self, rel: str, fields: dict, computed: dict, changed: str | None = None) -> str:
-        """Refresh computed fields (and their mirror sections) that depend on a changed field."""
-        out = []
-        for cname, raw_spec in computed.items():
-            spec = _computed_spec(raw_spec)
-            if changed is not None and changed not in template_fields(spec["template"]):
-                continue
-            val = render_template(spec["template"], fields)
-            if val != fields.get(cname):
-                args = {"vault": self.s.vault, "path": rel,
-                        "ops": [{"op": "set_field", "field": cname, "value": val}]}
-                apo_call("patch_note", args)
-                out.append(f"\nComputed field '{cname}' is now {json.dumps(val, ensure_ascii=False)}.")
-                fields[cname] = val
-            sec = spec.get("section")
-            if sec:
-                _, lines, _ = self._body_lines(rel)
-                try:
-                    lo, hi = find_heading_span(lines, sec)
-                except ApoError:
-                    continue
-                body = [ln for ln in lines[lo:hi] if ln.strip()]
-                if body != [val]:
-                    # heading, blank, the value, then one blank line before whatever followed the section
-                    new = lines[:lo] + ["", val] + ([""] + lines[hi:] if hi < len(lines) else [])
-                    fm, _, _ = self._body_lines(rel)
-                    self._write(rel, "write_note", {"content": fm + "\n".join(new) + "\n"}, "computed section")
-                    out.append(f" Section '{sec}' now reads: {val}")
-        return "".join(out)
 
     def insert(self, path: str, text: str, heading: str | None = None, position: str = "end") -> str:
         rel = self.s.rel(path)
@@ -734,87 +618,8 @@ def find_heading_span(lines: list[str], heading: str) -> tuple[int, int]:
     raise ApoError(f"heading '{heading}' not found{hint}. The note's headings: {allh}")
 
 
-def resolve_heading(lines: list[str], heading: str) -> str:
-    """The note's own text for the heading the caller means."""
-    n, _ = find_heading_span(lines, heading)
-    return _HEADING_LINE_RE.match(lines[n - 1]).group(2)
-
-
-_TPL_FIELD_RE = re.compile(r"\{([A-Za-z_][\w-]*)(?:\|(\w+))?\}")
-_TPL_OPT_RE = re.compile(r"\[([^\[\]]*)\]")
-
-
-def _computed_spec(spec) -> dict:
-    return {"template": spec} if isinstance(spec, str) else dict(spec)
-
-
-def template_fields(template: str) -> list[str]:
-    return list(dict.fromkeys(m.group(1) for m in _TPL_FIELD_RE.finditer(template)))
-
-
-def _tpl_value(v, filt: str | None) -> str:
-    if isinstance(v, list):
-        return ", ".join(map(str, v))
-    if filt == "float" and isinstance(v, (int, float)) and not isinstance(v, bool):
-        t = f"{float(v):g}"
-        return t if any(c in t for c in ".en") else t + ".0"
-    return str(v)
-
-
-def render_template(template: str, fields: dict) -> str:
-    """Fill {field} and {field|float}; a [...] part is kept only if every field in it has a value."""
-    def empty(name):
-        return fields.get(name) in (None, "", [])
-
-    def opt(m):
-        part = m.group(1)
-        return "" if any(empty(f) for f in template_fields(part)) else part
-
-    t = _TPL_OPT_RE.sub(opt, template)
-    return _TPL_FIELD_RE.sub(lambda m: "" if empty(m.group(1)) else _tpl_value(fields[m.group(1)], m.group(2)), t)
-
-
-def coerce_field(name: str, value, ftype: str):
-    if ftype == "number":
-        if isinstance(value, bool):
-            raise ApoError(f"field '{name}' must be a number")
-        try:
-            n = float(value)
-        except (TypeError, ValueError):
-            raise ApoError(f"field '{name}' must be a number, not {json.dumps(value)}") from None
-        if n != n or n in (float("inf"), float("-inf")):
-            raise ApoError(f"field '{name}' must be a finite number")
-        return int(n) if n.is_integer() and not (isinstance(value, str) and "." in value) else n
-    if ftype == "text":
-        return ", ".join(map(str, value)) if isinstance(value, list) else str(value)
-    if ftype == "list":
-        return value if isinstance(value, list) else [value]
-    return value
-
-
 def _squash(t: str) -> str:
     return " ".join(t.strip().lower().split())
-
-
-def find_anchor_line(lines: list[str], anchor: str) -> int:
-    """1-based number of the one line matching anchor: an exact line first, else a line containing it."""
-    want = _squash(anchor or "")
-    if not want:
-        raise ApoError("after is empty: copy the line the text should follow")
-    bare = lambda ln: _squash(re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", ln).lstrip("#"))  # noqa: E731
-    want_bare = bare(anchor)
-    exact = [n for n, ln in enumerate(lines, 1) if _squash(ln) == want or bare(ln) == want_bare]
-    if len(exact) == 1:
-        return exact[0]
-    hits = exact or [n for n, ln in enumerate(lines, 1) if want_bare and want_bare in bare(ln)]
-    if len(hits) == 1:
-        return hits[0]
-    if not hits:
-        close = difflib.get_close_matches(want, [_squash(ln) for ln in lines if ln.strip()], n=2, cutoff=0.5)
-        hint = "; closest: " + " / ".join(f"'{c}'" for c in close) if close else ""
-        raise ApoError(f"no line matches after='{anchor}'{hint}")
-    shown = "; ".join(f"'{lines[n - 1].strip()}'" for n in hits[:4])
-    raise ApoError(f"after='{anchor}' matches {len(hits)} lines ({shown}): copy more of the line you mean")
 
 
 _TABLE_RE = re.compile(r"^\s*\|")
@@ -892,72 +697,6 @@ def _cells(row: str) -> list[str]:
     return [c.strip() for c in re.split(r"(?<!\\)\|", r)]
 
 
-def _as_table_row(item: str, header: list[str]) -> str:
-    if "\n" in item.strip():
-        raise ApoError("a table row must be one line")
-    cells = _cells(item)
-    if len(cells) != len(header):
-        raise ApoError(f"the table has {len(header)} columns ({' | '.join(header)}); give the row as "
-                       + " | ".join(f"<{h or '...'}>" for h in header))
-    return "| " + " | ".join(cells) + " |"
-
-
-_MARKER_RE = re.compile(r"^(\s*)([-*+]|\d+[.)])(\s+)")
-
-
-def _marker_of(line: str) -> str:
-    m = _MARKER_RE.match(line)
-    return m.group(0) if m else "- "
-
-
-def _as_list_item(item: str, marker: str) -> list[str]:
-    body = item.strip("\n").split("\n")
-    body[0] = _MARKER_RE.sub("", body[0], count=1).strip()
-    pad = " " * len(marker)
-    return [marker + body[0]] + [pad + ln.strip() if ln.strip() else "" for ln in body[1:]]
-
-
-def _renumber(items: list[list[str]]) -> list[list[str]]:
-    m0 = _MARKER_RE.match(items[0][0]) if items else None
-    if not m0 or not m0.group(2)[0].isdigit():
-        return items
-    start, sep = int(m0.group(2)[:-1]), m0.group(2)[-1]
-    out = []
-    for i, it in enumerate(items):
-        m = _MARKER_RE.match(it[0])
-        out.append([f"{m.group(1)}{start + i}{sep}{m.group(3)}" + it[0][m.end():]] + it[1:] if m else it)
-    return out
-
-
-def renumber_list_at(lines: list[str], idx: int) -> list[str]:
-    """Renumber the numbered list that contains lines[idx] (0-based)."""
-    m = _MARKER_RE.match(lines[idx])
-    if not m or not m.group(2)[0].isdigit():
-        return lines
-    indent = len(m.group(1))
-    is_item = lambda ln: bool(_MARKER_RE.match(ln)) and len(ln) - len(ln.lstrip()) == indent  # noqa: E731
-    inside = lambda ln: is_item(ln) or bool(ln.strip() and len(ln) - len(ln.lstrip()) > indent)  # noqa: E731
-    lo = idx
-    while lo > 0 and inside(lines[lo - 1]):
-        lo -= 1
-    hi = idx
-    while hi + 1 < len(lines) and inside(lines[hi + 1]):
-        hi += 1
-    items: list[list[str]] = []
-    for ln in lines[lo:hi + 1]:
-        if is_item(ln) or not items:
-            items.append([ln])
-        else:
-            items[-1].append(ln)
-    flat = [ln for it in _renumber(items) for ln in it]
-    return lines[:lo] + flat + lines[hi + 1:]
-
-
-def _norm_item(t: str) -> str:
-    t = _MARKER_RE.sub("", t.strip(), count=1)
-    return _squash(t.strip("|").replace("|", " "))
-
-
 _MONTHS = {m: i for i, m in enumerate(
     ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
 _ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2}):(\d{2}))?")
@@ -978,10 +717,6 @@ def item_date(text: str) -> tuple | None:
     if m:
         found.append((m.start(), (int(m[3]), _MONTHS[m[2].lower()[:3]], int(m[1]), 0, 0)))
     return min(found)[1] if found else None
-
-
-def _fmt_date(d: tuple) -> str:
-    return f"{d[0]:04d}-{d[1]:02d}-{d[2]:02d}"
 
 
 ORDERS = {"oldest_first": "oldest first", "newest_first": "newest first"}
@@ -1017,70 +752,6 @@ def analyze_dates(texts: list[str]) -> tuple[str | None, list[int]]:
         j = prev[j]
     bad = [dated[k][0] for k in range(len(ds)) if k not in keep]
     return order, bad
-
-
-def place_item(existing: list[str], item: str, position: str,
-               default_order: str = "oldest_first", default_source: str = "default") -> tuple[int, str]:
-    """Index to insert item at among existing items, and why (for the caller to report)."""
-    if position == "first":
-        return 0, "first in the list, as asked."
-    if position == "last":
-        return len(existing), "last in the list, as asked."
-    new = item_date(item)
-    order, bad = analyze_dates(existing)
-    flag = ""
-    if bad:
-        shown = "; ".join(f"'{existing[i].strip().splitlines()[0][:50]}'" for i in bad[:3])
-        flag = f" WARNING: the list runs {ORDERS[order]} but these items are out of order: {shown}."
-    if new is None:
-        if order:
-            return len(existing), (f"at the end. NOTE: the list is dated ({ORDERS[order]}) but the item has no "
-                                   "date; give it a date like the others so it can be placed." + flag)
-        return len(existing), "last in the list (it is not a dated list)."
-    if not existing:
-        return 0, "the list's first item."
-    src = ""
-    if order is None:
-        order, src = default_order, f" (too few dates to tell; {ORDERS[default_order]} is the {default_source})"
-    dates = [item_date(t) for t in existing]
-    for i, d in enumerate(dates):
-        if d is None or i in bad:
-            continue
-        if (order == "oldest_first" and d > new) or (order == "newest_first" and d <= new):
-            nb = existing[i].strip().split("\n")[0][:60]
-            return i, f"in date order, {ORDERS[order]}{src}: {_fmt_date(new)} goes before '{nb}'." + flag
-    return len(existing), f"in date order, {ORDERS[order]}{src}: {_fmt_date(new)} goes last." + flag
-
-
-def date_style(text: str) -> str | None:
-    found = [(m.start(), k) for k, r in (("iso", _ISO_DATE_RE), ("mdy", _MDY_RE), ("dmy", _DMY_RE))
-             for m in [r.search(text)] if m]
-    return min(found)[1] if found else None
-
-
-def match_date_style(existing: list[str], item: str) -> tuple[str, str]:
-    """Rewrite the item's date as ISO when every dated item in the list uses ISO."""
-    styles = [st for st in (date_style(t) for t in existing) if st]
-    mine = date_style(item)
-    if not styles or mine in (None, "iso") or any(st != "iso" for st in styles):
-        return item, ""
-    r = _MDY_RE if mine == "mdy" else _DMY_RE
-    m = r.search(item)
-    d = item_date(m.group(0))
-    iso = _fmt_date(d)
-    return item[:m.start()] + iso + item[m.end():], f" Its date '{m.group(0)}' was written as {iso} to match the list."
-
-
-def _gap(prev: str | None, nxt: str | None) -> list[str]:
-    """One blank line where two blocks meet; none at an edge, beside a blank,
-    or between two list items or two table rows."""
-    if prev is None or nxt is None or not prev.strip() or not nxt.strip():
-        return []
-    if _LIST_ITEM_RE.match(prev) and _LIST_ITEM_RE.match(nxt):
-        return []
-    if prev.lstrip().startswith("|") and nxt.lstrip().startswith("|"):
-        return []
-    return [""]
 
 
 def split_frontmatter(text: str) -> tuple[str, str]:
@@ -1253,6 +924,7 @@ def dispatch(ops: Ops, name: str, a: dict) -> str:
         if a.get("position") and not a.get("heading"):
             raise ApoError("position needs a heading. To put an item first in a list use add_item with "
                            "position first; to add text at the top of a section give its heading")
+        ops.s.check_write(ops.s.rel(a["path"]))  # scope first: the guard below reads the note
         ops.check_not_a_list_item(a["path"], a.get("heading"), a["text"])
         return ops.insert(a["path"], a["text"], a.get("heading"), a.get("position") or "end")
     if name == "rewrite_section":

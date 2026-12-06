@@ -389,9 +389,125 @@ def detect_block_spacing(
     ]
 
 
+def _outside_fences(lines: list[str]):
+    """Yield (index, line) for lines outside fenced code blocks."""
+    fence = None
+    for i, ln in enumerate(lines):
+        m = _FENCE_OPEN_RE.match(ln)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = None
+            continue
+        if m:
+            fence = m.group(1)
+            continue
+        yield i, ln
+
+
+_DOUBLE_PIPE_RE = re.compile(r"^(\s*)\|\|")
+
+
+def _double_pipe_tables(lines: list[str]) -> list[tuple[int, int]]:
+    """(start, end) index spans of tables whose every row starts with ``||``."""
+    spans, i, outside = [], 0, dict(_outside_fences(lines))
+    while i < len(lines):
+        if i in outside and lines[i].lstrip().startswith("|"):
+            j = i
+            while j < len(lines) and j in outside and lines[j].lstrip().startswith("|"):
+                j += 1
+            rows = lines[i:j]
+            if len(rows) >= 2 and all(_DOUBLE_PIPE_RE.match(r) for r in rows):
+                spans.append((i, j))
+            i = j
+        else:
+            i += 1
+    return spans
+
+
+def detect_double_pipe(content: str, *, path: str, vault: str = "") -> list[Flaw]:
+    if not path.lower().endswith(".md"):
+        return []
+    spans = _double_pipe_tables(content.split("\n"))
+    if not spans:
+        return []
+    return [Flaw(code="table.double_pipe", severity="info", path=path, vault=vault or None,
+                 evidence={"lines": [a + 1 for a, _ in spans][:20]}, remediation="auto",
+                 message="table rows start with '||', which adds an empty first column")]
+
+
+def apply_double_pipe_fix(content: str) -> str:
+    lines = content.split("\n")
+    for a, b in _double_pipe_tables(lines):
+        for k in range(a, b):
+            lines[k] = _DOUBLE_PIPE_RE.sub(r"\1|", lines[k], count=1)
+    return "\n".join(lines)
+
+
+_WIKI_MD_RE = re.compile(r"\[\[([^\]\[|#:]+?)\.md((?:#[^\]|]*)?(?:\|[^\]]*)?)\]\]")
+_CODE_SPAN_RE = re.compile(r"(`+)(?:(?!\1).)+?\1")
+
+
+def _fix_wiki_md_line(line: str) -> str:
+    out, pos = [], 0
+    for m in _CODE_SPAN_RE.finditer(line):
+        out.append(_WIKI_MD_RE.sub(r"[[\1\2]]", line[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(_WIKI_MD_RE.sub(r"[[\1\2]]", line[pos:]))
+    return "".join(out)
+
+
+def apply_wikilink_md_fix(content: str) -> str:
+    lines = content.split("\n")
+    for i, ln in list(_outside_fences(lines)):
+        if "[[" in ln and ".md" in ln:
+            lines[i] = _fix_wiki_md_line(ln)
+    return "\n".join(lines)
+
+
+def detect_wikilink_md(content: str, *, path: str, vault: str = "") -> list[Flaw]:
+    if not path.lower().endswith(".md") or "[[" not in content:
+        return []
+    lines = content.split("\n")
+    bad = [i + 1 for i, ln in _outside_fences(lines) if "[[" in ln and _fix_wiki_md_line(ln) != ln]
+    if not bad:
+        return []
+    return [Flaw(code="link.wikilink_md_suffix", severity="info", path=path, vault=vault or None,
+                 evidence={"lines": bad[:20]}, remediation="auto",
+                 message="wikilinks name notes without '.md': [[a/b]] not [[a/b.md]]")]
+
+
+def detect_dated_lists(content: str, *, path: str, vault: str = "") -> list[Flaw]:
+    """Dated lists with items out of order, or with dates written two ways (flag only)."""
+    if not path.lower().endswith(".md"):
+        return []
+    from apo_engine.list_items import date_style, dated_lists, iter_lists
+
+    lines = content.split("\n")
+    flaws = []
+    for d in dated_lists(lines):
+        if d["out_of_order"]:
+            order = d["order"].replace("_", " ")
+            flaws.append(Flaw(code="list.dated_order", severity="warn", path=path, vault=vault or None,
+                              evidence={"lines": [d["first"], d["last"]], "order": d["order"],
+                                        "out_of_order": d["out_of_order"]},
+                              message=f"dated {d['kind']} at lines {d['first']}-{d['last']} runs {order}, "
+                                      f"but line(s) {', '.join(map(str, d['out_of_order']))} are out of order"))
+    for kind, first, last, items, _ in iter_lists(lines, 1, len(lines)):
+        styles = {st for st in (date_style("\n".join(it)) for it in items) if st}
+        if len(styles) > 1:
+            flaws.append(Flaw(code="list.date_format_mixed", severity="info", path=path, vault=vault or None,
+                              evidence={"lines": [first, last], "styles": sorted(styles)},
+                              message=f"{kind} at lines {first}-{last} writes dates more than one way "
+                                      f"({', '.join(sorted(styles))})"))
+    return flaws
+
+
 # (detector, fixer) pairs applied in order by apply_auto_fixes.
 _AUTO_FIXES = (
     (detect_trailing_ws, apply_trailing_ws_fix),
+    (detect_double_pipe, apply_double_pipe_fix),
+    (detect_wikilink_md, apply_wikilink_md_fix),
     (detect_block_spacing, apply_block_spacing_fix),
 )
 
@@ -995,6 +1111,7 @@ def lint_note(
             flaws_out.extend(
                 f.as_dict() for f in detect_format(text, path=path, vault=vault)
             )
+        flaws_out.extend(f.as_dict() for f in detect_dated_lists(text, path=path, vault=vault))
         from apo_engine.note_format import is_mmd_note
 
         if is_mmd_note(path) or "```mermaid" in text:

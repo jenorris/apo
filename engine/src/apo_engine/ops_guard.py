@@ -260,6 +260,19 @@ def _prepare_write_content(
         content, path=path, vault=vault, enabled=True
     )
     flaws.extend(fmt_flaws)
+    if path.lower().endswith(".md"):
+        # Computed fields (OKF type_profiles) are rebuilt on every write.
+        from . import type_profiles
+
+        try:
+            root = _binding(vault).resolved().root if vault else None
+        except Exception:  # noqa: BLE001 - no binding: nothing to compute against
+            root = None
+        text, changed = type_profiles.apply_computed(root, text)
+        if changed:
+            flaws.append({"code": "field.computed", "severity": "info", "path": path, "vault": vault or None,
+                          "status": "fixed", "remediation": "auto",
+                          "message": "rebuilt computed: " + "; ".join(changed)})
     return text, flaws
 
 

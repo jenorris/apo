@@ -1063,6 +1063,14 @@ def patch_note(
         ):
             return guard
 
+        if not catalog:
+            from .list_items import ListItemError
+            from .type_profiles import prepare_ops
+
+            try:
+                dict_ops = prepare_ops(root, content, dict_ops)
+            except ListItemError as e:
+                return _err(path=path, error=e.code, message=str(e))
         try:
             if is_yaml_note(path):
                 result = apply_yaml_patch(content, dict_ops, strict=strict)

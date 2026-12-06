@@ -130,6 +130,10 @@ class OkfContract:
     reserved_filenames: list[str] = field(default_factory=lambda: ["index.md", "log.md"])
     path_rules: list[PathRule] = field(default_factory=list)
     legacy_type_map: dict[str, str] = field(default_factory=dict)
+    # Per-type agent/harness settings (computed fields, field_types, dated_lists, ...).
+    type_profiles: dict[str, Any] = field(default_factory=dict)
+    # Which way a dated list runs when it has too few dates to tell.
+    dated_lists: str | None = None
     # --- OKF interchange conformance (SPEC §11) -------------------------------
     # SPEC requires a non-empty ``type`` on every concept frontmatter block.
     # Apo's native field is ``okf_type``; ``type`` is emitted alongside it so a
@@ -301,6 +305,11 @@ def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
     if gen_policy not in {"off", "forward"}:
         gen_policy = "off"
 
+    tp = data.get("type_profiles") or {}
+    if not isinstance(tp, dict):
+        tp = {}
+    dl = data.get("dated_lists")
+    dl = dl if dl in ("oldest_first", "newest_first") else None
     return OkfContract(
         path=path,
         okf_version=str(data.get("okf_version") or "0.1"),
@@ -319,6 +328,8 @@ def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
         path_rules=rules,
         legacy_type_map={str(k): str(v) for k, v in legacy.items()},
         link_fields=parse_link_fields(data.get("link_fields")),
+        type_profiles=tp,
+        dated_lists=dl,
     )
 
 
@@ -414,6 +425,7 @@ KNOWN_TOP_KEYS = frozenset(
         "path_rules",
         "legacy_type_map",
         "type_profiles",
+        "dated_lists",
         "link_fields",
     }
 )

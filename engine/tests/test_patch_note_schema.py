@@ -198,6 +198,8 @@ class PatchNoteSchemaTest(unittest.TestCase):
                 "set_field",
                 "delete_field",
                 "replace_text",
+                "add_item",
+                "insert_after",
                 "replace_section",
                 "append",
                 "prepend",
