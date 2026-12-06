@@ -27,7 +27,7 @@ path_rules:
 
 class NoteLintUnitTests(unittest.TestCase):
     def test_trailing_ws_detect_and_fix(self):
-        raw = "hello  \nworld\n"
+        raw = "hello \nworld\t\n"
         found = note_lint.detect_trailing_ws(raw, path="a.md")
         self.assertEqual(len(found), 1)
         self.assertEqual(found[0].code, "format.trailing_ws")
@@ -379,6 +379,38 @@ class BlockSpacingTest(unittest.TestCase):
         self.assertEqual(text, "# T\n\nx\n")
         self.assertEqual({f["code"] for f in flaws}, {"format.trailing_ws", "format.block_spacing"})
         self.assertTrue(all(f.get("status") == "fixed" for f in flaws))
+class VerbatimBlocksTest(unittest.TestCase):
+    """Write-time fixers leave code, HTML, math and hard breaks as written."""
+
+    def test_hard_break_kept_paragraph_end_stripped(self):
+        raw = "line one  \nline two  \n\nnext\n"
+        fixed = note_lint.apply_trailing_ws_fix(raw)
+        self.assertEqual(fixed, "line one  \nline two\n\nnext\n")
+        self.assertEqual(note_lint.apply_trailing_ws_fix(fixed), fixed)
+        self.assertFalse(note_lint.detect_trailing_ws(fixed, path="a.md"))
+
+    def test_fenced_code_trailing_ws_kept(self):
+        raw = "x\n\n```\ncode   \n```\n"
+        self.assertEqual(note_lint.apply_trailing_ws_fix(raw), raw)
+
+    def test_hash_lines_in_html_comment_are_not_headings(self):
+        raw = "Intro.\n<!--\n# not a heading\n\n\n## nor this\n-->\nAfter.\n"
+        self.assertEqual(note_lint.apply_block_spacing_fix(raw), raw)
+
+    def test_hash_lines_in_html_block_are_not_headings(self):
+        raw = "Intro.\n\n<div>\n# not a heading\n</div>\n\nAfter.\n"
+        self.assertEqual(note_lint.apply_block_spacing_fix(raw), raw)
+
+    def test_display_math_left_alone(self):
+        raw = "Intro.\n\n$$\n# x  \n\n\ny\n$$\n\nAfter.\n"
+        self.assertEqual(note_lint.apply_block_spacing_fix(raw), raw)
+        self.assertEqual(note_lint.apply_trailing_ws_fix(raw), raw)
+
+    def test_real_headings_still_spaced(self):
+        raw = "Intro.\n<!-- c -->\n# H\nbody\n"
+        self.assertEqual(note_lint.apply_block_spacing_fix(raw), "Intro.\n<!-- c -->\n\n# H\n\nbody\n")
+
+
 class EscapedPipeWikiTargetTest(unittest.TestCase):
     def test_table_row_escaped_pipe_target_has_no_backslash(self):
         got = note_lint._wiki_targets("| x | [[areas/a/b\\|Title]] |\n[[c#H\\|t]]\n")

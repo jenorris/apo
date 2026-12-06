@@ -21,6 +21,11 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ### Fixed
 
+- **Write-time whitespace fixes no longer change what a note renders.**
+  `format.trailing_ws` keeps two-space hard line breaks and leaves fenced code,
+  HTML comments and blocks, and `$$` math as written. `format.block_spacing`
+  no longer treats a `#` line inside an HTML comment, HTML block or `$$` math
+  as a heading. Both share `note_lint.verbatim_regions`.
 - A computed-field mirror section that holds sub-sections is left alone and
   reported, instead of being replaced by one line.
 - A table op whose heading isn't found returns its error instead of raising.
