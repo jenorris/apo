@@ -139,8 +139,24 @@ class LintRulesTest(unittest.TestCase):
         self.assertEqual(self.fix(c), (c, []))
         self.assertEqual(N.detect_dated_lists(c, path="n.md"), [])
 
+    def test_incidental_dates_in_a_table_are_not_a_log(self):
+        c = ("| Port | Service |\n|---|---|\n| 80 | traefik |\n| 18188 | comfyui, stopped 2026-10-09 |\n"
+             "| 5677 | helper, renamed 2026-08-01 |\n| 8000 | windmill (2026-09-02) |\n")
+        self.assertEqual(N.detect_dated_lists(c, path="n.md"), [])
+
+    def test_a_table_is_ordered_by_its_date_column(self):
+        c = ("## Log\n\n| Seed | When | Notes |\n|---|---|---|\n| 3 | 2026-11-28 | fixed 2026-12-30 |\n"
+             "| 7 | 2026-12-02 | b |\n")
+        r = apply_patch(c, [{"op": "add_item", "heading": "Log", "item": "12 | 2026-11-30 | x"}])
+        self.assertIn("| 3 | 2026-11-28 | fixed 2026-12-30 |\n| 12 | 2026-11-30 | x |\n| 7 |", r.content)
+
+    def test_a_list_with_a_few_dated_items_is_not_a_log(self):
+        c = "- dawn fog\n- snow (2026-12-09)\n- rain\n- 2026-01-01 night\n- wind\n"
+        self.assertEqual(N.detect_dated_lists(c, path="n.md"), [])
+
     def test_dated_lists_reports_direction(self):
-        self.assertEqual(dated_lists("- 2026-12-04 a\n- 2026-11-01 b\n".split("\n"))[0]["order"], "newest_first")
+        self.assertEqual(dated_lists("- 2026-12-04 a\n- 2026-11-01 b\n- 2026-10-01 c\n".split("\n"))[0]["order"],
+                         "newest_first")
 
 
 if __name__ == "__main__":

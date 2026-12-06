@@ -397,6 +397,29 @@ def body_start(lines: list[str]) -> int:
     return 0
 
 
+_DATE_HEADER_RE = re.compile(r"\b(date|dated|when|day|time|updated|created|logged)\b", re.I)
+
+
+def table_date_col(header: list[str] | None) -> int:
+    """The column a table is ordered by: the first header naming a date, else column 0."""
+    for i, h in enumerate(header or []):
+        if _DATE_HEADER_RE.search(h):
+            return i
+    return 0
+
+
+def order_texts(kind: str, items: list[list[str]], header: list[str] | None) -> list[str]:
+    """The text whose date orders each item: a list item's whole text, a table row's date cell."""
+    if kind != "table":
+        return ["\n".join(it) for it in items]
+    col = table_date_col(header)
+    out = []
+    for it in items:
+        cells = _cells(it[0])
+        out.append(cells[col] if col < len(cells) else "")
+    return out
+
+
 def iter_lists(lines: list[str], lo: int, hi: int):
     """Every top-level list or table in lines lo..hi (1-based, inclusive)."""
     n = lo
@@ -409,12 +432,21 @@ def iter_lists(lines: list[str], lo: int, hi: int):
         n = max(last, first) + 1
 
 
-def dated_lists(lines: list[str], lo: int = 1, hi: int | None = None) -> list[dict]:
-    """Each dated list or table: lines, kind, order, and the line numbers out of order."""
+def dated_lists(lines: list[str], lo: int = 1, hi: int | None = None,
+                min_items: int = 3, min_share: float = 0.8) -> list[dict]:
+    """Each dated list or table (most items dated): lines, kind, order, and the lines out of order.
+
+    A table counts by its date column only, so incidental dates in other
+    cells (a ports table noting "stopped 2026-10-09") do not make it a log.
+    """
     hi = len(lines) if hi is None else hi
     out = []
-    for kind, first, last, items, _ in iter_lists(lines, lo, hi):
-        order, bad = analyze_dates(["\n".join(it) for it in items])
+    for kind, first, last, items, header in iter_lists(lines, lo, hi):
+        texts = order_texts(kind, items, header)
+        n_dated = sum(1 for t in texts if item_date(t))
+        if n_dated < min_items or n_dated < min_share * len(texts):
+            continue
+        order, bad = analyze_dates(texts)
         if not order:
             continue
         starts, n = [], first
@@ -469,14 +501,18 @@ def apply_add_item(lines: list[str], heading_line: int, section_end: int, item: 
     kind, first, last, items, header = blk
     texts = ["\n".join(it) for it in items]
     if kind == "table":
-        fixed, restyled = match_date_style(texts, _as_table_row(item, header))
+        fixed, restyled = match_date_style(order_texts(kind, items, header), _as_table_row(item, header))
         new_item = [fixed]
     else:
         new_item = _as_list_item(item, _marker_of(items[0][0]) if items else "- ")
         new_item[0], restyled = match_date_style(texts, new_item[0])
     if any(_norm_item(t) == _norm_item("\n".join(new_item)) for t in texts):
         return lines, f"NO CHANGE: that item is already in the {kind} under {label}."
-    k, why = place_item(texts, "\n".join(new_item), position, default_order, default_source)
+    if kind == "table":
+        k, why = place_item(order_texts(kind, items, header), order_texts(kind, [new_item], header)[0],
+                            position, default_order, default_source)
+    else:
+        k, why = place_item(texts, "\n".join(new_item), position, default_order, default_source)
     items = items[:k] + [new_item] + items[k:]
     if kind == "list":
         items = _renumber(items)
