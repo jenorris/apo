@@ -370,7 +370,7 @@ class Ops:
         self.seen.pop(rel, None)
         return out + f"\n{detail[:1].upper() + detail[1:]}. Line numbers have changed: read the note again before another line edit."
 
-    def check_not_a_list_item(self, path: str, heading: str | None, text: str) -> None:
+    def check_not_a_list_item(self, path: str, heading: str | None, text: str, position: str | None = None) -> None:
         """Refuse insert of a list item or dated line where add_item should place it: into a
         section that holds a list, or (no heading) into a note that has a list."""
         t = (text or "").strip()
@@ -388,8 +388,10 @@ class Ops:
                 return
             blk = find_list_block(lines, lo, hi)
             if blk:
-                raise ApoError(f"section '{heading}' has a {blk[0]}: use add_item to add this, so it lands in "
-                               "the right place and format")
+                where = {"start": " with position first (it goes at the top, as asked)",
+                         "end": " with position last (it goes at the bottom, as asked)"}.get(position or "", "")
+                raise ApoError(f"section '{heading}' has a {blk[0]}: use add_item{where} to add this, so it lands "
+                               "in the right place and format")
             return
         # No heading: which sections hold lists (dated ones first, if the text has a date)?
         found = []
@@ -826,7 +828,8 @@ TOOLS = [
             "item": {"type": "string", "description": "The new item, written like the existing ones, including its date "
                                                        "if they have dates. For a table row: cells separated by |."},
             "position": {"type": "string", "enum": ["auto", "first", "last"],
-                         "description": "Optional. auto (default) = where it belongs. first or last only if the user said so."},
+                         "description": "Optional. auto (default) = where it belongs. first or last when the user names "
+                                        "a spot: top, bottom, pin, first, last."},
         }, "required": ["path", "heading", "item"]},
     },
     {
@@ -925,7 +928,7 @@ def dispatch(ops: Ops, name: str, a: dict) -> str:
             raise ApoError("position needs a heading. To put an item first in a list use add_item with "
                            "position first; to add text at the top of a section give its heading")
         ops.s.check_write(ops.s.rel(a["path"]))  # scope first: the guard below reads the note
-        ops.check_not_a_list_item(a["path"], a.get("heading"), a["text"])
+        ops.check_not_a_list_item(a["path"], a.get("heading"), a["text"], a.get("position"))
         return ops.insert(a["path"], a["text"], a.get("heading"), a.get("position") or "end")
     if name == "rewrite_section":
         return ops.rewrite_section(a["path"], a["heading"], a["text"])

@@ -546,6 +546,9 @@ class AddItemTest(unittest.TestCase):
             self.assertIn("use add_item", str(e.exception))
         with self.assertRaises(A.ApoError):
             A.dispatch(self.ops, "insert", {"path": "n.md", "position": "start", "text": "x"})
+        with self.assertRaises(A.ApoError) as e:  # the asked-for position carries over to add_item
+            A.dispatch(self.ops, "insert", {"path": "n.md", "heading": "Log", "position": "start", "text": "2026-11-30 x"})
+        self.assertIn("add_item with position first", str(e.exception))
         with self.assertRaises(A.ApoError) as e:  # no heading: still sent to add_item, naming the section
             A.dispatch(self.ops, "insert", {"path": "n.md", "text": "2026-11-30, seed 12"})
         self.assertIn("lists under 'Log'", str(e.exception))
