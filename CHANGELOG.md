@@ -26,6 +26,9 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   `apo_admin` `lint_fix` / `vault_clone` (`moved_to_admin` otherwise).
   `apo_admin delete_note` is removed (10 capabilities); the desk projection
   no longer teaches it.
+- **Hidden tool aliases removed** (D5): `read`, `search`, `write`, `append`,
+  `patch`, `filter` and `APO_MCP_LIST_ALIASES`. Old names get a `ToolError`
+  naming the `*_note` tool. `check_public_facts` no longer counts aliases.
 
 ## [0.45.0] — 2026-12-06
 

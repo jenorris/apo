@@ -1,23 +1,19 @@
-"""CLI-shaped aliases for the ``*_note`` MCP tools.
+"""Retired CLI-shaped tool names (``read``, ``search``, …), removed in 1.0.
 
-The CLI verbs are ``read``, ``search``, ``write``, ``append``, ``patch`` and
-``filter``. The MCP tools carry a ``_note`` suffix. Each alias below is registered
-on the same function as its canonical tool, so both names run identical code with
-identical arguments and return shapes.
-
-Aliases are not canonical tools. They are tagged ``alias``, hidden from
-``tools/list`` by default (so existing clients keep the same tool surface and
-schema size), and excluded from the documented tool count. Set
-``APO_MCP_LIST_ALIASES=1`` to list them.
+0.4x registered each ``*_note`` tool under its CLI verb as a hidden alias. 1.0
+removed them. A call to an old name is refused with the tool to use instead,
+rather than the transport's bare "unknown tool".
 """
 
 from __future__ import annotations
 
-ALIAS_TAG = "alias"
-LIST_ALIASES_ENV = "APO_MCP_LIST_ALIASES"
+from typing import Any
 
-# alias -> canonical tool name
-TOOL_ALIASES: dict[str, str] = {
+from fastmcp.exceptions import ToolError
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+
+# retired name -> tool to call instead
+RETIRED_TOOL_NAMES: dict[str, str] = {
     "read": "read_note",
     "search": "search_notes",
     "write": "write_note",
@@ -27,6 +23,11 @@ TOOL_ALIASES: dict[str, str] = {
 }
 
 
-def canonical_tool(name: str) -> str:
-    """Return the canonical tool name for ``name`` (identity for non-aliases)."""
-    return TOOL_ALIASES.get(name, name)
+class RetiredToolMiddleware(Middleware):
+    """Refuse a retired tool name with the canonical one in the message."""
+
+    async def on_call_tool(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:
+        name = getattr(context.message, "name", "")
+        if name in RETIRED_TOOL_NAMES:
+            raise ToolError(f"unknown tool {name!r}: use {RETIRED_TOOL_NAMES[name]}")
+        return await call_next(context)

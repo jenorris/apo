@@ -27,7 +27,6 @@ from fastmcp.exceptions import ResourceError, ToolError
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
-from apo_engine.tool_aliases import canonical_tool
 
 # Tools that take a top-level ``vault=`` (and maybe ``vaults=``/prefixed paths).
 VAULT_ARG_TOOLS = frozenset({
@@ -105,7 +104,7 @@ class VaultScopeMiddleware(Middleware):
         if scope is None:
             return await call_next(context)
         allowed, default = scope
-        name = canonical_tool(context.message.name)
+        name = context.message.name
         args = dict(context.message.arguments or {})
 
         if name in DENIED_TOOLS:
@@ -139,7 +138,7 @@ class VaultScopeMiddleware(Middleware):
             return tools
         return [
             t for t in tools
-            if canonical_tool(t.name) in VAULT_ARG_TOOLS or t.name == "vault"
+            if t.name in VAULT_ARG_TOOLS or t.name == "vault"
         ]
 
     async def on_read_resource(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:

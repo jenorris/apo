@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from apo_engine.tool_aliases import canonical_tool
 
 
 _OPS_HINT = (
@@ -241,7 +240,7 @@ def format_tool_validation_error(
     ``valid_params`` (the tool's parameter names, when the caller knows them)
     feeds the unknown-argument fallback.
     """
-    name = canonical_tool((tool_name or "").strip()) or "tool"
+    name = (tool_name or "").strip() or "tool"
     errors = _pydantic_errors(exc)
     hints: list[str] = []
 
