@@ -36,6 +36,8 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 - **Default-valued reply keys omitted** (D6b): `failed: 0`, `partial: false`,
   `enforcement: "off"`, single-vault `qualified_path`, hit `modified` and
   `heading_level`, toc `chunk_kind: "section"`.
+- **`isError` on refusals** (D7): `RefusalFlagMiddleware` sets the MCP
+  `isError` flag on any `{ok: false}` reply; the reply is unchanged.
 
 ## [0.45.0] — 2026-12-06
 
