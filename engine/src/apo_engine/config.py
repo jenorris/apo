@@ -14,20 +14,16 @@ def _path(env: str, default: str) -> Path:
     return Path(os.environ.get(env, default)).expanduser().resolve()
 
 
-def env_alias(canonical: str, deprecated: str, default: str = "") -> str:
-    """Resolve one canonical/deprecated environment-name migration pair."""
-    new = (os.environ.get(canonical) or "").strip()
-    old = (os.environ.get(deprecated) or "").strip()
-    if new and old and new != old:
-        raise ValueError(
-            f"conflicting configuration: {canonical}={new!r} and deprecated "
-            f"{deprecated}={old!r}; set one value or make both identical"
-        )
-    if old and not new:
-        from apo_engine import deprecations
+def env_renamed(canonical: str, old: str, default: str = "") -> str:
+    """Read ``canonical``. ``old`` is the pre-1.0 name and is no longer read.
 
-        deprecations.note_env(deprecated, canonical)
-    return new or old or default
+    An ``APO_*`` old name that is still set is an error, so a stale config fails
+    at start instead of running on defaults. Generic old names (``WATCH_*``) may
+    belong to other tools and are ignored.
+    """
+    if old.startswith("APO_") and (os.environ.get(old) or "").strip():
+        raise ValueError(f"{old} was renamed {canonical} in Apo 1.0; rename it in your environment or .env")
+    return (os.environ.get(canonical) or "").strip() or default
 
 
 def local_tzinfo() -> tzinfo | None:
@@ -123,10 +119,10 @@ QUERY_PREFIX: str = os.environ.get(
 
 # YAML catalog chunking (Markdown is section-indexed — see section_markdown).
 YAML_MAX_CHARS: int = int(
-    env_alias("APO_YAML_MAX_CHARS", "APO_MAX_CHARS", "1200")
+    env_renamed("APO_YAML_MAX_CHARS", "APO_MAX_CHARS", "1200")
 )
 YAML_OVERLAP: int = int(
-    env_alias("APO_YAML_OVERLAP", "APO_OVERLAP", "150")
+    env_renamed("APO_YAML_OVERLAP", "APO_OVERLAP", "150")
 )
 # Deprecated aliases — markdown indexing ignores these; kept for test/back-compat imports.
 MAX_CHARS: int = YAML_MAX_CHARS
@@ -159,7 +155,7 @@ EMBED_WINDOW_OVERLAP: int = int(os.environ.get("APO_EMBED_WINDOW_OVERLAP", "400"
 IGNORE_FILE: Path = _path("APO_IGNORE", str(_ENGINE_ROOT / ".indexignore"))
 
 # Deferred-queue namespace (MCP + watcher).
-COLLECTION: str = env_alias(
+COLLECTION: str = env_renamed(
     "APO_RUNTIME_COLLECTION", "APO_COLLECTION", "notes_global"
 )
 
@@ -171,7 +167,7 @@ INGEST_DIR: str = os.environ.get("APO_INGEST_DIR", "resources/wiki")
 # system/config/ and okf-profile.schema.yaml).
 # APO_OKF_ENFORCEMENT=off|soft|hard overrides contract default / per-rule soft|hard.
 # APO_OKF_CONTRACT preferred; APO_OKF_PROFILE is a legacy alias.
-OKF_CONTRACT: str = env_alias("APO_OKF_CONTRACT", "APO_OKF_PROFILE")
+OKF_CONTRACT: str = env_renamed("APO_OKF_CONTRACT", "APO_OKF_PROFILE")
 OKF_PROFILE: str = OKF_CONTRACT  # legacy alias
 OKF_ENFORCEMENT: str = os.environ.get("APO_OKF_ENFORCEMENT", "").strip().lower()
 
@@ -203,13 +199,13 @@ WATCH_USE_EVENTS: bool = env_bool("APO_WATCH_EVENTS", True)
 
 # Fallback poll interval when events are inactive (seconds).
 WATCH_POLL_INTERVAL: float = float(
-    env_alias("APO_WATCH_INTERVAL", "WATCH_INTERVAL", "30")
+    env_renamed("APO_WATCH_INTERVAL", "WATCH_INTERVAL", "30")
 )
 
 # Full-vault reconcile when fsevents are on (seconds). Defaults to 5 minutes —
 # day-to-day indexing is event + deferred driven; the walk is a safety net only.
 WATCH_RECONCILE_INTERVAL: float = float(
-    env_alias(
+    env_renamed(
         "APO_WATCH_RECONCILE_INTERVAL",
         "WATCH_RECONCILE_INTERVAL",
         "300",

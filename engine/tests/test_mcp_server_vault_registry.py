@@ -70,12 +70,12 @@ class VaultCarriesReadOnlyTest(unittest.TestCase):
         )
         self._env = {
             k: os.environ.get(k)
-            for k in ("APO_VAULTS", "APO_NOTES_ROOT", "APO_INDEX", "APO_COLLECTION")
+            for k in ("APO_VAULTS", "APO_NOTES_ROOT", "APO_INDEX", "APO_RUNTIME_COLLECTION")
         }
         os.environ["APO_VAULTS"] = str(self.vaults_file)
         os.environ.pop("APO_NOTES_ROOT", None)
         os.environ.pop("APO_INDEX", None)
-        os.environ["APO_COLLECTION"] = "ro_mcp_test"
+        os.environ["APO_RUNTIME_COLLECTION"] = "ro_mcp_test"
         self.addCleanup(self._restore_env)
 
     def _restore_env(self):

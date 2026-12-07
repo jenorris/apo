@@ -20,7 +20,7 @@ def _list_tools_lean(*, collection: str):
         vault.mkdir()
         os.environ["APO_NOTES_ROOT"] = str(vault)
         os.environ["APO_INDEX"] = str(Path(tmp) / "index.db")
-        os.environ["APO_COLLECTION"] = collection
+        os.environ["APO_RUNTIME_COLLECTION"] = collection
         os.environ.pop("APO_MCP_LEAN", None)
         # Prefer this worktree's apo_engine over a stale editable install.
         import sys

@@ -54,7 +54,7 @@ def _list_tool_names() -> set[str]:
         env.pop("APO_MCP_LEAN", None)
         env["APO_NOTES_ROOT"] = str(vault)
         env["APO_INDEX"] = str(Path(tmp) / "index.db")
-        env["APO_COLLECTION"] = "admin_test"
+        env["APO_RUNTIME_COLLECTION"] = "admin_test"
         script = r"""
 import asyncio, importlib.util, sys
 from pathlib import Path
@@ -240,7 +240,7 @@ def test_apo_admin_tool_invokes_without_explicit_action(tmp_path, monkeypatch):
     vault.mkdir()
     monkeypatch.setenv("APO_NOTES_ROOT", str(vault))
     monkeypatch.setenv("APO_INDEX", str(tmp_path / "index.db"))
-    monkeypatch.setenv("APO_COLLECTION", "admin_e2e_test")
+    monkeypatch.setenv("APO_RUNTIME_COLLECTION", "admin_e2e_test")
     monkeypatch.delenv("APO_MCP_LEAN", raising=False)
 
     spec = importlib.util.spec_from_file_location("apo_mcp_admin_e2e", _SERVER)
@@ -276,7 +276,7 @@ def test_apo_admin_tool_no_arguments_still_lists(tmp_path, monkeypatch):
     vault.mkdir()
     monkeypatch.setenv("APO_NOTES_ROOT", str(vault))
     monkeypatch.setenv("APO_INDEX", str(tmp_path / "index.db"))
-    monkeypatch.setenv("APO_COLLECTION", "admin_e2e_test")
+    monkeypatch.setenv("APO_RUNTIME_COLLECTION", "admin_e2e_test")
     monkeypatch.delenv("APO_MCP_LEAN", raising=False)
 
     spec = importlib.util.spec_from_file_location("apo_mcp_admin_e2e_list", _SERVER)

@@ -9,19 +9,19 @@ set -a
 [[ -f "$ENV_FILE" ]] && source "$ENV_FILE"
 set +a
 
-if [[ -n "${APO_WATCH_INTERVAL:-}" && -n "${WATCH_INTERVAL:-}" && "${APO_WATCH_INTERVAL}" != "${WATCH_INTERVAL}" ]]; then
-  echo "error: APO_WATCH_INTERVAL conflicts with deprecated WATCH_INTERVAL; make both identical" >&2
-  exit 1
-fi
-if [[ -n "${APO_WATCH_RECONCILE_INTERVAL:-}" && -n "${WATCH_RECONCILE_INTERVAL:-}" && "${APO_WATCH_RECONCILE_INTERVAL}" != "${WATCH_RECONCILE_INTERVAL}" ]]; then
-  echo "error: APO_WATCH_RECONCILE_INTERVAL conflicts with deprecated WATCH_RECONCILE_INTERVAL; make both identical" >&2
-  exit 1
-fi
+# Names renamed before 1.0 are no longer read: fail instead of running on defaults.
+for _old in APO_COLLECTION_ROOT APO_COLLECTION; do
+  if [[ -n "${!_old:-}" ]]; then
+    _new=APO_VAULTS_ROOT; [[ "$_old" == APO_COLLECTION ]] && _new=APO_RUNTIME_COLLECTION
+    echo "error: ${_old} was renamed ${_new} in Apo 1.0; rename it" >&2
+    exit 1
+  fi
+done
 
 APO_ENGINE_BIN="${APO_ENGINE_BIN:-${HOME}/.local/bin/apo-engine}"
 WATCH_PID_DIR="${WATCH_PID_DIR:-${HOME}/.apo}"
 OLLAMA_URL="${APO_OLLAMA_URL:-http://127.0.0.1:11434}"
-WATCH_INTERVAL_VALUE="${APO_WATCH_INTERVAL:-${WATCH_INTERVAL:-30}}"
+WATCH_INTERVAL_VALUE="${APO_WATCH_INTERVAL:-30}"
 EMBED_BACKEND="${APO_EMBED_BACKEND:-ollama}"
 
 mkdir -p "${WATCH_PID_DIR}"

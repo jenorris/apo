@@ -19,7 +19,7 @@ def _server(tmp_path, monkeypatch):
     vault.mkdir()
     monkeypatch.setenv("APO_NOTES_ROOT", str(vault))
     monkeypatch.setenv("APO_INDEX", str(tmp_path / "index.db"))
-    monkeypatch.setenv("APO_COLLECTION", "retired_names_test")
+    monkeypatch.setenv("APO_RUNTIME_COLLECTION", "retired_names_test")
     spec = importlib.util.spec_from_file_location("apo_mcp_retired_names", _SERVER)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

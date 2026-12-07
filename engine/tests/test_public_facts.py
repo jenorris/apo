@@ -25,7 +25,7 @@ def test_documented_public_facts_match_runtime(tmp_path, monkeypatch) -> None:
     vault.mkdir()
     monkeypatch.setenv("APO_NOTES_ROOT", str(vault))
     monkeypatch.setenv("APO_INDEX", str(tmp_path / "index.db"))
-    monkeypatch.setenv("APO_COLLECTION", "public_facts_test")
+    monkeypatch.setenv("APO_RUNTIME_COLLECTION", "public_facts_test")
 
     facts = checker.runtime_facts()
     assert facts.top_level_tools == 14

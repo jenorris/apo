@@ -23,23 +23,11 @@ from typing import Any
 
 log = logging.getLogger("apo.deprecation")
 
-# code -> what 1.0 does instead (one sentence, shown to agents and operators).
-CODES: dict[str, str] = {
-    "env.deprecated_name": "1.0 removes deprecated APO_* environment names: rename to the canonical one",
-}
+# code -> what the next major does instead (one sentence, shown to agents and
+# operators). Empty at 1.0.0: every 0.45 code was retired by its removal.
+CODES: dict[str, str] = {}
 
 _warned: set[str] = set()
-# Deprecated env names this process read (old -> canonical), for status replies.
-DEPRECATED_ENV: dict[str, str] = {}
-
-
-def note_env(deprecated: str, canonical: str) -> None:
-    """A deprecated environment name supplied a value: warn once, count it."""
-    if deprecated in DEPRECATED_ENV:
-        return
-    DEPRECATED_ENV[deprecated] = canonical
-    log.warning("deprecated: environment name %s — rename to %s (removed in 1.0)", deprecated, canonical)
-    record("env.deprecated_name", tool=deprecated)
 
 
 def strict_mode() -> bool:

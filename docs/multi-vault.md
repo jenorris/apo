@@ -16,8 +16,8 @@ Separate indexes are intentional: isolation (no cross-vault ranking bleed), inde
 
 A path is a vault iff it has a readable usage contract with non-empty `vault_id` and is not marked `system/contracts/.apo-disabled`. Duplicate `vault_id` across roots → hard fail.
 
-**Migration:** `APO_COLLECTION_ROOT` / `--collection-root` remains a deprecated
-alias for one window. Matching dual values are accepted. Conflicts fail.
+**Migration:** `APO_COLLECTION_ROOT` was renamed `APO_VAULTS_ROOT` in 1.0; a
+process that still has the old name set fails at start with the rename.
 The internal deferred/telemetry collection ID is derived
 (`compute_collection_id`) from the vault’s git root commit (or a cached random id).
 

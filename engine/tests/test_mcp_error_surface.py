@@ -73,7 +73,7 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     ops._recent_touches.clear()
     monkeypatch.setenv("APO_NOTES_ROOT", str(root))
     monkeypatch.setenv("APO_INDEX", str(tmp_path / "index.db"))
-    monkeypatch.setenv("APO_COLLECTION", _COLLECTION)
+    monkeypatch.setenv("APO_RUNTIME_COLLECTION", _COLLECTION)
     monkeypatch.setenv("APO_TOOL_METRICS", "1")
     monkeypatch.delenv("APO_METRICS_BACKEND", raising=False)
     monkeypatch.delenv("APO_MCP_LEAN", raising=False)
