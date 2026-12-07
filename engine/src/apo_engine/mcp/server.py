@@ -372,7 +372,10 @@ def _memory_status_sync() -> dict:
             info["index"] = f"error: {e}"
         vaults[name] = info
 
+    from apo_engine import deprecations
+
     return {
+        "deprecated_env": dict(deprecations.DEPRECATED_ENV),
         "ok": True,
         "version": apo_version,
         "default_vault": DEFAULT_VAULT,
@@ -406,7 +409,10 @@ def _delete_note_admin(params: dict[str, Any], *, vault: str = "") -> dict:
         isinstance(expected, bool) or not isinstance(expected, (int, float))
     ):
         return _err(error="bad_request", message="parameters.expected_mtime must be a number")
-    return _delete_note_sync(path.strip(), vault=v, expected_mtime=expected)
+    out = _delete_note_sync(path.strip(), vault=v, expected_mtime=expected)
+    from apo_engine import deprecations
+
+    return deprecations.mark(out, "apo_admin.delete_note", tool="apo_admin") if isinstance(out, dict) else out
 
 
 def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
@@ -443,17 +449,48 @@ def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     return out
 
 
-def _reindex_deferred_legacy_admin(params: dict[str, Any], *, vault: str = "") -> dict:
-    out = _reindex_admin({**params, "mode": "flush"}, vault=vault)
-    if out.get("ok"):
-        out = dict(out)
-        out["tip"] = "reindex_deferred renamed — use reindex(mode=flush)"
-    return out
-
-
 def _memory_status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
     del vault
+    from apo_engine import deprecations
+
+    return deprecations.mark(_memory_status_sync(), "apo_admin.memory_status", tool="apo_admin")
+
+
+def _status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
+    del vault
     return _memory_status_sync()
+
+
+def _lint_fix_admin(params: dict[str, Any], *, vault: str = "") -> dict:
+    v = vault or str(params.get("vault") or "")
+    return apo_ops.vault_op("lint", vault=v, folder=str(params.get("folder") or ""), fix=True, confirm=True,
+                            limit=int(params.get("limit") or 50), _route="admin")
+
+
+def _vault_clone_admin(params: dict[str, Any], *, vault: str = "") -> dict:
+    v = vault or str(params.get("vault") or "")
+    return apo_ops.vault_op("clone", vault=v, to=str(params.get("to") or ""),
+                            dry_run=bool(params.get("dry_run")), confirm=True, _route="admin")
+
+
+def _import_note_admin(params: dict[str, Any], *, vault: str = "") -> dict:
+    src = str(params.get("src") or "").strip()
+    dst = str(params.get("dst") or "").strip()
+    if not src or not dst:
+        return _err(error="bad_request", message="parameters.src and parameters.dst are required")
+    # Copy only: a src inside this vault is a move, which is move_note's job.
+    in_vault = not (os.path.isabs(src) or ":" in src)
+    if not in_vault and os.path.isabs(src):
+        real = os.path.realpath(src)
+        in_vault = any(real.startswith(os.path.realpath(str(v.root)) + os.sep) for v in VAULTS.values())
+    if in_vault:
+        return _err(error="bad_request", message="import_note copies from a host file or another vault; "
+                    "to move a note inside its vault use move_note")
+    fields = params.get("fields")
+    return apo_ops.place_note(src, dst, overwrite=bool(params.get("overwrite")),
+                              fields=fields if isinstance(fields, dict) else None,
+                              vault=vault or str(params.get("vault") or ""),
+                              allow_cross_vault=":" in src and not os.path.isabs(src))
 
 
 def _index_health_admin(params: dict[str, Any], *, vault: str = "") -> dict:
@@ -469,9 +506,12 @@ def _reload_config_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
 _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
     "reload_config": _reload_config_admin,
     "memory_status": _memory_status_admin,
+    "status": _status_admin,
+    "lint_fix": _lint_fix_admin,
+    "vault_clone": _vault_clone_admin,
+    "import_note": _import_note_admin,
     "index_health": _index_health_admin,
     "reindex": _reindex_admin,
-    "reindex_deferred": _reindex_deferred_legacy_admin,
     "delete_note": _delete_note_admin,
     "git_sync": _git_sync_admin,
     "list_refs": _list_refs_admin,
@@ -545,6 +585,7 @@ async def write_note(
         str | None,
         Field(description=_CONTENT_HASH_DESC),
     ] = None,
+    overwrite: Annotated[bool, Field(description="Replace an existing note without expected_mtime (1.0 requires one of the two).")] = False,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Create or overwrite a note. Use content= (or sections[]/frontmatter). Prefer append_note / patch_note for edits."""
@@ -559,6 +600,7 @@ async def write_note(
         expected_body_hash=expected_body_hash,
         expected_content_hash=expected_content_hash,
         vault=vault,
+        overwrite=overwrite,
     )
 
 
@@ -618,7 +660,7 @@ async def patch_note(
         list[PatchNoteOp] | None,
         Field(description=OPS_FIELD_DESC),
     ] = None,
-    strict: bool = False,
+    strict: Annotated[bool | None, Field(description="All ops or none. Default: best-effort now, strict in 1.0.")] = None,
     dry_run: bool = False,
     verbose: bool = False,
     expected_mtime: Annotated[
@@ -654,6 +696,30 @@ async def patch_note(
         expected_content_hash=expected_content_hash,
         vault=vault,
     )
+
+
+@mcp.tool(annotations=_WRITE)
+async def move_note(
+    src: str,
+    dst: Annotated[str, Field(description="New path, same vault.")],
+    overwrite: Annotated[bool, Field(description="Replace a note at dst.")] = False,
+    expected_mtime: Annotated[float | None, Field(description="src mtime from your last read.")] = None,
+    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+) -> dict:
+    """Move or rename a note inside its vault (backlinks are not rewritten)."""
+    return await asyncio.to_thread(
+        apo_ops.move_note, src, dst, overwrite=overwrite, expected_mtime=expected_mtime, vault=vault
+    )
+
+
+@mcp.tool(annotations=_MUTATE)
+async def delete_note(
+    path: str,
+    expected_mtime: Annotated[float | None, Field(description="mtime from your last read.")] = None,
+    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+) -> dict:
+    """Delete a note."""
+    return await asyncio.to_thread(_delete_note_sync, path, vault=vault, expected_mtime=expected_mtime)
 
 
 @mcp.tool(annotations=_MUTATE)
@@ -721,26 +787,24 @@ async def read_note(
     mode: Annotated[
         str,
         Field(
-            description=(
-                "Path mode: auto (default; body + size tip) | toc (lean outline from "
-                "index: level/title/chunk_hash per section, no body) | section."
-            ),
+            description="Path mode: auto = body + size tip; toc = outline, no body; section.",
+            json_schema_extra={"enum": ["auto", "toc", "section"]},
         ),
     ] = "auto",
     format: Annotated[
         str,
         Field(
             description=(
-                "chunk_hash mode: markdown (default) | json (whole table as "
-                "{headers, rows}) | row (table_row as {columns, row_key}) | "
-                "node (mermaid_node as {id, label, subgraph, diagram_id}). "
-                "Structured payloads are opt-in to avoid token bloat."
+                "chunk_hash mode: json = table {headers, rows}; row = table_row {columns, row_key}; "
+                "node = mermaid_node {id, label, subgraph, diagram_id}."
             ),
+            json_schema_extra={"enum": ["markdown", "json", "row", "node"]},
         ),
     ] = "markdown",
     sibling: Annotated[
         str | None,
-        Field(description="chunk_hash mode: hop to same-depth 'prev' or 'next' section/row."),
+        Field(description="chunk_hash mode: hop to the same-depth section/row.",
+              json_schema_extra={"enum": ["prev", "next"]}),
     ] = None,
     siblings: Annotated[
         bool,
@@ -875,7 +939,7 @@ async def graph_neighbors(
     depth: Annotated[int, Field(description="Traversal hops (1–3).")] = 1,
     direction: Annotated[
         str,
-        Field(description="Link direction: in (backlinks), out (outlinks), or both."),
+        Field(description="in = backlinks, out = outlinks.", json_schema_extra={"enum": ["in", "out", "both"]}),
     ] = "both",
     limit: int = 50,
     offset: int = 0,
@@ -1158,6 +1222,10 @@ for _alias, _canonical in TOOL_ALIASES.items():
 del _alias, _canonical, _fn
 
 mcp.add_middleware(AliasListingMiddleware())
+# Lean published schemas (nullable optionals collapse); validation is unchanged.
+from apo_engine.schema_slim import SchemaSlimMiddleware  # noqa: E402
+
+mcp.add_middleware(SchemaSlimMiddleware())
 
 
 ###############################################################################
@@ -1179,7 +1247,8 @@ def note_resource(vault: str, path: str) -> str:
     return full.read_text(encoding="utf-8")
 
 
-@mcp.resource("memory://vaults", mime_type="application/json")
+@mcp.resource("apo://vaults", mime_type="application/json")
+@mcp.resource("memory://vaults", mime_type="application/json")  # deprecated name; removed in 1.0
 def vaults_resource() -> dict:
     """Registered vaults (roots, collections, top-level dirs) via memory://vaults."""
     return {
@@ -1238,6 +1307,7 @@ def _start_query_embed_warm() -> threading.Thread:
 
 
 def main() -> None:
+    os.environ.setdefault("APO_SURFACE", "mcp")  # deprecation counts by surface
     # Default: stdio, one subprocess per client (Claude Code, Cursor, each Hermes
     # gateway) — matches how every client's mcp_servers.apo entry launches this file
     # today. APO_MCP_TRANSPORT=http instead runs a shared, long-lived server multiple

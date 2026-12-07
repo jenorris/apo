@@ -32,7 +32,7 @@ setup:
     cd engine && uv sync --locked --extra mcp --extra dev --extra otlp
     optima="${APO_OPTIMA_DIR:-{{ justfile_directory() }}/../optima}"; if [ -f "$optima/pyproject.toml" ]; then uv pip install --python engine/.venv/bin/python --no-deps -e "$optima"; else echo "apo-optima: no checkout at $optima — skipped"; fi
     just link-bins
-    @if command -v go >/dev/null 2>&1; then just client-install; else echo "go not found — skipping apo-remote (needed by apo and apo-engine call|tools)"; fi
+    @if command -v go >/dev/null 2>&1; then just client-install; else echo "go not found — skipping apo-remote (optional: apo talks HTTP without it; apo-engine call|tools need it)"; fi
     @echo "ready — ensure ~/.local/bin is on PATH, then run 'just ollama', 'just index', and 'just mcp'"
 
 # PATH links only (no uv sync). Naming: `apo` = the vault CLI (cli/apo.py);
@@ -181,7 +181,7 @@ inspect:
     # Needs Node (npx) + ripgrep (rg). Prefer `just tool-list` if those are missing.
     npx -y @modelcontextprotocol/inspector --cli {{mcp_py}} {{mcp_srv}} --env APO_NOTES_ROOT=${APO_NOTES_ROOT} --method tools/list | rg '"name"' | wc -l
 
-# Pure-Python MCP tool count (no Node). Expect 12 tools.
+# Pure-Python MCP tool count (no Node). Expect 14 tools.
 tool-list:
     {{mcp_py}} -c 'import asyncio; from importlib.util import spec_from_file_location, module_from_spec; from pathlib import Path; p=Path("{{mcp_srv}}"); s=spec_from_file_location("apo_mcp_server", p); m=module_from_spec(s); s.loader.exec_module(m); tools=asyncio.run(m.mcp.list_tools()); print(len(tools)); print("\n".join(sorted(t.name for t in tools)))'
 

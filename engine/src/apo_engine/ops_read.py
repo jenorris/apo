@@ -1174,6 +1174,16 @@ def history(
     - With ``path`` but no git contract / no ``.git``: ``source=mtime`` metadata only.
     """
     folder_clean = ""
+    browse_only = bool(since or until or heading or exclude or fields or (preview or "first") != "first")
+
+    def _path_mode(out: dict[str, Any]) -> dict[str, Any]:
+        # With path= the browse-only params are ignored; say so (1.0 refuses them).
+        if browse_only and out.get("ok"):
+            from apo_engine import deprecations
+
+            deprecations.mark(out, "history.path_with_browse_params", tool="history")
+        return out
+
     try:
         if (path or "").strip():
             b, rel_path = _resolve_binding_and_rel(path.strip(), vault)
@@ -1207,7 +1217,7 @@ def history(
                     message=str(e),
                     vault=b.name,
                 )
-            return _stamp_qualified(
+            return _path_mode(_stamp_qualified(
                 {
                     "ok": True,
                     "path": rel_path,
@@ -1217,7 +1227,7 @@ def history(
                 },
                 vault=b.name,
                 path=rel_path,
-            )
+            ))
 
         # No git contract: mtime + optional index first-line preview.
         modified = datetime.fromtimestamp(full.stat().st_mtime).isoformat(timespec="seconds")
@@ -1262,7 +1272,7 @@ def history(
             out_mtime["chunk_hash"] = chunk_hash
         if chunk_heading:
             out_mtime["heading"] = chunk_heading
-        return _stamp_qualified(out_mtime, vault=b.name, path=rel_path)
+        return _path_mode(_stamp_qualified(out_mtime, vault=b.name, path=rel_path))
 
     # Browse mode
     since_ts, since_err = _parse_history_bound(since, end_of_day=False)

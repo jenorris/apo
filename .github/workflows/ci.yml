@@ -69,6 +69,11 @@ jobs:
         # worker its own HOME and per-test runtime dirs). --durations keeps slow tests visible.
         run: .venv/bin/python -m pytest tests -q -n auto --durations=20
 
+      - name: Run vault CLI tests
+        working-directory: cli
+        # Some CLI tests run the engine's patch logic, so they use the engine's Python.
+        run: ../engine/.venv/bin/python -m unittest discover -s tests
+
       - name: Check public facts
         run: engine/.venv/bin/python scripts/check_public_facts.py
 

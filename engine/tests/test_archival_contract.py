@@ -228,7 +228,8 @@ class ArchivalOpsIntegrationTests(unittest.TestCase):
         out = ops.vault_op("lint", vault="alpha")
         self.assertTrue(out["ok"])
         self.assertEqual(out.get("tip"), archival_contract.AUTO_TIP)
-        self.assertEqual(out["flaws"], [])
+        # 0.45: a pre-0.45 contract filename is an info flaw (contract.legacy_name), not drift.
+        self.assertEqual([f for f in out["flaws"] if f["code"] != "contract.legacy_name"], [])
 
     def test_lint_pagination(self):
         for i in range(3):

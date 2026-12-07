@@ -258,6 +258,59 @@ def contract_id_from_name(filename: str) -> str:
     return Path(name).stem
 
 
+def is_legacy_contract_name(filename: str) -> bool:
+    """``*.schema.yaml`` / ``*.schema.yml``: the pre-0.45 name of a contract file."""
+    return filename.endswith((".schema.yaml", ".schema.yml"))
+
+
+def contract_path(vault_root: Path, cid: str) -> Path | None:
+    """The file that holds contract ``cid`` (e.g. ``git-contract``), or None.
+
+    Looks for the 0.45 name first, then the older names, so vaults work whether
+    or not ``apo-engine contracts migrate`` has run: ``system/contracts/<cid>.yaml``,
+    ``<cid>.schema.yaml``, then ``system/config/<cid>.schema.yaml``.
+    """
+    root = vault_root
+    for rel in (CONTRACTS_DIR / f"{cid}.yaml", CONTRACTS_DIR / f"{cid}.yml",
+                CONTRACTS_DIR / f"{cid}.schema.yaml", CONTRACTS_DIR / f"{cid}.schema.yml",
+                LEGACY_CONFIG_DIR / f"{cid}.schema.yaml", LEGACY_CONFIG_DIR / f"{cid}.yaml"):
+        p = root / rel
+        if p.is_file():
+            return p
+    return None
+
+
+def migrate_contract_names(vault_root: Path, *, apply: bool = False) -> dict[str, Any]:
+    """Rename ``system/contracts/<id>.schema.yaml`` to ``<id>.yaml``.
+
+    Dry run unless ``apply``. A target that already exists is reported as a
+    duplicate and left alone. Legacy ``system/config/`` files are listed, not moved.
+    """
+    root = vault_root.resolve()
+    renames, duplicates = [], []
+    cdir = root / CONTRACTS_DIR
+    if cdir.is_dir():
+        for path in sorted(cdir.iterdir()):
+            if not (path.is_file() and is_legacy_contract_name(path.name)):
+                continue
+            target = path.with_name(contract_id_from_name(path.name) + (".yml" if path.name.endswith(".yml") else ".yaml"))
+            rel_src, rel_dst = str(path.relative_to(root)), str(target.relative_to(root))
+            if target.exists():
+                duplicates.append({"src": rel_src, "existing": rel_dst})
+                continue
+            renames.append({"src": rel_src, "dst": rel_dst})
+            if apply:
+                path.rename(target)
+    legacy = []
+    ldir = root / LEGACY_CONFIG_DIR
+    if ldir.is_dir():
+        legacy = [str(p.relative_to(root)) for p in sorted(ldir.glob("*-contract.schema.y*ml"))]
+    if apply:
+        clear_yaml_cache()
+    return {"ok": True, "applied": bool(apply), "renames": renames, "duplicates": duplicates,
+            "legacy_config_files": legacy}
+
+
 def _parse_yaml_file(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     try:
         raw = path.read_text(encoding="utf-8")
@@ -320,10 +373,24 @@ def discover_contracts(vault_root: Path) -> dict[str, dict[str, Any]]:
             if not cid or cid.startswith("."):
                 continue
             rel = str(CONTRACTS_DIR / path.name)
+            legacy_name = is_legacy_contract_name(path.name)
+            prior = found.get(cid)
+            if prior is not None:
+                # Both <id>.yaml and <id>.schema.yaml: the 0.45 name wins.
+                if legacy_name:
+                    prior["duplicate"] = rel
+                    continue
+                data, err = _parse_yaml_file(path)
+                entry = _entry(cid=cid, rel=rel, source="contracts", data=data, error=err)
+                entry["duplicate"] = prior["path"]
+                found[cid] = entry
+                continue
             data, err = _parse_yaml_file(path)
             found[cid] = _entry(
                 cid=cid, rel=rel, source="contracts", data=data, error=err
             )
+            if legacy_name:
+                found[cid]["legacy_name"] = True
 
     legacy_dir = root / LEGACY_CONFIG_DIR
     if legacy_dir.is_dir():

@@ -7,6 +7,92 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 Development toward 1.0.0 on `develop`: removals and default flips only, each
 behind a 0.45 deprecation. Plan: [docs/release-1.0.md](docs/release-1.0.md).
 
+## [0.45.0] — 2026-12-06
+
+The expand half of the road to 1.0 ([docs/release-1.0.md](docs/release-1.0.md),
+[UPGRADING.md](UPGRADING.md)): every name 1.0 keeps is available now, every
+behaviour 1.0 removes still works and says so with a `deprecated` code, counted
+in `vault(action=stats)`. Rehearse 1.0 with `APO_STRICT_DEPRECATIONS=1`.
+MCP schemas changed (two new tools, new params): quit Cursor/Claude fully
+(Cmd+Q) after upgrading.
+
+### Added
+
+- **Golden reply shapes** (`engine/tests/test_reply_shapes.py`,
+  `tests/fixtures/reply_shapes.json`): the key set and value types of every
+  tool reply on a fixture vault. A shape change fails the test until it is
+  regenerated with `APO_UPDATE_REPLY_SHAPES=1` and recorded here.
+- CI runs the vault CLI tests, and runs on `develop` and `release/**` pushes.
+- **Deprecation plumbing for 1.0** (`apo_engine.deprecations`). A call that
+  relies on behaviour 1.0 removes gets `deprecated: [code]` in its reply (the
+  `warning` text stays), one row in a `deprecations` table of the metrics DB,
+  and in `apo-local` one stderr line. `vault(action=stats)` reports
+  `deprecations: {total, by_code: {code: {surface: n}}}` for the window.
+  `APO_STRICT_DEPRECATIONS=1` turns each into its 1.0 behaviour (refusal, or
+  strict patches) to rehearse the upgrade. Codes so far:
+  `write_note.blind_overwrite`, `patch_note.partial_default`.
+- **`write_note overwrite=true`** (`apo-local write --overwrite`): replace an
+  existing note on purpose without `expected_mtime`. No deprecation, and 1.0
+  accepts it.
+- **`patch_note strict` is three-state.** Omitted means the default
+  (best-effort now, strict in 1.0 and under `APO_STRICT_DEPRECATIONS=1`); an
+  explicit `strict=false` (`apo-local patch --no-strict`) stays best-effort in
+  1.0 and is not flagged. Only partial patches that relied on the default carry
+  `patch_note.partial_default`.
+- **`replace_text` `count: "all"` and `body_only: true`.** `"all"` replaces
+  every occurrence in scope (no read-and-count round trip); `body_only` leaves
+  frontmatter alone on an unscoped replace. An unscoped replace that changes
+  frontmatter says so in its detail and carries
+  `replace_text.frontmatter_default` (1.0 makes body-only the default).
+- **The vault CLI no longer needs Go.** Without `apo-remote` on PATH, `apo`
+  calls the server's HTTP MCP endpoint itself (stdlib only;
+  `APO_MCP_URL`, `APO_MCP_TOKEN`). `apo-engine call|tools` still use
+  `apo-remote`.
+- **`move_note` and `delete_note` tools** (12 → 14 top-level). `move_note(src,
+  dst, overwrite?, expected_mtime?)` moves or renames inside a vault;
+  `delete_note(path, expected_mtime?)` is annotated destructive so hosts prompt.
+  The `patch_note` `place` op carries `patch_note.place_op` and `apo_admin
+  delete_note` carries `apo_admin.delete_note`; both still work until 1.0. Hosts:
+  add `move_note` to allow-lists if wanted, never `delete_note`.
+- **`apo_admin` capabilities** (7 → 11): `status` (the 1.0 name of
+  `memory_status`, which now carries `apo_admin.memory_status`), `lint_fix`
+  (confirm always), `vault_clone` (confirm unless `dry_run`), and `import_note`
+  (copy from a host file or another vault; refuses an in-vault src, which is
+  `move_note`'s job). `vault(action=lint, fix=true)` and `vault(action=clone)`
+  carry `vault.lint_fix` / `vault.clone`; 1.0 makes `vault` read-only. The
+  unreachable `reindex_deferred` handler is removed.
+- **More 1.0 deprecations, counted in `vault stats`.** Deprecated `APO_*`
+  environment names warn once per process and are listed under
+  `deprecated_env` in `apo_admin status` (`env.deprecated_name`); calls through
+  the hidden tool aliases are counted (`mcp.tool_alias`); `history(path=)` with
+  browse-only params says they were ignored
+  (`history.path_with_browse_params`). The vaults resource is also served as
+  `apo://vaults` (`memory://vaults` goes in 1.0).
+- **Contract files get their own names: `system/contracts/<id>.yaml`.** They
+  are contract instances, not schemas. Every loader reads `<id>.yaml` first,
+  then `<id>.schema.yaml`, then the legacy `system/config/` name, and 1.x never
+  stops reading the old names. `vault lint` reports `contract.legacy_name`
+  (info) and `contract.duplicate` (both names present; the new one wins).
+  `apo-engine contracts migrate --vault-path V [--apply]` renames (dry run by
+  default; an existing target is reported, not overwritten).
+  `vault_contracts.contract_path(root, id)` is the shared resolver for plugins.
+- **`UPGRADING.md`**: per-caller changes for 0.45 → 1.0 (write defaults, tool
+  moves, host config, contract renames, rollback). `VERSIONING.md` describes the
+  git workflow and the `main` / `develop` / `release/*` / `maint/*` branches.
+
+### Changed
+
+- **Vault CLI writes are strict, and `apo replace` is one engine call.** It
+  sends `count: "all"` and, unscoped, `body_only: true`, instead of counting
+  occurrences itself and rewriting the whole note when frontmatter held the
+  text. It reads search hits' `path` or `source`, so it works against 1.0.
+- **Leaner published schemas.** `tools/list` collapses nullable optionals
+  (`anyOf [T, null] + default null` → `T`); validation still accepts an explicit
+  `null`. Closed string params (`read_note` `mode`/`format`/`sibling`,
+  `graph_neighbors` `direction`) list their values as `enum` hints (the engine
+  still answers an unknown value with `bad_request`). `list_tools` 28,806 →
+  24,694 chars (`patch_note` 4,370, `patch_table` 3,613); ceilings lowered.
+
 ## [0.44.0] — 2026-12-06
 
 Safety and discoverability pass over 0.40–0.43, ahead of deploying them to

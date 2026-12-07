@@ -67,8 +67,10 @@ class ReplaceTextOp(_OpBase):
     op: Literal["replace_text"]
     find: str
     replace: str = ""
-    count: int = 1
+    count: int | Literal["all"] = 1
     scope: ReplaceTextScope | None = None
+    # Unscoped only: leave frontmatter alone (the 1.0 default).
+    body_only: bool = False
     # Alias for scope.heading — agents often flatten "heading" to the top level.
     heading: str | None = None
     # Alias for scope.chunk_hash — search hit → scoped replace without re-read.
@@ -129,10 +131,10 @@ class ReplaceTextOp(_OpBase):
         # Validator (not Field constraints) so the published tool schema is unchanged.
         if self.find == "":
             raise ValueError("replace_text requires a non-empty find")
-        if self.count < 1:
+        if self.count != "all" and self.count < 1:
             raise ValueError(
-                f"replace_text count must be >= 1 (got {self.count}); "
-                "count is the exact number of replacements, there is no replace-all value"
+                f"replace_text count must be >= 1 or \"all\" (got {self.count}); "
+                "a number is the exact count of replacements"
             )
         return self
 
@@ -353,7 +355,7 @@ TABLE_OPS = frozenset(
 OPS_FIELD_DESC = (
     "Note/section mutators; discriminated by op (table row ops → patch_table). "
     "Ops: set_field(field,value); delete_field(field); "
-    "replace_text(find,replace,scope.heading|heading|chunk_hash); "
+    "replace_text(find,replace,count=1|all,body_only?,scope.heading|heading|chunk_hash); "
     "replace_section(heading|chunk_hash,text; target=heading alias — use replace_text to rename headings); "
     "append/prepend(text,heading|target|chunk_hash); append_eof(text); "
     "add_item(heading,item,position?): list/log item, date order kept; insert_after(after=line,text); "

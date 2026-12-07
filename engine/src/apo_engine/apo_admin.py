@@ -22,10 +22,52 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
         "confirm_policy": None,
         "parameters": {},
     },
-    "memory_status": {
+    "status": {
         "description": (
             "Vault roots, index health, deferred queues, watcher state — diagnose "
             "before retrying failures."
+        ),
+        "read_only": True,
+        "destructive": False,
+        "confirm_policy": None,
+        "parameters": {},
+    },
+    "lint_fix": {
+        "description": (
+            "Apply every write-time auto-fix to a vault's notes in place (whitespace, block "
+            "spacing, wikilink .md, table pipes, YAML quoting). No note locks or index "
+            "enqueue; a git-synced vault commits and pushes. Stop other writers first."
+        ),
+        "read_only": False,
+        "destructive": True,
+        "confirm_policy": "always",
+        "parameters": {"vault": "vault name (default registry default)", "folder": "limit to a folder"},
+    },
+    "vault_clone": {
+        "description": "Copy one vault's system/ control files (contracts, config) into another vault.",
+        "read_only": False,
+        "destructive": True,
+        "confirm_policy": "unless dry_run",
+        "parameters": {"vault": "source vault", "to": "destination vault (required)", "dry_run": "bool"},
+    },
+    "import_note": {
+        "description": (
+            "Copy a note into a vault from a host file (absolute path under the allowed "
+            "roots) or from another vault (vault_id:path). Never moves; in-vault moves use move_note."
+        ),
+        "read_only": False,
+        "destructive": False,
+        "confirm_policy": "always",
+        "parameters": {
+            "src": "absolute host .md path, or other_vault:path (required)",
+            "dst": "vault-relative destination (required)",
+            "overwrite": "bool",
+            "fields": "frontmatter fields to merge (host copies)",
+        },
+    },
+    "memory_status": {
+        "description": (
+            "Deprecated alias of status (removed in 1.0)."
         ),
         "read_only": True,
         "destructive": False,
@@ -128,8 +170,10 @@ def _capability_summary(name: str, meta: dict[str, Any]) -> dict[str, Any]:
 
 
 def _needs_confirm(name: str, parameters: dict[str, Any]) -> bool:
-    if name == "delete_note":
+    if name in ("delete_note", "lint_fix", "import_note"):
         return True
+    if name == "vault_clone":
+        return not bool(parameters.get("dry_run"))
     if name == "reindex":
         mode = str(parameters.get("mode") or "flush").strip().lower()
         # mode=rebuild can run inline (a direct index.db write from this process)

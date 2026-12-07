@@ -19,6 +19,7 @@ from typing import Any
 from apo_engine import vault_contracts as vc
 
 GIT_CONTRACT_CANDIDATES = (
+    Path("system") / "contracts" / "git-contract.yaml",  # 0.45 name (contract instance, not a schema)
     Path("system") / "contracts" / "git-contract.schema.yaml",
     Path("system") / "config" / "git-contract.schema.yaml",
 )

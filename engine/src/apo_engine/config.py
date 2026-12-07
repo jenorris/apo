@@ -23,6 +23,10 @@ def env_alias(canonical: str, deprecated: str, default: str = "") -> str:
             f"conflicting configuration: {canonical}={new!r} and deprecated "
             f"{deprecated}={old!r}; set one value or make both identical"
         )
+    if old and not new:
+        from apo_engine import deprecations
+
+        deprecations.note_env(deprecated, canonical)
     return new or old or default
 
 

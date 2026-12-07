@@ -24,6 +24,7 @@ from apo_engine import config
 from apo_engine import vault_contracts as vc
 
 SEARCH_CONTRACT_CANDIDATES = (
+    Path("system") / "contracts" / "search-contract.yaml",  # 0.45 name (contract instance, not a schema)
     Path("system") / "contracts" / "search-contract.schema.yaml",
     Path("system") / "config" / "search-contract.schema.yaml",
 )
