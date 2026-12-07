@@ -29,6 +29,10 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 - **Hidden tool aliases removed** (D5): `read`, `search`, `write`, `append`,
   `patch`, `filter` and `APO_MCP_LIST_ALIASES`. Old names get a `ToolError`
   naming the `*_note` tool. `check_public_facts` no longer counts aliases.
+- **Reply keys renamed** (D6a): search hits `source` → `path`; backlinks
+  `target` → `path`; `append_note` `anchor` → `heading`; `read_note` `size` →
+  `file_bytes`; lint `total_flaws` → `flaws_total` (the duplicate key is gone).
+  Link-graph edges keep `source`/`target`. Golden shapes regenerated.
 
 ## [0.45.0] — 2026-12-06
 

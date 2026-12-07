@@ -90,7 +90,7 @@ class RetrievalGapsTest(unittest.TestCase):
             limit=5,
         )
         self.assertTrue(out["ok"])
-        tops = [r["source"] for r in out["results"]]
+        tops = [r["path"] for r in out["results"]]
         self.assertEqual(tops[0], "areas/threads/itops-713-rippling-stripe-scim.md")
 
     def test_explain_and_path_context_on_hits(self):
@@ -164,7 +164,7 @@ class RetrievalGapsTest(unittest.TestCase):
                 limit=5,
             )
         self.assertTrue(out["ok"])
-        tops = [r["source"] for r in out["results"]]
+        tops = [r["path"] for r in out["results"]]
         self.assertEqual(tops[0], "areas/threads/itops-713-rippling-stripe-scim.md")
 
     def test_search_expanded_threads_exclude_glob(self):
@@ -183,7 +183,7 @@ class RetrievalGapsTest(unittest.TestCase):
                 exclude=["**/apo-qmd-retrieval-pilot.md"],
             )
         self.assertTrue(out["ok"])
-        tops = [r["source"] for r in out["results"]]
+        tops = [r["path"] for r in out["results"]]
         self.assertNotIn("areas/threads/apo-qmd-retrieval-pilot.md", tops)
         self.assertEqual(tops[0], "areas/threads/itops-713-rippling-stripe-scim.md")
 
@@ -195,7 +195,7 @@ class RetrievalGapsTest(unittest.TestCase):
             limit=5,
         )
         self.assertTrue(out["ok"])
-        tops = [r["source"] for r in out["results"]]
+        tops = [r["path"] for r in out["results"]]
         self.assertEqual(tops[0], "areas/threads/github-pr-review-queue.md")
 
     def test_thread_eval_fixture_hit_rate(self):

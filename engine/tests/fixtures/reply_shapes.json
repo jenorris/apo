@@ -1,11 +1,11 @@
 {
  "append_note": {
-  "anchor": "string",
   "body_hash": "string",
   "bytes": "number",
   "content_hash": "string",
   "detail": "string",
   "frontmatter_hash": "string",
+  "heading": "string",
   "lines_added": "number",
   "mtime": "number",
   "ok": "bool",
@@ -24,8 +24,8 @@
   ],
   "has_more": "bool",
   "ok": "bool",
+  "path": "string",
   "qualified_path": "string",
-  "target": "string",
   "total": "number",
   "vault": "string"
  },
@@ -211,6 +211,7 @@
   "content": "string",
   "content_hash": "string",
   "end_line": "number",
+  "file_bytes": "number",
   "frontmatter": {
    "okf_type": "string",
    "status": "string",
@@ -221,7 +222,6 @@
   "ok": "bool",
   "path": "string",
   "qualified_path": "string",
-  "size": "number",
   "start_line": "number",
   "truncated": "bool",
   "vault": "string"
@@ -231,6 +231,7 @@
   "content": "string",
   "content_hash": "string",
   "end_line": "number",
+  "file_bytes": "number",
   "frontmatter": {
    "okf_type": "string",
    "status": "string",
@@ -242,7 +243,6 @@
   "ok": "bool",
   "path": "string",
   "qualified_path": "string",
-  "size": "number",
   "start_line": "number",
   "truncated": "bool",
   "vault": "string"
@@ -284,9 +284,9 @@
     "heading_level": "number",
     "modified": "string",
     "mtime": "number",
+    "path": "string",
     "score": "number",
-    "section_bytes": "number",
-    "source": "string"
+    "section_bytes": "number"
    }
   ],
   "tip": "string",

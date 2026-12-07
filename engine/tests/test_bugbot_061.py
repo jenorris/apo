@@ -126,7 +126,7 @@ class BugbotFixTest(unittest.TestCase):
     def test_contract_key_column(self):
         rows = [
             r for r in ops.search("WIDGET", limit=20)["results"]
-            if r.get("chunk_kind") == "table_row" and r.get("source") == "inventory.md"
+            if r.get("chunk_kind") == "table_row" and r.get("path") == "inventory.md"
         ]
         keys = {r["row_key"] for r in rows}
         self.assertEqual(keys, {"WIDGET-1", "WIDGET-2"})

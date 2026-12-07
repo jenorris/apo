@@ -76,7 +76,7 @@ class SearchPerfTest(unittest.TestCase):
             out = ops.search("alpha widget", folder="areas/threads", hybrid=False, limit=3)
         self.assertTrue(out["ok"])
         self.assertTrue(out["results"])
-        self.assertEqual(out["results"][0]["source"], "areas/threads/alpha-note.md")
+        self.assertEqual(out["results"][0]["path"], "areas/threads/alpha-note.md")
 
     def test_query_embed_disk_cache_roundtrip(self):
         core.clear_query_embed_cache()

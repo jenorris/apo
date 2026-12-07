@@ -542,7 +542,7 @@ def read_note(
         "ok": True,
         "path": path_s,
         "mtime": full.stat().st_mtime,
-        "size": full.stat().st_size,
+        "file_bytes": full.stat().st_size,
         "vault": b.name,
     }
     try:
@@ -694,7 +694,7 @@ def _read_note_at_ref(
     out: dict[str, Any] = {
         "ok": True,
         "path": path_s,
-        "size": file_bytes,
+        "file_bytes": file_bytes,
         "vault": b.name,
         "source": "git_ref",
         "ref": resolved.ref,
@@ -994,7 +994,7 @@ def backlinks(path: str, *, limit: int = 100, offset: int = 0, vault: str = "") 
     ]
     out = {
         "ok": True,
-        "target": path,
+        "path": path,
         "total": len(hits),
         "has_more": has_more,
         "backlinks": hits,

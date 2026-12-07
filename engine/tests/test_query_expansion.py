@@ -167,7 +167,7 @@ class SearchExpandedIndexedTest(unittest.TestCase):
     def test_ops_search_expand_true_end_to_end(self):
         out = ops.search("gribblefrotz", expand=True, limit=5)
         self.assertTrue(out["results"])
-        self.assertTrue(any(r["source"] == "kw.md" for r in out["results"]))
+        self.assertTrue(any(r["path"] == "kw.md" for r in out["results"]))
 
     def test_ops_search_expand_and_ref_rejected(self):
         out = ops.search("gribblefrotz", expand=True, ref="HEAD")

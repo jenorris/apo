@@ -83,7 +83,7 @@ class ExpandChunkMtimeTest(unittest.TestCase):
         )
         self.assertTrue(out["ok"], out)
         self.assertIn("folders", out)
-        paths = {r["source"] for r in out["results"]}
+        paths = {r["path"] for r in out["results"]}
         self.assertIn("projects/p.md", paths)
         self.assertIn("prjects", out.get("warning", ""))
 

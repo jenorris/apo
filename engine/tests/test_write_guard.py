@@ -339,7 +339,7 @@ class WriteGuardTest(unittest.TestCase):
         out = ops.append_note(self.path, text="- x", heading="history")
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["resolved_heading"], "## Change history")
-        self.assertEqual(out["anchor"], "## Change history")
+        self.assertEqual(out["heading"], "## Change history")
         out = ops.append_note(self.path, text="- y", heading="Change history")
         self.assertNotIn("resolved_heading", out)
 

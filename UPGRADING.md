@@ -46,6 +46,7 @@ What changes for each caller, and what to do about it. Release notes are in
 - **D5** The hidden tool aliases `read`, `search`, `write`, `append`, `patch`
   and `filter` are gone, with `APO_MCP_LIST_ALIASES`. A call to one is refused
   with the `*_note` name to use. The vault CLI (`apo`) keeps its own verbs.
+- **D6a** Reply keys renamed, see **Reply keys** below.
 
 ### Write defaults
 
@@ -74,9 +75,16 @@ MCP `isError` flag.
 
 ### Reply keys (1.0)
 
-To be filled in as `develop` lands them (D6a/D6b): `source` → `path` on search
-hits, backlinks `target` → `path`, `anchor` → `heading`, `size` → `file_bytes`,
-`total_flaws` → `flaws_total`, and default-valued keys omitted.
+| Reply | 0.45 key | 1.0 key |
+|---|---|---|
+| `search_notes` hit (also `ref=` hits) | `source` | `path` |
+| `backlinks` (the queried note) | `target` | `path` |
+| `append_note` | `anchor` | `heading` |
+| `read_note` (also `ref=`) | `size` | `file_bytes` |
+| `vault lint`, `apo_admin lint_fix` | `total_flaws` | `flaws_total` |
+
+No reply carries both names. The 0.45 vault CLI reads either. Default-valued
+keys omitted: D6b.
 
 ### Host configuration
 

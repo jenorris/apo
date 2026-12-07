@@ -280,14 +280,14 @@ class QueryAnchoredSnippetTest(unittest.TestCase):
     def test_fts_anchored_excerpt_surfaces_deep_match(self):
         out = ops.search("unicorn treasure oak tree", limit=3, snippet_chars=120)
         self.assertTrue(out["ok"], out)
-        hit = next(r for r in out["results"] if r["source"] == "deep.md")
+        hit = next(r for r in out["results"] if r["path"] == "deep.md")
         self.assertIn("unicorn", hit["content"])
 
     def test_prefix_fallback_when_snippet_chars_zero(self):
         # Sanity: full-text mode still returns the whole chunk untouched.
         out = ops.search("unicorn treasure oak tree", limit=3, snippet_chars=0)
         self.assertTrue(out["ok"], out)
-        hit = next(r for r in out["results"] if r["source"] == "deep.md")
+        hit = next(r for r in out["results"] if r["path"] == "deep.md")
         self.assertIn("unicorn", hit["content"])
         self.assertIn("Lorem ipsum", hit["content"])
 

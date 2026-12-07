@@ -174,7 +174,7 @@ def _search_one_vault(
     if stamp_vault:
         for row in results:
             row["vault"] = b.name
-            src = str(row.get("source") or "")
+            src = str(row.get("path") or "")
             if src:
                 row["qualified_path"] = _qualified_path(b.name, src)
     reranked = False
@@ -297,7 +297,7 @@ def _search_at_ref(
         path = str(hit.get("path") or "")
         mtime = float(hit.get("mtime") or 0.0)
         row = {
-            "source": path,
+            "path": path,
             "content": hit.get("content") or "",
             "score": round(float(hit.get("score") or 0.0), 4),
             "mtime": mtime,

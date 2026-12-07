@@ -76,7 +76,7 @@ class RerankVaultTest(unittest.TestCase):
             out = ops.search("alpha", limit=2)
         self.assertTrue(out["ok"], out)
         self.assertTrue(out.get("reranked"), out)
-        self.assertEqual(out["results"][0]["source"], "second.md")
+        self.assertEqual(out["results"][0]["path"], "second.md")
         # Position-aware blend (search-quality.md eval, 2026-08-27: rerank + blend
         # beat rerank-alone by +0.031 MRR@5 on a 24-query labeled set, recovering a
         # miss the full-override reranker introduced) — no longer a flat re-normalize
@@ -124,11 +124,11 @@ class RerankVaultTest(unittest.TestCase):
         explicit = ops.search("alpha", limit=5, exclude=["first*"])
         search_contract.clear_default_exclude_cache()
         self.assertEqual(unscoped.get("default_exclude"), ["noise/*"])
-        self.assertNotIn("noise/log.md", [r["source"] for r in unscoped["results"]])
-        self.assertIn("noise/log.md", [r["source"] for r in scoped["results"]])
+        self.assertNotIn("noise/log.md", [r["path"] for r in unscoped["results"]])
+        self.assertIn("noise/log.md", [r["path"] for r in scoped["results"]])
         self.assertNotIn("default_exclude", scoped)
         self.assertNotIn("default_exclude", explicit)
-        self.assertIn("noise/log.md", [r["source"] for r in explicit["results"]])
+        self.assertIn("noise/log.md", [r["path"] for r in explicit["results"]])
 
     def test_search_eval_reports_hit_and_miss(self):
         eval_file = self.tmp / "eval.yaml"

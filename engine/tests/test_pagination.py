@@ -63,9 +63,9 @@ class PaginationTest(unittest.TestCase):
         self.assertEqual(len(p1["results"]), 3)
         p2 = ops.search("apple", limit=3, offset=3)
         self.assertEqual(p2["offset"], 3)
-        seen = {r["source"] for r in p1["results"]}
+        seen = {r["path"] for r in p1["results"]}
         # Page 2 does not repeat page 1 hits.
-        self.assertFalse(seen & {r["source"] for r in p2["results"]})
+        self.assertFalse(seen & {r["path"] for r in p2["results"]})
 
     def test_history_offset_has_more(self):
         h1 = ops.history(limit=3)

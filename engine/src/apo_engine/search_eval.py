@@ -75,7 +75,7 @@ def _score_hit(
     kind = (expect_chunk_kind or "").strip()
     entity = (expect_entity or "").strip().lower()
     for i, r in enumerate(results[:cut], start=1):
-        src = str(r.get("source") or "")
+        src = str(r.get("path") or "")
         if not _is_hit(src, expect):
             continue
         if kind and str(r.get("chunk_kind") or "") != kind:
@@ -207,7 +207,7 @@ def _composition_for(results: list[dict[str, Any]], *, cut: int) -> dict[str, An
     ``chunk_kind`` tally (section / table_row / table_header / mermaid_* / ...).
     """
     top = results[:cut]
-    sources = [str(r.get("source") or "") for r in top if r.get("source")]
+    sources = [str(r.get("path") or "") for r in top if r.get("path")]
     counts = Counter(sources)
     kinds = Counter(str(r.get("chunk_kind") or "unknown") for r in top)
     return {
@@ -298,7 +298,7 @@ def run_eval(
             "query": query,
             "rank": rank,
             "expect": expect,
-            "top": [str(r.get("source") or "") for r in results[:3]],
+            "top": [str(r.get("path") or "") for r in results[:3]],
         }
         if expect_kind:
             row_detail["expect_chunk_kind"] = expect_kind

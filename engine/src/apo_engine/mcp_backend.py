@@ -42,7 +42,7 @@ def shape_search_hits(
         row = {
             "content": content,
             "score": round(float(h.score), 4),
-            "source": h.path,
+            "path": h.path,
             "chunk_hash": h.chunk_hash,
             "heading": h.heading,
             "heading_level": h.heading_level,
