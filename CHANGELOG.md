@@ -18,6 +18,10 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   with `actual_mtime` and the current hashes. Pass `expected_mtime`, a region
   hash, or `overwrite=true`. Reply shapes: `write_note.blind_overwrite` →
   `write_note.overwrite_unconfirmed`; new `write_note.overwrite`.
+- **`place` op removed from `patch_note`** (D3). Use `move_note` (in-vault) or
+  `apo_admin invoke import_note` (host or cross-vault copy); a `place` op gets
+  `place_removed`. `patch_note` now requires `path` and `ops`; `archive.eligible`
+  and misfiled-type lint findings suggest `move_note`.
 
 ## [0.45.0] — 2026-12-06
 

@@ -28,9 +28,6 @@ CODES: dict[str, str] = {
     "replace_text.frontmatter_default": (
         "1.0 makes unscoped replace_text body-only; pass body_only=true now, or scope.heading"
     ),
-    "patch_note.place_op": (
-        "1.0 removes the patch_note place op: use move_note (in-vault); host and cross-vault copy move to apo_admin"
-    ),
     "apo_admin.delete_note": "1.0 removes apo_admin delete_note: use the delete_note tool",
     "vault.lint_fix": "1.0 removes vault lint fix=true: use apo_admin invoke lint_fix",
     "vault.clone": "1.0 removes vault clone: use apo_admin invoke vault_clone",

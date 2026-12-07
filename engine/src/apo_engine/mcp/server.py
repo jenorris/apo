@@ -652,14 +652,8 @@ async def append_note(
 
 @mcp.tool(annotations=_MUTATE)
 async def patch_note(
-    path: Annotated[
-        str,
-        Field(description=_VAULT_REL_PATH_DESC + " Omit for place-only ops."),
-    ] = "",
-    ops: Annotated[
-        list[PatchNoteOp] | None,
-        Field(description=OPS_FIELD_DESC),
-    ] = None,
+    path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
+    ops: Annotated[list[PatchNoteOp], Field(description=OPS_FIELD_DESC)],
     strict: Annotated[bool, Field(description="All ops or none (default). false: apply the ops that succeed.")] = True,
     dry_run: bool = False,
     verbose: bool = False,
@@ -681,7 +675,7 @@ async def patch_note(
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
-    """Mutate frontmatter/sections or place (ops place). path+ops or place-only ops."""
+    """Edit one note's frontmatter, sections or text (ops). Move a note: move_note."""
     return await asyncio.to_thread(
         apo_ops.patch_entry,
         path=path,

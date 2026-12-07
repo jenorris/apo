@@ -235,15 +235,6 @@ class InsertAfterOp(_OpBase):
     text: str
 
 
-class PlaceOp(_OpBase):
-    op: Literal["place"]
-    src: str
-    dst: str
-    overwrite: bool = False
-    fields: dict[str, Any] | None = None
-    allow_cross_vault: bool = False
-
-
 # --------------------------------------------------------------------------- #
 # Table row ops (0.6) — row-keyed, require expected_content_hash|expected_row_hash.
 # A table locator is table_id (from a search row hit) or heading (section title);
@@ -309,7 +300,6 @@ PatchNoteOp = Annotated[
         AppendEofOp,
         AddItemOp,
         InsertAfterOp,
-        PlaceOp,
     ],
     Field(discriminator="op"),
 ]
@@ -337,7 +327,6 @@ PatchOp = Annotated[
         AppendEofOp,
         AddItemOp,
         InsertAfterOp,
-        PlaceOp,
         UpdateCellOp,
         UpdateRowOp,
         AppendRowOp,
@@ -359,7 +348,6 @@ OPS_FIELD_DESC = (
     "replace_section(heading|chunk_hash,text; target=heading alias — use replace_text to rename headings); "
     "append/prepend(text,heading|target|chunk_hash); append_eof(text); "
     "add_item(heading,item,position?): list/log item, date order kept; insert_after(after=line,text); "
-    "place(src,dst,overwrite?,fields?,allow_cross_vault?)=move/copy note. "
     "Prose add → append_note. One path per call."
 )
 
@@ -377,7 +365,7 @@ class PatchNotesItem(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    path: str = ""
+    path: str
     ops: Annotated[list[PatchOp], Field(description=OPS_FIELD_DESC)]
     expected_mtime: float | None = Field(
         default=None,
@@ -407,16 +395,9 @@ class PatchNotesItem(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _place_or_path(self) -> PatchNotesItem:
-        place_only = all(
-            (hasattr(op, "op") and op.op == "place")
-            or (isinstance(op, dict) and op.get("op") == "place")
-            for op in self.ops
-        )
-        if place_only:
-            return self
-        if not (self.path or "").strip():
-            raise ValueError("path required unless all ops are place")
+    def _require_path(self) -> PatchNotesItem:
+        if not self.path.strip():
+            raise ValueError("path required")
         return self
 
 

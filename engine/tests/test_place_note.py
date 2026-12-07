@@ -70,20 +70,17 @@ class PlaceNoteTest(unittest.TestCase):
         self.assertFalse(src.exists())
         self.assertTrue((self.vault / "archives" / "a.md").is_file())
 
-    def test_place_dry_run_is_refused_not_executed(self):
+    def test_patch_place_op_is_refused(self):
         src = self.vault / "inbox" / "dry.md"
         src.parent.mkdir(parents=True)
         src.write_text("# Dry\n", encoding="utf-8")
-        out = ops.patch_entry(ops=[{"op": "place", "src": "inbox/dry.md", "dst": "archives/dry.md"}],
-                              dry_run=True)
+        out = ops.patch_entry(ops=[{"op": "place", "src": "inbox/dry.md", "dst": "archives/dry.md"}])
         self.assertFalse(out["ok"], out)
-        self.assertIn("no dry run", out["message"])
+        self.assertEqual(out["error"], "place_removed")
+        self.assertIn("move_note", out["message"])
         self.assertTrue(src.exists())
-        self.assertFalse((self.vault / "archives" / "dry.md").exists())
-        out = ops.patch_entry(ops=[{"op": "place", "src": "inbox/dry.md", "dst": "archives/dry.md"}],
-                              expected_body_hash="abc")
-        self.assertFalse(out["ok"], out)
-        self.assertTrue(src.exists())
+        out = ops.patch_notes([{"path": "inbox/dry.md", "ops": [{"op": "place", "src": "inbox/dry.md", "dst": "x.md"}]}])
+        self.assertEqual(out["error"], "place_removed", out)
 
     def test_absolute_in_vault_moves(self):
         src = self.vault / "inbox" / "b.md"
@@ -114,29 +111,6 @@ class PlaceNoteTest(unittest.TestCase):
         self.assertFalse(src.exists())
         self.assertTrue((self.vault / "archives" / "e.md").is_file())
 
-    def test_patch_entry_place_op_stale_expected_mtime_rejected(self):
-        """Same guard via patch_entry(ops=[{op: place, ...}]) — the path
-        the public place operation dispatches through."""
-        src = self.vault / "inbox" / "f.md"
-        src.parent.mkdir(parents=True)
-        src.write_text("# F\n", encoding="utf-8")
-        mtime = src.stat().st_mtime
-
-        stale = ops.patch_entry(
-            ops=[{"op": "place", "src": "inbox/f.md", "dst": "archives/f.md"}],
-            expected_mtime=mtime - 10,
-        )
-        self.assertFalse(stale["ok"], stale)
-        self.assertEqual(stale["error"], "stale_write")
-
-        moved = ops.patch_entry(
-            ops=[{"op": "place", "src": "inbox/f.md", "dst": "archives/f.md"}],
-            expected_mtime=mtime,
-        )
-        self.assertTrue(moved["ok"], moved)
-        self.assertFalse(src.exists())
-        self.assertTrue((self.vault / "archives" / "f.md").is_file())
-
     def test_fields_forbidden_on_move(self):
         src = self.vault / "inbox" / "c.md"
         src.parent.mkdir(parents=True)
@@ -151,18 +125,7 @@ class PlaceNoteTest(unittest.TestCase):
         # relative non-vault path is treated as vault-relative → not_found
         self.assertEqual(out["error"], "not_found")
 
-    def test_patch_note_place_op_moves(self):
-        src = self.vault / "inbox" / "d.md"
-        src.parent.mkdir(parents=True)
-        src.write_text("# D\n", encoding="utf-8")
-        out = ops.patch_entry(
-            ops=[{"op": "place", "src": "inbox/d.md", "dst": "archives/d.md"}],
-        )
-        self.assertTrue(out["ok"], out)
-        self.assertEqual(out["mode"], "move")
-        self.assertFalse(src.exists())
-        self.assertTrue((self.vault / "archives" / "d.md").is_file())
-
+    def test_rejects_non_markdown_host_file(self):
         other = self.outside / "data.txt"
         other.write_text("nope\n", encoding="utf-8")
         out = ops.place_note(str(other), "inbox/data.md")
@@ -269,21 +232,6 @@ class PlaceNoteCrossVaultTest(unittest.TestCase):
         text = (self.b / "areas" / "template.md").read_text(encoding="utf-8")
         self.assertIn("cloned_from: alpha", text)
 
-    def test_patch_note_place_op_allow_cross_vault(self):
-        out = ops.patch_entry(
-            ops=[
-                {
-                    "op": "place",
-                    "src": "alpha:areas/template.md",
-                    "dst": "beta:areas/template.md",
-                    "allow_cross_vault": True,
-                }
-            ],
-        )
-        self.assertTrue(out["ok"], out)
-        self.assertEqual(out["mode"], "copy")
-        self.assertTrue(self.src_note.exists())
-        self.assertTrue((self.b / "areas" / "template.md").is_file())
 
 
 if __name__ == "__main__":

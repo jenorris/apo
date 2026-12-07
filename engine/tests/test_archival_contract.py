@@ -134,7 +134,7 @@ class ArchivalContractUnitTests(unittest.TestCase):
         assert flaw is not None
         self.assertEqual(flaw["code"], "archive.eligible")
         self.assertEqual(
-            flaw["suggested_op"]["ops"][0]["dst"],
+            flaw["suggested_op"]["dst"],
             "archives/areas/threads/cold.md",
         )
         self.assertIsNone(flaw["evidence"]["set_fields"]["archived_at"])

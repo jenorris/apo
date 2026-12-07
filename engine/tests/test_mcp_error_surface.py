@@ -433,7 +433,7 @@ def test_unknown_op_value_names_index_and_valid_ops(bad, nearest):
         _ops_error([{"op": "set_field", "field": "a"}, {"op": bad, "find": "a"}]),
     )
     assert f"patch_note ops[1]: unknown op {bad!r}; valid ops:" in msg
-    for name in ("set_field", "replace_text", "replace_section", "append_eof", "place"):
+    for name in ("set_field", "replace_text", "replace_section", "append_eof"):
         assert name in msg
     if nearest:
         assert f"Did you mean {nearest!r}?" in msg

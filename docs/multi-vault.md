@@ -96,22 +96,18 @@ Each vault may ship contracts under `system/contracts/` (see [contracts/](./cont
 
 ## Cloning across vaults
 
-Two vault-relative paths in different vaults are rejected by default
-(`patch_note(ops=[{op:place, src, dst}])` → `bad_request: src vault X conflicts with dst vault Y`) —
-`place` moves/copies within one vault only unless you opt in.
+`move_note(src, dst)` moves a note within one vault; paths in two different vaults are
+rejected (`bad_request: src vault X conflicts with dst vault Y`).
 
-**Clone a single note across vaults:** pass `allow_cross_vault=true` on the `place` op, with
-**both** `src` and `dst` carrying an explicit `vault_id:` prefix (leave `vault=` empty — a prefix
-that disagrees with `vault=` is always rejected, prefix vs. prefix is how the two sides differ).
-This is always a **copy** (src is left untouched — never a cross-vault move), OKF-validated
-against the **destination** vault's own contract, with the usual `overwrite=` / `expected_mtime=`
-guards applied to the destination and an optional `fields=` frontmatter merge on the way in (e.g.
-retarget `vault_id`-scoped fields on the clone):
+**Clone a single note across vaults:** `apo_admin` capability `import_note`, with **both**
+`src` and `dst` carrying a `vault_id:` prefix and no `vault=`. It always **copies** (src is
+left untouched), is OKF-validated against the **destination** vault's own contract, honours
+`overwrite=`, and takes an optional `fields=` frontmatter merge. It needs `confirm=true`:
 
 ```
-patch_note(ops=[{op: place, src: "lyra:areas/comfyui/set-design/foo.md",
-                 dst: "peni:areas/comfyui/set-design/foo.md",
-                 allow_cross_vault: true}])
+apo_admin(action="invoke", name="import_note", confirm=true,
+          parameters={src: "lyra:areas/comfyui/set-design/foo.md",
+                      dst: "peni:areas/comfyui/set-design/foo.md"})
 ```
 
 **Clone a vault's scaffold** (contracts, config, schemas — not vault content — from one existing

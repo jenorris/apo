@@ -23,8 +23,8 @@ Habits that cut MCP round-trips more than further embed latency work. Desk agent
 - Dual-write must be **parallel** MCP calls; end-of-turn gate fails if only one side landed.
 - `patch_note` ops need discriminator **`op`** and keys `field` / `find` / `replace` — never invented `key` / `old` / `new`.
 - Body keys on MCP: **`append_note` → `text=`**; **`write_note` → `content=`** only. Never pass `heading=` / `create=` to `write_note`.
-- Move/archive: **`patch_note(ops=[{op:place, src, dst, …}])`** — not a separate place tool.
-- `patch_note` wire: **`set_field`** uses `field=` (not `path`/`key`); **`replace_text`** uses `find`/`replace` (not `old_text`/`new_text`). No MCP `items=` batch param — one path per call. `apo-local patch --items @file.json` batches from a file (CLI only; each item needs `path` unless all ops are `place`).
+- Move/archive: **`move_note(src, dst)`**. Copy in from the host or another vault: `apo_admin` `import_note`.
+- `patch_note` wire: **`set_field`** uses `field=` (not `path`/`key`); **`replace_text`** uses `find`/`replace` (not `old_text`/`new_text`). No MCP `items=` batch param — one path per call. `apo-local patch --items @file.json` batches from a file (CLI only; each item needs `path`).
 
 ## Fast path (cheat card)
 

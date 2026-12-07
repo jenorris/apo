@@ -103,13 +103,8 @@ _TOOL_PARAM_HINTS: dict[str, dict[str, str]] = _unique(
         "new_text": "replace_text uses find= and replace= (aliases old_text/new_text accepted).",
         "key": _OPS_HINT,
         "index": "patch_note has no index= — writes always enqueue for apo-engine watch.",
-        "src": (
-            "move/copy uses place op: patch_note(ops=[{op:place, src, dst, overwrite?, fields?}]). "
-            "Not top-level src=."
-        ),
-        "dst": (
-            "move/copy uses place op: patch_note(ops=[{op:place, src, dst, overwrite?, fields?}])."
-        ),
+        "src": "Move a note with move_note(src, dst); patch_note edits one path.",
+        "dst": "Move a note with move_note(src, dst); patch_note edits one path.",
     },
     search_notes={
         "path": (

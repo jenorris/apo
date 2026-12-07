@@ -104,14 +104,11 @@ class DeprecationsTest(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         self.assertIn("replace_text.frontmatter_default", out.get("deprecated", []))
 
-    def test_place_op_is_deprecated_move_note_is_not(self):
-        out = ops.patch_entry(ops=[{"op": "place", "src": "areas/n.md", "dst": "areas/m.md"}])
-        self.assertTrue(out["ok"], out)
-        self.assertIn("patch_note.place_op", out.get("deprecated", []))
-        out = ops.move_note("areas/m.md", "areas/n.md")
+    def test_move_note_has_no_code(self):
+        out = ops.move_note("areas/n.md", "areas/m.md")
         self.assertTrue(out["ok"], out)
         self.assertNotIn("deprecated", out)
-        self.assertTrue((self.vault / "areas" / "n.md").exists())
+        self.assertTrue((self.vault / "areas" / "m.md").exists())
 
     def test_deprecated_env_name_is_noted_once(self):
         from apo_engine import config

@@ -164,8 +164,8 @@ class DriftTest(VaultCase):
                  "\nsee [[changelog/wrong-place]] and [[wrong-place]] and [x](changelog/wrong-place.md)\n")
         r = self.run_types()
         (f,) = self.flaws(r, "type.off_rule")
-        self.assertEqual(f["suggested_op"]["ops"][0]["op"], "place")
-        self.assertEqual(f["suggested_op"]["ops"][0]["dst"], "services/wrong-place.md")
+        self.assertEqual(f["suggested_op"]["tool"], "move_note")
+        self.assertEqual(f["suggested_op"]["dst"], "services/wrong-place.md")
         self.assertEqual(f["evidence"]["links"], {"break": 2, "survive": 1})
 
     def test_off_rule_with_no_fit_asks(self):

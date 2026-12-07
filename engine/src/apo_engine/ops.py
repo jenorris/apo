@@ -190,7 +190,6 @@ from apo_engine.ops_read import (
 )
 from apo_engine.ops_mutate import (
     _blind_overwrite_refusal,
-    _mark_place,
     _join_warning,
     _write_atomic,
     _assemble_structured_note,
@@ -212,8 +211,8 @@ from apo_engine.ops_mutate import (
     patch_note,
     _PATCH_NOTES_MAX_ITEMS,
     _op_to_dict,
-    _all_place_ops,
-    _dispatch_place_op,
+    _has_place_op,
+    _place_removed,
     patch_entry,
     patch_notes,
 )
