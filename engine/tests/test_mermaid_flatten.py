@@ -196,7 +196,7 @@ class SearchEvalRegressionTest(unittest.TestCase):
         )
         results = [
             {
-                "source": "diagrams/mermaid-catalog/standard-data-flow/diagram.mmd",
+                "path": "diagrams/mermaid-catalog/standard-data-flow/diagram.mmd",
                 "chunk_kind": "mermaid_node",
                 "content": content,
             }
@@ -213,7 +213,7 @@ class SearchEvalRegressionTest(unittest.TestCase):
     def test_mermaid_header_satisfies_mermaid_file_expect(self):
         results = [
             {
-                "source": "d.mmd",
+                "path": "d.mmd",
                 "chunk_kind": "mermaid_header",
                 "content": "DFD > subgraphs: Acme, PROC",
             }

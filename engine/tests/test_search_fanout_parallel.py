@@ -94,7 +94,7 @@ class SearchFanoutParallelTests(unittest.TestCase):
         out = self._search()
         self.assertTrue(out["results"])
         for row in out["results"]:
-            self.assertEqual(row["qualified_path"], f"{row['vault']}:{row['source']}")
+            self.assertEqual(row["qualified_path"], f"{row['vault']}:{row['path']}")
 
     def test_workers_run_concurrently_inside_their_own_bind(self):
         real = ops._search_one_vault

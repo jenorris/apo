@@ -105,7 +105,7 @@ class SearchVaultsFanoutTests(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         self.assertEqual(out.get("vaults"), ["alpha", "beta"])
         self.assertNotIn("vault", out)
-        sources = {r["source"] for r in out["results"]}
+        sources = {r["path"] for r in out["results"]}
         vaults_hit = {r["vault"] for r in out["results"]}
         self.assertTrue(any("note-a" in s for s in sources), out)
         self.assertTrue(any("note-b" in s for s in sources), out)

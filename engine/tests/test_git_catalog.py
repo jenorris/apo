@@ -257,7 +257,7 @@ class GitCatalogOpsTest(unittest.TestCase):
         self.assertEqual(filtered["notes"][0]["path"], "catalog.json")
         searched = ops.search("amber relay", ref="feature/demo")
         self.assertTrue(searched["ok"], searched)
-        self.assertEqual(searched["results"][0]["source"], "catalog.json")
+        self.assertEqual(searched["results"][0]["path"], "catalog.json")
 
     def test_ref_catalog_does_not_use_core_writer_connection(self):
         with mock.patch.object(
@@ -404,7 +404,7 @@ class GitCatalogOpsTest(unittest.TestCase):
         feat = ops.search("exclusive", ref="feature/demo", folder="policies")
         self.assertTrue(feat["ok"], feat)
         self.assertEqual(feat.get("source"), "git_ref")
-        sources = {r["source"] for r in feat["results"]}
+        sources = {r["path"] for r in feat["results"]}
         self.assertIn("policies/only-on-feature.md", sources)
         self.assertTrue(all("chunk_hash" not in r for r in feat["results"]))
         follow = ops.read_note("policies/only-on-feature.md", ref="feature/demo")
@@ -415,7 +415,7 @@ class GitCatalogOpsTest(unittest.TestCase):
         self.assertTrue(main["ok"], main)
         self.assertNotIn(
             "policies/only-on-feature.md",
-            {r["source"] for r in main["results"]},
+            {r["path"] for r in main["results"]},
         )
 
     def test_search_notes_ref_rejects_vaults_fanout(self):

@@ -348,8 +348,7 @@ def vault_op(
             "action": "lint",
             "flaws": sliced,
             "counts_by_code": counts,
-            "total_flaws": len(merged_flaws),
-            "flaws_total": len(merged_flaws),  # same key as vault types; total_flaws kept for callers
+            "flaws_total": len(merged_flaws),
             "has_more": (off + len(sliced)) < len(merged_flaws),
             "offset": off,
             "limit": lim,

@@ -563,7 +563,7 @@ def append_note(
         out: dict[str, Any] = {
             "ok": True,
             "path": path,
-            "anchor": anchor_label,
+            "heading": anchor_label,
             "detail": detail,
             "lines_added": max(0, len(merged) - len(lines)),
             "bytes": full.stat().st_size,

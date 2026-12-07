@@ -87,7 +87,7 @@ class SearchContractTests(unittest.TestCase):
         out = ops.search("alpha", limit=5)
         self.assertTrue(out["ok"], out)
         self.assertEqual(out.get("default_exclude"), ["noise/*"])
-        sources = [r["source"] for r in out["results"]]
+        sources = [r["path"] for r in out["results"]]
         self.assertNotIn("noise/log.md", sources)
 
     def test_checker_recognizes_boost_vocab_consumed_by_loader(self):
@@ -114,13 +114,13 @@ class SearchContractTests(unittest.TestCase):
             out = ops.search("alpha", limit=5)
         self.assertTrue(out["ok"], out)
         self.assertNotIn("default_exclude", out)
-        self.assertIn("noise/log.md", [r["source"] for r in out["results"]])
+        self.assertIn("noise/log.md", [r["path"] for r in out["results"]])
 
     def test_env_fallback_without_contract(self):
         with mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", ["noise/*"]):
             out = ops.search("alpha", limit=5)
         self.assertEqual(out.get("default_exclude"), ["noise/*"])
-        self.assertNotIn("noise/log.md", [r["source"] for r in out["results"]])
+        self.assertNotIn("noise/log.md", [r["path"] for r in out["results"]])
 
     def test_folder_scoped_skips_default_exclude(self):
         _write_search_contract(self.vault, ["noise/*"])
@@ -128,7 +128,7 @@ class SearchContractTests(unittest.TestCase):
         out = ops.search("alpha", folder="noise", limit=5)
         self.assertTrue(out["ok"], out)
         self.assertNotIn("default_exclude", out)
-        self.assertIn("noise/log.md", [r["source"] for r in out["results"]])
+        self.assertIn("noise/log.md", [r["path"] for r in out["results"]])
 
     def test_folder_exclude_from_contract(self):
         rel = search_contract.SEARCH_CONTRACT_REL
@@ -153,7 +153,7 @@ class SearchContractTests(unittest.TestCase):
         out = ops.search("alpha", folder="noise", limit=5)
         self.assertTrue(out["ok"], out)
         self.assertEqual(out.get("default_exclude"), ["noise/log.md"])
-        sources = [r["source"] for r in out["results"]]
+        sources = [r["path"] for r in out["results"]]
         self.assertNotIn("noise/log.md", sources)
         self.assertEqual(sources, [])
 
@@ -181,7 +181,7 @@ class SearchContractTests(unittest.TestCase):
         out = ops.search("alpha confluence", folder="noise", limit=5)
         self.assertTrue(out["ok"], out)
         self.assertNotIn("default_exclude", out)
-        self.assertIn("noise/log.md", [r["source"] for r in out["results"]])
+        self.assertIn("noise/log.md", [r["path"] for r in out["results"]])
 
     def test_history_browse_inherits_vault_default_exclude(self):
         _write_search_contract(self.vault, ["noise/*"])
@@ -277,7 +277,7 @@ class SearchContractFanoutTests(unittest.TestCase):
         by_vault = out.get("default_exclude_by_vault") or {}
         self.assertEqual(by_vault.get("alpha"), ["inbox/*"])
         self.assertNotIn("beta", by_vault)
-        paths = {r["source"] for r in out["results"]}
+        paths = {r["path"] for r in out["results"]}
         self.assertTrue(any("inbox/daily" in s for s in paths), out)
         self.assertTrue(any("note-a" in s for s in paths), out)
 

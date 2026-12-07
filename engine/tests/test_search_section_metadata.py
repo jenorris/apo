@@ -64,7 +64,7 @@ class SearchSectionMetadataTest(unittest.TestCase):
     def test_search_hit_includes_bytes_no_lines(self):
         out = ops.search("one", limit=5)
         self.assertTrue(out["ok"], out)
-        hit = next(r for r in out["results"] if r["source"] == "dup.md")
+        hit = next(r for r in out["results"] if r["path"] == "dup.md")
         self.assertGreater(hit["file_bytes"], 0)
         self.assertGreater(hit["section_bytes"], 0)
         self.assertNotIn("start_line", hit)
@@ -99,9 +99,9 @@ class SearchSectionMetadataTest(unittest.TestCase):
 
     def test_duplicate_headings_distinct_hashes(self):
         out = ops.search("one", limit=5)
-        one_hit = next(r for r in out["results"] if r["source"] == "dup.md")
+        one_hit = next(r for r in out["results"] if r["path"] == "dup.md")
         out2 = ops.search("two", limit=5)
-        two_hit = next(r for r in out2["results"] if r["source"] == "dup.md")
+        two_hit = next(r for r in out2["results"] if r["path"] == "dup.md")
         self.assertNotEqual(one_hit["chunk_hash"], two_hit["chunk_hash"])
         self.assertIn("one", ops.read_note("", chunk_hash=one_hit["chunk_hash"], force=True)["content"])
         self.assertIn("two", ops.read_note("", chunk_hash=two_hit["chunk_hash"], force=True)["content"])

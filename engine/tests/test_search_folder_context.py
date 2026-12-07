@@ -72,7 +72,7 @@ class SearchFolderContextTest(unittest.TestCase):
 
     def test_hit_under_described_folder_carries_context(self):
         out = ops.search("gribblefrotz", hybrid=False, limit=10)
-        rows = {r["source"]: r for r in out["results"]}
+        rows = {r["path"]: r for r in out["results"]}
         self.assertEqual(
             rows["changelog/note.md"]["folder_context"], "dated log of machine changes"
         )
@@ -84,24 +84,24 @@ class SearchFolderContextTest(unittest.TestCase):
             self.assertNotIn("path_context", row)
             self.assertNotIn("qualified_path", row)
         explained = ops.search("gribblefrotz", hybrid=False, limit=10, explain=True)
-        rows = {r["source"]: r for r in explained["results"]}
+        rows = {r["path"]: r for r in explained["results"]}
         self.assertIn("path_context", rows["changelog/note.md"])
 
     def test_hit_outside_any_described_folder_has_no_context_key(self):
         out = ops.search("gribblefrotz", hybrid=False, limit=10)
-        rows = {r["source"]: r for r in out["results"]}
+        rows = {r["path"]: r for r in out["results"]}
         self.assertNotIn("folder_context", rows["no-layout.md"])
 
     def test_layout_cache_reflects_contract_edits(self):
         out = ops.search("gribblefrotz", hybrid=False, limit=10)
-        rows = {r["source"]: r for r in out["results"]}
+        rows = {r["path"]: r for r in out["results"]}
         self.assertIn("folder_context", rows["changelog/note.md"])
 
         (self.vault / "system" / "contracts" / "usage-contract.schema.yaml").write_text(
             "layout: {}\n", encoding="utf-8"
         )
         out2 = ops.search("gribblefrotz", hybrid=False, limit=10)
-        rows2 = {r["source"]: r for r in out2["results"]}
+        rows2 = {r["path"]: r for r in out2["results"]}
         self.assertNotIn("folder_context", rows2["changelog/note.md"])
 
 
