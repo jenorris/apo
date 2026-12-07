@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
+from apo_engine import deprecations
 from apo_engine import core, okf as apo_okf, vaults
 from apo_engine.agent_args import resolve_body_text
 from apo_engine.atomic_io import atomic_write_text, note_write_lock
@@ -132,6 +133,15 @@ def _write_body_args_provided(
     return False
 
 
+def _blind_overwrite_refusal(existed: bool, mtime: Any, *hashes: Any) -> dict[str, Any] | None:
+    """Under APO_STRICT_DEPRECATIONS=1, refuse a blind overwrite as 1.0 will."""
+    from apo_engine import deprecations
+
+    if existed and mtime is None and not any((h or "").strip() for h in hashes) and deprecations.strict_mode():
+        return deprecations.refusal("write_note.blind_overwrite")
+    return None
+
+
 def _join_warning(out: dict[str, Any], text: str) -> str:
     """Add ``text`` to a reply's warning without dropping one already there."""
     prior = out.get("warning")
@@ -152,6 +162,7 @@ def write_note(
     expected_content_hash: str | None = None,
     vault: str = "",
     ref: str = "",
+    overwrite: bool = False,
 ) -> dict[str, Any]:
     bad = _reject_if_ref(ref, tool="write_note")
     if bad:
@@ -247,6 +258,9 @@ def write_note(
             ):
                 return guard
             existed = full.exists()
+            if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_mtime, expected_frontmatter_hash,
+                                                   expected_body_hash, expected_content_hash)):
+                return blind
             if io_err := _write_atomic(full, content, path):
                 return io_err
             # Enqueue every valid JSON change. The indexer catalogs objects and
@@ -262,12 +276,13 @@ def write_note(
                 "catalog_format": "json",
                 "tip": "raw catalog write (no OKF frontmatter wrapper)",
             }
-            if existed and expected_mtime is None and not any(
+            if existed and not overwrite and expected_mtime is None and not any(
                 (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
             ):
+                deprecations.mark(out, "write_note.blind_overwrite", tool="write_note")
                 out["warning"] = _join_warning(out,
                     "overwrote an existing catalog without expected_mtime: a concurrent edit would have "
-                    "been lost. Pass the mtime from read_note, or patch_note set_field for one key. "
+                    "been lost. Pass the mtime from read_note, overwrite=true to replace on purpose, or patch_note set_field for one key. "
                     "A later release refuses blind overwrites."
                 )
             if not isinstance(json_value, dict):
@@ -300,6 +315,9 @@ def write_note(
             return guard
 
         existed = full.exists()
+        if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_mtime, expected_frontmatter_hash,
+                                               expected_body_hash, expected_content_hash)):
+            return blind
         parts = Path(path.replace("\\", "/")).parts
         new_top = len(parts) > 1 and not (root / parts[0]).exists()
 
@@ -349,14 +367,15 @@ def write_note(
             out = _attach_tip(
                 out, f"write_note: used {alias_key}= alias; prefer content="
             )
-        if existed and expected_mtime is None and not any(
+        if existed and not overwrite and expected_mtime is None and not any(
             (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
         ):
             # Deprecation step: a later release refuses this. Callers that mean to
             # replace the note pass the mtime from their read (or use patch_note).
+            deprecations.mark(out, "write_note.blind_overwrite", tool="write_note")
             out["warning"] = _join_warning(out,
                 "overwrote an existing note without expected_mtime: a concurrent edit would "
-                "have been lost. Pass the mtime from read_note, or use patch_note/append_note "
+                "have been lost. Pass the mtime from read_note, overwrite=true to replace on purpose, or use patch_note/append_note "
                 "for part of a note. A later release refuses blind overwrites."
             )
         return out
@@ -1017,7 +1036,7 @@ def patch_note(
     path: str,
     ops: list[Any],
     *,
-    strict: bool = False,
+    strict: bool | None = None,
     dry_run: bool = False,
     verbose: bool = False,
     expected_mtime: float | None = None,
@@ -1030,6 +1049,13 @@ def patch_note(
     bad = _reject_if_ref(ref, tool="patch_note")
     if bad:
         return bad
+    from apo_engine import deprecations
+
+    # strict=None is "the default": best-effort in 0.45, strict in 1.0 (and under
+    # APO_STRICT_DEPRECATIONS=1). An explicit strict=False keeps best-effort.
+    strict_by_default = strict is None
+    if strict is None:
+        strict = deprecations.strict_mode()
     try:
         b, path = _resolve_binding_and_rel(path, vault, write=True)
         root = b.resolved().root
@@ -1241,6 +1267,10 @@ def patch_note(
             }
             if result.error.get("op_index") is not None:
                 out["op_index"] = result.error["op_index"]
+            if out["partial"] and strict_by_default:
+                deprecations.mark(out, "patch_note.partial_default", tool="patch_note")
+        if any("in frontmatter (body_only" in str(r.get("detail") or "") for r in result.results):
+            deprecations.mark(out, "replace_text.frontmatter_default", tool="patch_note")
         out.update(okf_meta)
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(out, to_write)
@@ -1279,6 +1309,10 @@ def _all_place_ops(ops: list[Any]) -> bool:
     return True
 
 
+def _mark_place(out: dict[str, Any]) -> dict[str, Any]:
+    return deprecations.mark(out, "patch_note.place_op", tool="patch_note") if out.get("ok") else out
+
+
 def _dispatch_place_op(
     op: dict[str, Any],
     *,
@@ -1305,7 +1339,7 @@ def _dispatch_place_op(
     fields = op.get("fields")
     if fields is not None and not isinstance(fields, dict):
         return _err(error="bad_request", message="place op fields must be an object")
-    return place_note(
+    return _mark_place(place_note(
         src,
         dst,
         overwrite=bool(op.get("overwrite")),
@@ -1313,7 +1347,7 @@ def _dispatch_place_op(
         expected_mtime=expected_mtime,
         vault=vault,
         allow_cross_vault=bool(op.get("allow_cross_vault")),
-    )
+    ))
 
 
 def patch_entry(
@@ -1321,7 +1355,7 @@ def patch_entry(
     path: str = "",
     ops: list[Any] | None = None,
     items: list[Any] | None = None,
-    strict: bool = False,
+    strict: bool | None = None,
     dry_run: bool = False,
     verbose: bool = False,
     expected_mtime: float | None = None,
@@ -1421,7 +1455,7 @@ def patch_entry(
 def patch_notes(
     items: list[Any],
     *,
-    strict: bool = False,
+    strict: bool | None = None,
     dry_run: bool = False,
     verbose: bool = False,
     vault: str = "",

@@ -36,6 +36,7 @@ KNOWN_ELIGIBILITY_KEYS = frozenset(
 )
 
 ARCHIVAL_CONTRACT_CANDIDATES = (
+    Path("system") / "contracts" / "archival-contract.yaml",  # 0.45 name (contract instance, not a schema)
     Path("system") / "contracts" / "archival-contract.schema.yaml",
     Path("system") / "config" / "archival-contract.schema.yaml",
 )

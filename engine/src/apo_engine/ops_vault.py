@@ -172,6 +172,7 @@ def vault_op(
     max_nodes: int | None = 500,
     op: str = "",
     confirm: bool = False,
+    _route: str = "vault",
 ) -> dict[str, Any]:
     """Vault management: list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | clone | export | grammar.
 
@@ -362,6 +363,10 @@ def vault_op(
             out["warning"] = "; ".join(warnings)
         if tips:
             out["tip"] = "; ".join(dict.fromkeys(tips))
+        if fix and _route == "vault":
+            from apo_engine import deprecations
+
+            deprecations.mark(out, "vault.lint_fix", tool="vault")
         return out
 
     if act == "grammar":
@@ -462,7 +467,7 @@ def vault_op(
         if not dry_run:
             for rel in copied:
                 _enqueue_index(dst_b, dst_root / rel)
-        return {
+        out = {
             "ok": True,
             "action": "clone",
             "from": src_b.name,
@@ -471,6 +476,11 @@ def vault_op(
             "copied": copied,
             "skipped_existing": skipped,
         }
+        if _route == "vault":
+            from apo_engine import deprecations
+
+            deprecations.mark(out, "vault.clone", tool="vault")
+        return out
 
     try:
         default_name, bindings = _load_bindings()

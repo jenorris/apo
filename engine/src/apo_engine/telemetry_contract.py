@@ -30,6 +30,7 @@ KNOWN_TOP_KEYS = frozenset(
 KNOWN_ALLOW_KEYS = frozenset({"dimensions", "paths", "headings", "chunk_hash"})
 
 TELEMETRY_CONTRACT_CANDIDATES = (
+    Path("system") / "contracts" / "telemetry-contract.yaml",  # 0.45 name (contract instance, not a schema)
     Path("system") / "contracts" / "telemetry-contract.schema.yaml",
     Path("system") / "config" / "telemetry-contract.schema.yaml",
 )

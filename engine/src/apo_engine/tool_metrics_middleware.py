@@ -133,10 +133,15 @@ class ToolMetricsMiddleware(Middleware):
         context: MiddlewareContext[Any],
         call_next: CallNext[Any, Any],
     ) -> Any:
+        raw_name = _tool_name(context)
+        if raw_name and canonical_tool(raw_name) != raw_name:
+            from apo_engine import deprecations
+
+            deprecations.record("mcp.tool_alias", tool=raw_name, surface="mcp")
         if not tool_metrics.metrics_enabled():
             return await call_next(context)
 
-        tool = canonical_tool(_tool_name(context)) or "?"
+        tool = canonical_tool(raw_name) or "?"
         if tool in _SKIP_METRICS_TOOLS:
             return await call_next(context)
 

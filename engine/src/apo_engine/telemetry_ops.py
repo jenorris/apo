@@ -174,6 +174,10 @@ def vault_stats(
     st = backend.status()
     eff["metrics_path"] = st.get("path") or str(mb.resolve_store_config(vault_root).path)
     eff["store"] = {"backend": st.get("backend") or "embedded", "path": eff["metrics_path"]}
+    from apo_engine import deprecations
+
+    # 0.45 → 1.0 soak: calls that relied on behaviour 1.0 removes (docs/release-1.0.md).
+    eff["deprecations"] = deprecations.counts(window)
     return eff
 
 

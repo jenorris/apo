@@ -21,6 +21,7 @@ KNOWN_DIAGRAM_RULE_KEYS = frozenset(
 )
 
 MERMAID_CONTRACT_CANDIDATES = (
+    Path("system") / "contracts" / "mermaid-contract.yaml",  # 0.45 name (contract instance, not a schema)
     Path("system") / "contracts" / "mermaid-contract.schema.yaml",
     Path("system") / "config" / "mermaid-contract.schema.yaml",
 )

@@ -35,6 +35,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -98,22 +99,73 @@ def format_types(rep: dict) -> str:
     return "\n".join(out)
 
 
-def apo_call(tool: str, args: dict) -> dict:
+_MCP_URL = os.environ.get("APO_MCP_URL") or os.environ.get("APO_SERVER_URL") or "http://127.0.0.1:8878/mcp"
+_http_session: dict = {}
+
+
+def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | None]:
+    """One MCP message, POSTed as JSON to the engine's HTTP endpoint (stdlib only)."""
+    import urllib.request
+
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    token = os.environ.get("APO_MCP_TOKEN") or os.environ.get("APO_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if session:
+        headers["Mcp-Session-Id"] = session
+    req = urllib.request.Request(_MCP_URL, data=json.dumps(payload).encode(), headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        sid = resp.headers.get("Mcp-Session-Id") or session
+        body = resp.read().decode("utf-8", "replace")
+        if "event-stream" in (resp.headers.get("Content-Type") or ""):
+            datas = [ln[5:].strip() for ln in body.splitlines() if ln.startswith("data:")]
+            body = datas[-1] if datas else ""
+    return (json.loads(body) if body.strip() else None), sid
+
+
+def _http_tool_text(tool: str, args: dict) -> str:
+    """The text a tools/call returns, over HTTP, when apo-remote isn't installed."""
+    import urllib.error
+
     try:
-        proc = subprocess.run(
-            [APO_BIN, "call", tool, "--args", json.dumps(args)],
-            capture_output=True, text=True, timeout=120,
-        )
-    except FileNotFoundError as e:
-        raise ApoError(f"{APO_BIN} not found — build it with `just client-install` in the Apo repo") from e
-    except subprocess.TimeoutExpired as e:
-        raise ApoError(f"apo {tool} timed out") from e
-    out = proc.stdout.strip()
-    if proc.returncode != 0 and not out:
-        raise ApoError(f"apo {tool} failed: {proc.stderr.strip()[:500]}")
+        if "id" not in _http_session:
+            _, sid = _http_post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-03-26", "capabilities": {},
+                "clientInfo": {"name": "apo-cli", "version": VERSION}}}, None)
+            _http_post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
+            _http_session["id"] = sid
+        reply, _ = _http_post({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                               "params": {"name": tool, "arguments": args}}, _http_session["id"])
+    except (urllib.error.URLError, OSError) as e:
+        raise ApoError(f"cannot reach the Apo engine at {_MCP_URL}: {e}") from e
+    if not reply:
+        raise ApoError(f"apo {tool}: empty response")
+    if "error" in reply:
+        raise ApoError(str(reply["error"].get("message") or reply["error"]))
+    content = (reply.get("result") or {}).get("content") or []
+    return content[0].get("text", "") if content else ""
+
+
+def apo_call(tool: str, args: dict) -> dict:
+    """Call an engine tool: through apo-remote when installed, else over HTTP directly."""
+    if shutil.which(APO_BIN):
+        try:
+            proc = subprocess.run(
+                [APO_BIN, "call", tool, "--args", json.dumps(args)],
+                capture_output=True, text=True, timeout=120,
+            )
+        except subprocess.TimeoutExpired as e:
+            raise ApoError(f"apo {tool} timed out") from e
+        out = proc.stdout.strip()
+        if proc.returncode != 0 and not out:
+            raise ApoError(f"apo {tool} failed: {proc.stderr.strip()[:500]}")
+    else:
+        out = _http_tool_text(tool, args).strip()
     try:
         data = json.loads(out)
     except json.JSONDecodeError as e:
+        if out and not out.startswith(("{", "[")):  # engine validation errors come back as text
+            raise ApoError(out[:500]) from e
         raise ApoError(f"apo {tool}: unreadable response: {out[:300]}") from e
     if isinstance(data, str):  # engine validation errors come back as a bare string
         raise ApoError(data)
@@ -278,7 +330,7 @@ class Ops:
         for h in hits:
             head = f" › {h['heading']}" if h.get("heading") else ""
             snip = " ".join((h.get("content") or "").split())
-            lines.append(f"- {h['source']}{head}\n  {snip}")
+            lines.append(f"- {h.get('path') or h.get('source')}{head}\n  {snip}")
         return "\n".join(lines)
 
     def read(self, path: str, heading: str | None = None, outline: bool = False,
@@ -577,27 +629,19 @@ class Ops:
             where = f" under '{heading}'" if heading else ""
             raise ApoError(f"'{find}' not found in {rel}{where}" + (" (matching is case-sensitive; ignore_case / -i turns that off)" if not ignore_case else ""))
         what = f"replaced '{find}' → '{replace}'"
-        if not heading:
-            # The engine's unscoped replace_text runs over the whole file, frontmatter
-            # included. This CLI never edits frontmatter, so when the text also appears
-            # there, replace in the body here and write the frontmatter back unchanged.
-            raw, raw_mtime = self._raw(rel)
-            fm, body = split_frontmatter(raw or "")
-            if any(v in fm for v in variants):
-                for variant, n in variants.items():
-                    body = body.replace(variant, replace, n if all else 1)
-                    if not all:
-                        break
-                return self._write(rel, "write_note", {"content": fm + body}, what, based_on=raw_mtime)
+        # The engine counts and scopes: "all" replaces every occurrence, and an
+        # unscoped replace is body-only, so frontmatter is never edited here.
         ops = []
-        for variant, n in variants.items():
-            op = {"op": "replace_text", "find": variant, "replace": replace, "count": n if all else 1}
+        for variant in variants:
+            op = {"op": "replace_text", "find": variant, "replace": replace, "count": "all" if all else 1}
             if heading:
                 op["scope"] = {"heading": heading}
+            else:
+                op["body_only"] = True
             ops.append(op)
             if not all:
                 break
-        return self._write(rel, "patch_note", {"ops": ops}, what)
+        return self._write(rel, "patch_note", {"ops": ops, "strict": True}, what)
 
     def rewrite_section(self, path: str, heading: str, text: str) -> str:
         rel = self.s.rel(path)
@@ -609,7 +653,7 @@ class Ops:
         if re.match(r"^#{1,6}\s", body):
             raise ApoError("text must be the section body only, without the heading line")
         op = {"op": "replace_section", "heading": heading, "text": body}
-        return self._write(rel, "patch_note", {"ops": [op]}, f"rewrote section '{heading}'")
+        return self._write(rel, "patch_note", {"ops": [op], "strict": True}, f"rewrote section '{heading}'")
 
     def _scope_text(self, rel: str, heading: str | None) -> str:
         args = {"vault": self.s.vault, "path": rel, "fields": []}

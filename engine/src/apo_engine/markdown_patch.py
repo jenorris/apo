@@ -500,58 +500,64 @@ def apply_append(
     return merged, f"appended {len(block)} line(s) under {label} ({position})"
 
 
+def _frontmatter_line_count(lines: list[str]) -> int:
+    """Lines a leading ``---`` frontmatter block occupies (0 when none)."""
+    if not lines or lines[0].strip() != "---":
+        return 0
+    for i in range(1, len(lines)):
+        if lines[i].strip() in ("---", "..."):
+            return i + 1
+    return 0
+
+
 def apply_replace_text(
     lines: list[str],
     find: str,
     replace: str,
     *,
-    count: int = 1,
+    count: int | str = 1,
     scope_heading: str | None = None,
+    body_only: bool = False,
 ) -> tuple[list[str], str]:
+    """Replace ``find`` exactly ``count`` times (``"all"``: every occurrence).
+
+    Scoped to a section with ``scope_heading``; otherwise the whole file, or only
+    the body with ``body_only``. An unscoped replace that changes frontmatter says
+    so in its detail (1.0 makes body-only the default).
+    """
     if find == "":
         raise PatchError("invalid_op", "replace_text requires a non-empty find")
-    if count < 1:
+    if count != "all" and (not isinstance(count, int) or count < 1):
         raise PatchError(
             "invalid_op",
-            f"replace_text count must be >= 1 (got {count}); "
-            "count is the exact number of replacements, there is no replace-all value",
+            f"replace_text count must be >= 1 or \"all\" (got {count!r}); "
+            "a number is the exact count of replacements",
         )
+    preview = find if len(find) <= 80 else find[:77] + "..."
     if scope_heading:
         section = find_section(lines, scope_heading, exact_only=True)
-        segment = "\n".join(lines[section.body_start : section.body_end])
-        if find not in segment:
-            preview = find if len(find) <= 80 else find[:77] + "..."
-            raise PatchError(
-                "match_not_found",
-                f"text not found in section {scope_heading!r} (find={preview!r}); "
-                "re-read with read_note(path, heading=…) and retry replace_text",
-            )
-        occurrences = segment.count(find)
-        if count > occurrences:
-            raise PatchError(
-                "match_not_found",
-                f"expected {count} replacement(s), found {occurrences} in section {scope_heading!r}",
-            )
-        new_segment = segment.replace(find, replace, count)
-        new_lines = new_segment.split("\n")
-        merged = lines[: section.body_start] + new_lines + lines[section.body_end :]
-        return merged, f"replaced {count} occurrence(s) in {scope_heading!r}"
-
-    whole = "\n".join(lines)
-    if find not in whole:
-        preview = find if len(find) <= 80 else find[:77] + "..."
-        raise PatchError(
-            "match_not_found",
-            f"text not found in note (find={preview!r}); re-read with read_note and retry",
-        )
-    occurrences = whole.count(find)
-    if count > occurrences:
-        raise PatchError(
-            "match_not_found",
-            f"expected {count} replacement(s), found {occurrences} in note",
-        )
-    new_whole = whole.replace(find, replace, count)
-    return new_whole.split("\n"), f"replaced {count} occurrence(s)"
+        lo, hi, where = section.body_start, section.body_end, f"section {scope_heading!r}"
+    else:
+        lo = _frontmatter_line_count(lines) if body_only else 0
+        hi, where = len(lines), ("note body" if body_only else "note")
+    segment = "\n".join(lines[lo:hi])
+    occurrences = segment.count(find)
+    if not occurrences:
+        hint = "read_note(path, heading=…)" if scope_heading else "read_note"
+        raise PatchError("match_not_found", f"text not found in {where} (find={preview!r}); re-read with {hint} and retry")
+    n = occurrences if count == "all" else count
+    if n > occurrences:
+        raise PatchError("match_not_found", f"expected {n} replacement(s), found {occurrences} in {where}")
+    new_lines = segment.replace(find, replace, n).split("\n")
+    merged = lines[:lo] + new_lines + lines[hi:]
+    detail = f"replaced {n} occurrence(s)" + (f" in {scope_heading!r}" if scope_heading else "")
+    if not scope_heading and not body_only:
+        fm = _frontmatter_line_count(lines)
+        in_fm = "\n".join(lines[:fm]).count(find) if fm else 0
+        if in_fm and merged[:fm] != lines[:fm]:
+            detail += (f"; {min(in_fm, n)} in frontmatter (body_only=true leaves frontmatter alone; "
+                       "1.0 makes that the default)")
+    return merged, detail
 
 
 def apply_replace_section(lines: list[str], heading: str, text: str) -> tuple[list[str], str]:
@@ -643,8 +649,9 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
             lines,
             str(find),
             str(op.get("replace", "")),
-            count=int(op.get("count", 1)),
+            count=op.get("count", 1) if op.get("count", 1) == "all" else int(op.get("count", 1)),
             scope_heading=_scope_heading_from_op(op),
+            body_only=bool(op.get("body_only")),
         )
     if kind == "replace_section":
         heading = _target_heading_from_op(op)

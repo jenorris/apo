@@ -421,6 +421,17 @@ def _exec_remote(argv: list[str]) -> int:
     return 0  # pragma: no cover - execvp does not return on success
 
 
+def _cmd_contracts(args) -> int:
+    """Rename system/contracts/<id>.schema.yaml to <id>.yaml (old names stay readable)."""
+    from pathlib import Path as _P
+
+    from apo_engine.vault_contracts import migrate_contract_names
+
+    out = migrate_contract_names(_P(args.vault_path).expanduser(), apply=args.apply)
+    print(json.dumps(out, indent=2))
+    return 0 if out.get("ok") else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args_in = sys.argv[1:] if argv is None else list(argv)
     if args_in and args_in[0] in REMOTE_VERBS:
@@ -578,6 +589,12 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     pd.set_defaults(func=_cmd_desk_project)
+
+    pc = sub.add_parser("contracts", help="vault contract files: migrate to the 0.45 names")
+    pc.add_argument("action", choices=["migrate"])
+    pc.add_argument("--vault-path", required=True, help="vault root")
+    pc.add_argument("--apply", action="store_true", help="rename (default: dry run)")
+    pc.set_defaults(func=_cmd_contracts)
 
     from . import okf_cli
 

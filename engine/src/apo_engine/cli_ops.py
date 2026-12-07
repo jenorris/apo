@@ -121,6 +121,7 @@ def _exit_code(result: dict[str, Any]) -> int:
 
 def _print_json(result: dict[str, Any]) -> None:
     print(json.dumps(result, indent=2, default=str))
+    # Deprecation codes reach stderr through the apo.deprecation logger (once per code).
 
 
 def _raw_text(path: str, vault: str) -> str:
@@ -383,6 +384,7 @@ def _cmd_write(args: argparse.Namespace) -> int:
         expected_body_hash=args.expected_body_hash,
         expected_content_hash=args.expected_content_hash,
         vault=args.vault,
+        overwrite=args.overwrite,
     )
     _diffed_mutation(args.path, args.vault, False, result, before, no_diff=args.no_diff)
     return _emit("write", result, args)
@@ -561,6 +563,7 @@ def _cmd_history(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     global _INVOKED_AT
+    os.environ.setdefault("APO_SURFACE", "cli")  # deprecation counts by surface
     _INVOKED_AT = time.perf_counter()
     p = argparse.ArgumentParser(
         prog="apo-local",
@@ -634,6 +637,8 @@ def main(argv: list[str] | None = None) -> int:
     pw.add_argument("--expected-body-hash", default=None)
     pw.add_argument("--expected-content-hash", default=None)
     pw.add_argument("--no-diff", action="store_true", help="skip the before/after read used to print a diff")
+    pw.add_argument("--overwrite", action="store_true",
+                    help="replace an existing note without --expected-mtime (1.0 requires one of the two)")
     pw.set_defaults(func=_cmd_write)
 
     pa = sub.add_parser("append", parents=[common], help="append text to a note (session log / History)")
@@ -659,7 +664,10 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="batch mode: JSON array of {path, ops, expected_mtime?} ('-' for stdin, '@file' for a file); XOR path+ops",
     )
-    pp.add_argument("--strict", action="store_true")
+    pp.add_argument("--strict", dest="strict", action="store_const", const=True, default=None,
+                    help="apply all ops or none (the 1.0 default)")
+    pp.add_argument("--no-strict", dest="strict", action="store_const", const=False,
+                    help="best-effort: apply the ops that succeed (today's default)")
     pp.add_argument("--dry-run", action="store_true")
     pp.add_argument("--verbose", action="store_true")
     pp.add_argument("--expected-mtime", type=float, default=None)

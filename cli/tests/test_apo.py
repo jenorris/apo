@@ -260,6 +260,7 @@ class InsertTest(unittest.TestCase):
             self.ops.insert("n.md", "x", heading="H")
 
 
+@needs_engine
 class ReplaceFrontmatterTest(unittest.TestCase):
     """An unscoped replace never edits frontmatter, even when the text appears there."""
 
@@ -277,9 +278,11 @@ class ReplaceFrontmatterTest(unittest.TestCase):
                 return {"content": A.strip_frontmatter(self.note)}
             if tool == "write_note":
                 self.note = args["content"]
-            elif tool == "patch_note":
-                for op in args["ops"]:  # mimic the engine: whole file, frontmatter included
-                    self.note = self.note.replace(op["find"], op["replace"], op["count"])
+            elif tool == "patch_note":  # the real engine patch logic (body_only, count "all")
+                r = MP.apply_patch(self.note, args["ops"], strict=bool(args.get("strict")))
+                if not r.ok:
+                    raise A.ApoError(r.error["message"])
+                self.note = r.content
             return {"ok": True}
 
         self._orig = A.apo_call
@@ -294,8 +297,12 @@ class ReplaceFrontmatterTest(unittest.TestCase):
         self.assertIn("+<x:0.8>", out)
         self.assertIn('activation: "<x:1.0>"', self.note)
         self.assertIn("\n<x:0.8>\n", self.note)
-        self.assertEqual(self.calls[-2][0], "write_note")
-        self.assertEqual(self.calls[-2][1]["expected_mtime"], 1.0)
+        tool, args = self.calls[-2]
+        self.assertEqual(tool, "patch_note")  # one guarded engine call, no whole-note rewrite
+        self.assertTrue(args["ops"][0]["body_only"])
+        self.assertEqual(args["ops"][0]["count"], "all")
+        self.assertTrue(args["strict"])
+        self.assertEqual(args["expected_mtime"], 1.0)
 
     def test_text_only_in_body_uses_engine_replace(self):
         self.ops.replace_text("n.md", "# Rain", "# Storm")
@@ -688,6 +695,28 @@ class ComputedFieldsTest(unittest.TestCase):
         self.assertNotIn("metadata.json", out)
         self.assertIn("1 note(s)", self.ops.list_notes("loras", "BAR", ["activation"]))
         self.assertIn("No notes", self.ops.list_notes("loras", "nothing"))
+
+
+class TransportTest(unittest.TestCase):
+    def test_http_used_when_apo_remote_is_missing(self):
+        orig_bin, orig_http = A.APO_BIN, A._http_tool_text
+        A.APO_BIN = "/nonexistent/apo-remote"
+        A._http_tool_text = lambda tool, args: json.dumps({"ok": True, "via": "http", "tool": tool})
+        try:
+            self.assertEqual(A.apo_call("read_note", {"path": "x"})["via"], "http")
+        finally:
+            A.APO_BIN, A._http_tool_text = orig_bin, orig_http
+
+    def test_text_error_over_http_is_an_apo_error(self):
+        orig_bin, orig_http = A.APO_BIN, A._http_tool_text
+        A.APO_BIN = "/nonexistent/apo-remote"
+        A._http_tool_text = lambda tool, args: "read_note does not accept argument 'x'"
+        try:
+            with self.assertRaises(A.ApoError) as e:
+                A.apo_call("read_note", {"x": 1})
+            self.assertIn("does not accept", str(e.exception))
+        finally:
+            A.APO_BIN, A._http_tool_text = orig_bin, orig_http
 
 
 class McpTest(unittest.TestCase):
