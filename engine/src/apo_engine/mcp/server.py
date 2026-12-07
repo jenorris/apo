@@ -351,7 +351,7 @@ def _delete_note_sync(
     return apo_ops.delete_note(path, vault=vault, expected_mtime=expected_mtime)
 
 
-def _memory_status_sync() -> dict:
+def _status_sync() -> dict:
     vaults: dict[str, Any] = {}
     for name, v in VAULTS.items():
         info: dict[str, Any] = {
@@ -401,7 +401,7 @@ def _list_refs_admin(params: dict[str, Any], *, vault: str = "") -> dict:
 def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     """Delegates the actual mechanic to ``ops.reindex`` (shared with ``apo-engine index``);
     this wrapper only keeps the server's per-process ``VAULTS[...].deferred`` bookkeeping
-    (used by ``memory_status``) in sync with whichever queue got signaled/drained."""
+    (used by ``status``) in sync with whichever queue got signaled/drained."""
     mode = str(params.get("mode") or "flush").strip().lower()
     v_name = vault or str(params.get("vault") or "")
     if mode not in ("flush", "rebuild"):
@@ -432,16 +432,9 @@ def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     return out
 
 
-def _memory_status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
-    del vault
-    from apo_engine import deprecations
-
-    return deprecations.mark(_memory_status_sync(), "apo_admin.memory_status", tool="apo_admin")
-
-
 def _status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
     del vault
-    return _memory_status_sync()
+    return _status_sync()
 
 
 def _lint_fix_admin(params: dict[str, Any], *, vault: str = "") -> dict:
@@ -488,7 +481,6 @@ def _reload_config_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
 
 _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
     "reload_config": _reload_config_admin,
-    "memory_status": _memory_status_admin,
     "status": _status_admin,
     "lint_fix": _lint_fix_admin,
     "vault_clone": _vault_clone_admin,
@@ -1203,9 +1195,8 @@ def note_resource(vault: str, path: str) -> str:
 
 
 @mcp.resource("apo://vaults", mime_type="application/json")
-@mcp.resource("memory://vaults", mime_type="application/json")  # deprecated name; removed in 1.0
 def vaults_resource() -> dict:
-    """Registered vaults (roots, collections, top-level dirs) via memory://vaults."""
+    """Registered vaults (roots, collections, top-level dirs)."""
     return {
         "default_vault": DEFAULT_VAULT,
         "vaults": {

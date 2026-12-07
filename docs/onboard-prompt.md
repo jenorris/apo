@@ -21,7 +21,7 @@ Apo is a local MCP memory engine: files on disk are source of truth; sqlite-vec 
 2. **Preserve existing conventions.** Infer from this vault. Only propose Apo-shaped habits (search→anchor writes, check `ok`, folder=, deferred reindex) that fit what is already here.
 3. **Do not import PARA/OKF/thread rotations or a canned contract** unless this vault already uses them, or I explicitly ask for a template from `docs/contracts/` (e.g. PARA, llm-wiki, OKF bundle).
 4. **One vault.** Ignore multi-tenant / gateway product framing.
-5. If Apo MCP is available: smoke with `filter_notes` / `history` / one `search_notes`. Confirm vault paths via `memory://vaults` or a known note `read_note`. If writes return a watcher `warning`, check with `just watch-status` or `apo_admin(action=invoke, name=memory_status)`.
+5. If Apo MCP is available: smoke with `filter_notes` / `history` / one `search_notes`. Confirm vault paths via `apo://vaults` or a known note `read_note`. If writes return a watcher `warning`, check with `just watch-status` or `apo_admin(action=invoke, name=status)`.
 6. If I asked for a contract template: read that template’s **Behaviors** section and fold them into Draft A (especially consequential-turn writes, adapted to *that* layout). Encode lasting machine rules in the vault (`system/config/…`), not only in chat.
 
 ### Phase 1 — Discover (read-only)
@@ -83,7 +83,7 @@ Label drafts clearly as PROPOSED. Do not write them yet.
 ### Phase 4 — Apply (only after I say yes)
 
 1. Write approved drafts (surgical edits; no drive-by cleanup).
-2. Re-check with `just watch-status` and a real `search_notes` query (or `apo_admin(action=invoke, name=memory_status)` for index health).
+2. Re-check with `just watch-status` and a real `search_notes` query (or `apo_admin(action=invoke, name=status)` for index health).
 3. Summarize what changed and any follow-ups I must do manually (restart app, pull embeddings).
 
 ### Start now

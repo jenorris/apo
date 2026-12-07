@@ -60,6 +60,10 @@ What changes for each caller, and what to do about it. Release notes are in
   `body_only=false` restores whole-file replace. `history(path=)` with
   `since`, `until`, `preview`, `heading`, `exclude` or `fields` is refused
   (`bad_request`), and its reply says `mode: git|mtime` (was `source`).
+- **D9a** `apo_admin memory_status` (use `status`, 9 capabilities), the
+  `memory://vaults` resource (use `apo://vaults`), and the venv-only `apo`
+  console script (`apo_engine.cli_apo`) are gone. The `apo` on PATH is the
+  vault CLI, as before.
 
 ### Write defaults
 

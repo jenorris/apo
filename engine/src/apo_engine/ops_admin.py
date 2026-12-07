@@ -231,7 +231,7 @@ def reindex(
     if not completed:
         out["warning"] = (
             f"rebuild still in progress after {timeout}s — it keeps running in the watcher; "
-            "retry with a longer timeout, or poll apo_admin(memory_status)"
+            "retry with a longer timeout, or poll apo_admin(status)"
         )
     return out
 

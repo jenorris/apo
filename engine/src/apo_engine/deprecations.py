@@ -25,7 +25,6 @@ log = logging.getLogger("apo.deprecation")
 
 # code -> what 1.0 does instead (one sentence, shown to agents and operators).
 CODES: dict[str, str] = {
-    "apo_admin.memory_status": "1.0 renames apo_admin memory_status to status",
     "env.deprecated_name": "1.0 removes deprecated APO_* environment names: rename to the canonical one",
 }
 

@@ -128,7 +128,7 @@ Completed projects and dead areas → `archives/` via the `patch_note` `place` o
 | Semantic recall | `search_notes` |
 | Status / field sweeps | `filter_notes` |
 | Known path | `read_note` |
-| Health | `just watch-status` + a real `search_notes` (or `apo_admin` → `memory_status`) |
+| Health | `just watch-status` + a real `search_notes` (or `apo_admin` → `status`) |
 
 Set `APO_NOTES_ROOT` to this vault root; index; register MCP per [../quickstart.md](../quickstart.md). Then paste [../onboard-prompt.md](../onboard-prompt.md) so host rules (Cursor / Claude) match the folders you actually created.
 

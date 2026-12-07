@@ -42,6 +42,9 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   `replace_text` skips frontmatter (`body_only=false` to include it; a
   frontmatter-only match points at `set_field`). `history(path=)` refuses
   browse params, and its `source` key is now `mode`.
+- **Old names removed** (D9a): `apo_admin memory_status`, the `memory://vaults`
+  resource, and the dead `apo_engine.cli_apo` dispatcher with its venv `apo`
+  script.
 
 ## [0.45.0] — 2026-12-06
 
