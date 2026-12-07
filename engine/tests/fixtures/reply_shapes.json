@@ -10,7 +10,6 @@
   "mtime": "number",
   "ok": "bool",
   "path": "string",
-  "qualified_path": "string",
   "vault": "string"
  },
  "backlinks": {
@@ -25,7 +24,6 @@
   "has_more": "bool",
   "ok": "bool",
   "path": "string",
-  "qualified_path": "string",
   "total": "number",
   "vault": "string"
  },
@@ -68,7 +66,6 @@
   ],
   "ok": "bool",
   "path": "string",
-  "qualified_path": "string",
   "total_edges": "number",
   "vault": "string"
  },
@@ -108,14 +105,10 @@
   "body_hash": "string",
   "bytes": "number",
   "content_hash": "string",
-  "enforcement": "string",
-  "failed": "number",
   "frontmatter_hash": "string",
   "mtime": "number",
   "ok": "bool",
-  "partial": "bool",
   "path": "string",
-  "qualified_path": "string",
   "results": [
    {
     "detail": "string",
@@ -130,7 +123,6 @@
   "body_hash": "string",
   "bytes": "number",
   "content_hash": "string",
-  "enforcement": "string",
   "failed": "number",
   "first_error": {
    "code": "string",
@@ -142,7 +134,6 @@
   "op_index": "number",
   "partial": "bool",
   "path": "string",
-  "qualified_path": "string",
   "results": [
    {
     "detail": "string",
@@ -185,12 +176,9 @@
  "patch_table": {
   "applied": "number",
   "bytes": "number",
-  "failed": "number",
   "mtime": "number",
   "ok": "bool",
-  "partial": "bool",
   "path": "string",
-  "qualified_path": "string",
   "reembed": "string",
   "results": [
    {
@@ -221,7 +209,6 @@
   "mtime": "number",
   "ok": "bool",
   "path": "string",
-  "qualified_path": "string",
   "start_line": "number",
   "truncated": "bool",
   "vault": "string"
@@ -242,7 +229,6 @@
   "mtime": "number",
   "ok": "bool",
   "path": "string",
-  "qualified_path": "string",
   "start_line": "number",
   "truncated": "bool",
   "vault": "string"
@@ -258,12 +244,10 @@
   "mtime": "number",
   "ok": "bool",
   "path": "string",
-  "qualified_path": "string",
   "scope": "string",
   "toc": [
    {
     "chunk_hash": "string",
-    "chunk_kind": "string",
     "level": "number",
     "section_bytes": "number",
     "title": "string"
@@ -281,8 +265,6 @@
     "content_hash": "string",
     "file_bytes": "number",
     "heading": "string",
-    "heading_level": "number",
-    "modified": "string",
     "mtime": "number",
     "path": "string",
     "score": "number",
@@ -314,11 +296,9 @@
   "body_hash": "string",
   "bytes": "number",
   "content_hash": "string",
-  "enforcement": "string",
   "mtime": "number",
   "ok": "bool",
   "path": "string",
-  "qualified_path": "string",
   "vault": "string"
  },
  "write_note.overwrite": {
@@ -326,11 +306,9 @@
   "body_hash": "string",
   "bytes": "number",
   "content_hash": "string",
-  "enforcement": "string",
   "mtime": "number",
   "ok": "bool",
   "path": "string",
-  "qualified_path": "string",
   "tip": "string",
   "vault": "string"
  },

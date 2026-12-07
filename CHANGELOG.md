@@ -33,6 +33,9 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   `target` → `path`; `append_note` `anchor` → `heading`; `read_note` `size` →
   `file_bytes`; lint `total_flaws` → `flaws_total` (the duplicate key is gone).
   Link-graph edges keep `source`/`target`. Golden shapes regenerated.
+- **Default-valued reply keys omitted** (D6b): `failed: 0`, `partial: false`,
+  `enforcement: "off"`, single-vault `qualified_path`, hit `modified` and
+  `heading_level`, toc `chunk_kind: "section"`.
 
 ## [0.45.0] — 2026-12-06
 

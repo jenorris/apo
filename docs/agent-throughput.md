@@ -64,7 +64,7 @@ See [library-scribe.md](library-scribe.md).
 
 Search hits include **`file_bytes`** and **`section_bytes`** — check before expand; never bare `read_note(heading=)` after search (duplicate headings). Anchor via **`chunk_hash`** only.
 
-Do not treat `tip` as failure; `warning` remains for watcher / path issues. Search hits include float **`mtime`** beside ISO `modified` for threading into writes.
+Do not treat `tip` as failure; `warning` remains for watcher / path issues. Search hits include float **`mtime`** for threading into writes.
 
 ## Tables + ToC flow (0.6)
 

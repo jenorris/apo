@@ -58,7 +58,6 @@ def _build_toc_from_blob(text: str, file_bytes: int) -> dict[str, Any]:
                 "level": h.level,
                 "title": h.title,
                 "chunk_hash": None,
-                "chunk_kind": "section",
                 "section_bytes": len(section_text.encode("utf-8")),
             }
         )
@@ -144,15 +143,15 @@ def _build_toc(rel: str, file_bytes: int) -> dict[str, Any]:
     for c in core.note_chunk_order(rel):
         if c["chunk_kind"] not in ("section", "table_header"):
             continue
-        toc.append(
-            {
-                "level": c["heading_level"],
-                "title": _short_title(c["heading"]) or c["heading"],
-                "chunk_hash": c["chunk_hash"],
-                "chunk_kind": c["chunk_kind"],
-                "section_bytes": c["section_bytes"],
-            }
-        )
+        row = {
+            "level": c["heading_level"],
+            "title": _short_title(c["heading"]) or c["heading"],
+            "chunk_hash": c["chunk_hash"],
+            "section_bytes": c["section_bytes"],
+        }
+        if c["chunk_kind"] != "section":
+            row["chunk_kind"] = c["chunk_kind"]
+        toc.append(row)
     return {"toc": toc, "file_bytes": file_bytes}
 
 

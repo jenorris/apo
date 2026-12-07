@@ -77,7 +77,7 @@ class HabitTipsTest(unittest.TestCase):
         hit = out["results"][0]
         self.assertIn("mtime", hit)
         self.assertIsInstance(hit["mtime"], float)
-        self.assertIn("modified", hit)
+        self.assertNotIn("modified", hit)  # 1.0: mtime only
 
     def test_second_write_without_mtime_tips(self):
         path = "areas/note.md"
