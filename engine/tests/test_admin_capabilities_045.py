@@ -28,10 +28,10 @@ class AdminCapabilitiesTest(unittest.TestCase):
         out, _ = self._invoke("vault_clone", {"to": "b"})
         self.assertEqual(out["error"], "confirm_required")
 
-    def test_status_is_listed_and_memory_status_says_deprecated(self):
+    def test_status_is_listed_and_memory_status_is_gone(self):
         names = {c["name"] for c in apo_admin.admin_list()["capabilities"]}
         self.assertTrue({"status", "lint_fix", "vault_clone", "import_note"} <= names)
-        self.assertIn("Deprecated", apo_admin.admin_describe("memory_status")["description"])
+        self.assertEqual(apo_admin.admin_describe("memory_status")["error"], "bad_name")
 
     def test_reindex_deferred_is_gone(self):
         self.assertNotIn("reindex_deferred", apo_admin.ADMIN_NAMES)

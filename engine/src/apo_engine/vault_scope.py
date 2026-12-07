@@ -12,7 +12,7 @@ vaults, whatever its prompt says:
   multi-vault ``vault`` actions, its whole scope) instead of the server default;
 - ``apo_admin`` and any tool this middleware doesn't know are refused, and
   hidden from ``tools/list``;
-- ``memory://vaults`` lists only in-scope vaults.
+- ``apo://vaults`` lists only in-scope vaults.
 
 Unscoped callers (no token, or a token without ``vaults``) pass through
 untouched, so stdio, the loopback instance and existing clients are unaffected.
@@ -152,7 +152,7 @@ class VaultScopeMiddleware(Middleware):
             if vault not in allowed:
                 raise ResourceError(f"vault_out_of_scope: {vault}")
             return await call_next(context)
-        if uri == "memory://vaults":
+        if uri == "apo://vaults":
             return await call_next(context)  # filtered by the resource itself
         raise ResourceError(f"vault_out_of_scope: {uri} is not available to vault-scoped clients")
 

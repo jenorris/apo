@@ -29,7 +29,7 @@ def test_documented_public_facts_match_runtime(tmp_path, monkeypatch) -> None:
 
     facts = checker.runtime_facts()
     assert facts.top_level_tools == 14
-    assert facts.admin_capabilities == 10
+    assert facts.admin_capabilities == 9
     assert checker.check_public_facts(_ROOT, facts) == []
 
 

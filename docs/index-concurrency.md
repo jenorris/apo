@@ -27,7 +27,7 @@ MCP enqueues work under `~/.apo/`:
 | `wake-{collection}` | Touch file — watcher processes queues immediately |
 
 Write enqueue already wakes the watcher (`wake-*`). Lean desk hides `reindex_deferred`
-(`apo_admin` → `memory_status`); use it only for diagnostics. Otherwise the watcher picks up
+(`apo_admin` → `status`); use it only for diagnostics. Otherwise the watcher picks up
 queues on fsevents or the periodic hash scan (`APO_WATCH_INTERVAL`, default 30s).
 
 ## Watcher-aware `index` / `reindex`
@@ -85,7 +85,7 @@ ops.index_visibility()
 #  'note': 'scheduling bound only; embed() time is additional'}
 ```
 
-It is also reported by `apo_admin(action=invoke, name=memory_status)` under `index_visibility`,
+It is also reported by `apo_admin(action=invoke, name=status)` under `index_visibility`,
 alongside `watcher`. Successful writes already carry a `warning` when no watcher is detected.
 
 ## Write transaction shape

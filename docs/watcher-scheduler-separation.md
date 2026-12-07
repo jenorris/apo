@@ -82,7 +82,7 @@ these three calls); option 3 is the "do it right" answer if the peripheral jobs 
 
 Whichever direction, the resulting "last run at / last duration / currently hung" state per hook
 should be surfaced somewhere an operator can see it — the natural existing surface is the
-watcher status already exposed via `apo_admin(memory_status)` / `ops.watcher_status()`
+watcher status already exposed via `apo_admin(status)` / `ops.watcher_status()`
 (`docs/index-concurrency.md`'s `index_visibility()` neighbor). Whatever health/introspection
 capability the `index-health-doctor` work is adding is the right place to add this, once that
 work is confirmed done in that worktree.

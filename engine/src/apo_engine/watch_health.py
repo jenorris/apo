@@ -11,7 +11,7 @@ for the full problem framing; the reviewed scope is exactly this module: make
 a stall *visible*, not build a thread-per-hook scheduler.
 
 The watcher process and the process asking "is it healthy" (CLI ``doctor``,
-MCP ``index_health``/``memory_status``) are usually different processes, so
+MCP ``index_health``/``status``) are usually different processes, so
 this is a small persisted heartbeat file per vault (the same shape as
 ``git_sync``'s own ``.apo/git-sync-status.json``), not in-memory state.
 """

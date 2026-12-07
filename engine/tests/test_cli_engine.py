@@ -7,7 +7,7 @@ calls the right function with the right kwargs — rather than re-testing
 ``ops.stats``/``ops.reindex`` themselves (covered elsewhere).
 
 ``cli.py``'s own ``search`` subcommand was removed (2026-09 dedupe pass) —
-apo-local's ``search`` (``cli_ops.py``, exercised in ``test_cli_apo.py`` /
+apo-local's ``search`` (``cli_ops.py``, exercised in
 ``test_cli_ops.py``) is the only CLI front end for ``ops.search`` now.
 """
 from __future__ import annotations

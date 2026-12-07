@@ -65,15 +65,6 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
             "fields": "frontmatter fields to merge (host copies)",
         },
     },
-    "memory_status": {
-        "description": (
-            "Deprecated alias of status (removed in 1.0)."
-        ),
-        "read_only": True,
-        "destructive": False,
-        "confirm_policy": None,
-        "parameters": {},
-    },
     "index_health": {
         "description": (
             "Per-vault index diagnostics: db/WAL file sizes on disk, row counts across "
