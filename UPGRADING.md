@@ -55,6 +55,11 @@ What changes for each caller, and what to do about it. Release notes are in
   reply body is unchanged, so its `error`, `message` and recovery fields still
   arrive. `apo-remote call` already exits 1 on `isError` after printing the
   reply; the vault CLI reads the reply either way.
+- **D8** Unscoped `replace_text` edits the body only. Text found only in the
+  frontmatter is `match_not_found` with a pointer to `set_field`;
+  `body_only=false` restores whole-file replace. `history(path=)` with
+  `since`, `until`, `preview`, `heading`, `exclude` or `fields` is refused
+  (`bad_request`), and its reply says `mode: git|mtime` (was `source`).
 
 ### Write defaults
 

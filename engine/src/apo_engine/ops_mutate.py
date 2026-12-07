@@ -1249,8 +1249,6 @@ def patch_note(
             }
             if result.error.get("op_index") is not None:
                 out["op_index"] = result.error["op_index"]
-        if any("in frontmatter (body_only" in str(r.get("detail") or "") for r in result.results):
-            deprecations.mark(out, "replace_text.frontmatter_default", tool="patch_note")
         out.update(okf_meta)
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(out, to_write)

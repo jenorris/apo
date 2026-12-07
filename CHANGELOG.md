@@ -38,6 +38,10 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   `heading_level`, toc `chunk_kind: "section"`.
 - **`isError` on refusals** (D7): `RefusalFlagMiddleware` sets the MCP
   `isError` flag on any `{ok: false}` reply; the reply is unchanged.
+- **Body-only `replace_text`; strict `history(path=)`** (D8). Unscoped
+  `replace_text` skips frontmatter (`body_only=false` to include it; a
+  frontmatter-only match points at `set_field`). `history(path=)` refuses
+  browse params, and its `source` key is now `mode`.
 
 ## [0.45.0] — 2026-12-06
 
