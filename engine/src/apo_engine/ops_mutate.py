@@ -59,7 +59,6 @@ from apo_engine.ops_guard import (
     _prepare_write_content,
     _reject_if_ref,
 )
-from apo_engine.ops_place import place_note
 
 
 ###############################################################################
@@ -1080,15 +1079,7 @@ def patch_note(
             return _err(path=path, error="bad_request", message=str(e))
 
         if any(o.get("op") == "place" for o in dict_ops):
-            return _err(
-                path=path,
-                error="bad_request",
-                message=(
-                    "place op requires place-only patch_note(ops=[{op:place,src,dst}], vault=...) "
-                    "without path"
-                ),
-                tip="omit path when using place; path+ops patch does not support place",
-            )
+            return _place_removed(path=path)
 
         # Row-keyed table ops take a dedicated, strict path (no markdown section apply).
         if _table_ops_present(dict_ops):
@@ -1288,55 +1279,27 @@ def _op_to_dict(op: Any) -> dict[str, Any]:
     raise TypeError(f"unsupported patch op type: {type(op)!r}")
 
 
-def _all_place_ops(ops: list[Any]) -> bool:
-    if not ops:
+def _has_place_op(ops: Any) -> bool:
+    if not isinstance(ops, list):
         return False
     for op in ops:
-        data = _op_to_dict(op)
-        if data.get("op") != "place":
-            return False
-    return True
+        try:
+            if _op_to_dict(op).get("op") == "place":
+                return True
+        except TypeError:
+            continue
+    return False
 
 
-def _mark_place(out: dict[str, Any]) -> dict[str, Any]:
-    return deprecations.mark(out, "patch_note.place_op", tool="patch_note") if out.get("ok") else out
-
-
-def _dispatch_place_op(
-    op: dict[str, Any],
-    *,
-    vault: str,
-    expected_mtime: float | None = None,
-    dry_run: bool = False,
-    region_hashes: bool = False,
-) -> dict[str, Any]:
-    # place moves or copies a file in one step: it has no preview and no region
-    # preconditions. Refuse them instead of ignoring them (a dry run used to move).
-    if dry_run:
-        return _err(error="bad_request",
-                    message="place has no dry run; it moves or copies at once. Re-send without dry_run.")
-    if region_hashes:
-        return _err(error="bad_request",
-                    message="place guards with expected_mtime only, not region hashes.")
-    src = str(op.get("src") or "").strip()
-    dst = str(op.get("dst") or "").strip()
-    if not src or not dst:
-        return _err(
-            error="bad_request",
-            message="place op requires src= and dst=",
-        )
-    fields = op.get("fields")
-    if fields is not None and not isinstance(fields, dict):
-        return _err(error="bad_request", message="place op fields must be an object")
-    return _mark_place(place_note(
-        src,
-        dst,
-        overwrite=bool(op.get("overwrite")),
-        fields=fields if isinstance(fields, dict) else None,
-        expected_mtime=expected_mtime,
-        vault=vault,
-        allow_cross_vault=bool(op.get("allow_cross_vault")),
-    ))
+def _place_removed(**kw: Any) -> dict[str, Any]:
+    return _err(
+        error="place_removed",
+        message=(
+            "patch_note has no place op: move_note(src, dst) moves a note within its vault; "
+            "apo_admin invoke import_note copies one in from the host or another vault"
+        ),
+        **kw,
+    )
 
 
 def patch_entry(
@@ -1368,14 +1331,10 @@ def patch_entry(
     has_items = isinstance(raw_items, list) and len(raw_items) > 0
     path_s = (path or "").strip()
     has_single = bool(path_s) and ops is not None
-    has_place_single = (
-        ops is not None
-        and isinstance(ops, list)
-        and _all_place_ops(ops)
-        and not path_s
-    )
+    if _has_place_op(ops):
+        return _place_removed()
 
-    if has_items and (has_single or has_place_single):
+    if has_items and has_single:
         return _err(
             error="bad_request",
             message="pass either path+ops (single) or items[] (multi-path), not both",
@@ -1403,21 +1362,6 @@ def patch_entry(
             verbose=verbose,
             vault=vault,
         )
-    if has_place_single:
-        if len(ops or []) != 1:
-            return _err(
-                error="bad_request",
-                message="single place mode accepts exactly one place op",
-            )
-        return _dispatch_place_op(
-            _op_to_dict(ops[0]),
-            vault=vault,
-            expected_mtime=expected_mtime,
-            dry_run=dry_run,
-            region_hashes=any(
-                (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
-            ),
-        )
     if has_single:
         return patch_note(
             path_s,
@@ -1434,8 +1378,8 @@ def patch_entry(
     return _err(
         error="bad_request",
         message=(
-            "provide path+ops for one note, or place-only ops=[{op:place,src,dst}] "
-            "(MCP patch_note); items=[{path?, ops, expected_mtime?}] batch mode is "
+            "provide path+ops for one note (MCP patch_note); "
+            "items=[{path, ops, expected_mtime?}] batch mode is "
             "not exposed via MCP — use apo-local patch --items @file.json instead"
         ),
     )
@@ -1481,11 +1425,8 @@ def patch_notes(
         path_raw = raw.get("path")
         path = path_raw.strip() if isinstance(path_raw, str) else ""
         ops_list = raw.get("ops")
-        place_only = isinstance(ops_list, list) and _all_place_ops(ops_list)
-        if place_only:
-            # place ops carry src/dst; peel via place_note later using vault=
-            peeled.append((i, raw, path, ops_list if isinstance(ops_list, list) else []))
-            continue
+        if _has_place_op(ops_list):
+            return _place_removed(index=i)
         if not path:
             return _err(
                 error="bad_request",
@@ -1521,21 +1462,19 @@ def patch_notes(
     fail_n = 0
 
     for i, raw, path, ops_list in peeled:
-        place_only = isinstance(ops_list, list) and _all_place_ops(ops_list)
-        if not place_only:
-            if path in seen:
-                entry = {
-                    "ok": False,
-                    "path": path,
-                    "error": "duplicate_path",
-                    "message": f"duplicate path in batch: {path!r}",
-                    "index": i,
-                    "vault": b.name,
-                }
-                results.append(entry)
-                fail_n += 1
-                continue
-            seen.add(path)
+        if path in seen:
+            entry = {
+                "ok": False,
+                "path": path,
+                "error": "duplicate_path",
+                "message": f"duplicate path in batch: {path!r}",
+                "index": i,
+                "vault": b.name,
+            }
+            results.append(entry)
+            fail_n += 1
+            continue
+        seen.add(path)
         if not isinstance(ops_list, list):
             entry = {
                 "ok": False,
@@ -1549,14 +1488,7 @@ def patch_notes(
             fail_n += 1
             continue
 
-        paths_to_gate: list[str] = []
-        if place_only and ops_list:
-            place_op = _op_to_dict(ops_list[0])
-            val = place_op.get("dst")
-            if isinstance(val, str) and val.strip():
-                paths_to_gate.append(val.strip())
-        elif path:
-            paths_to_gate.append(path)
+        paths_to_gate: list[str] = [path] if path else []
         gate_err: OpsError | None = None
         for gate_path in paths_to_gate:
             try:
@@ -1606,35 +1538,18 @@ def patch_notes(
             s = val.strip()
             return s or None
 
-        if place_only:
-            if len(ops_list) != 1:
-                item_out = {
-                    "ok": False,
-                    "error": "bad_request",
-                    "message": f"items[{i}] place batch accepts one place op per item",
-                    "index": i,
-                    "vault": b.name,
-                }
-            else:
-                item_out = _dispatch_place_op(
-                    _op_to_dict(ops_list[0]),
-                    vault=b.name,
-                    expected_mtime=expected,
-                    dry_run=dry_run,
-                )
-        else:
-            item_out = patch_note(
-                path,
-                ops_list,
-                strict=strict,
-                dry_run=dry_run,
-                verbose=verbose,
-                expected_mtime=expected,
-                expected_frontmatter_hash=_opt_hash("expected_frontmatter_hash"),
-                expected_body_hash=_opt_hash("expected_body_hash"),
-                expected_content_hash=_opt_hash("expected_content_hash"),
-                vault=b.name,
-            )
+        item_out = patch_note(
+            path,
+            ops_list,
+            strict=strict,
+            dry_run=dry_run,
+            verbose=verbose,
+            expected_mtime=expected,
+            expected_frontmatter_hash=_opt_hash("expected_frontmatter_hash"),
+            expected_body_hash=_opt_hash("expected_body_hash"),
+            expected_content_hash=_opt_hash("expected_content_hash"),
+            vault=b.name,
+        )
         item_out = dict(item_out)
         item_out["index"] = i
         results.append(item_out)

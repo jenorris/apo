@@ -9,27 +9,12 @@ from pathlib import Path
 
 from apo_engine import config, git_sync, ops
 from apo_engine.atomic_io import atomic_write_text
-from apo_engine.vault_scope import VaultScopeMiddleware
-from fastmcp.exceptions import ToolError
 
 
 class AllowRootsTest(unittest.TestCase):
     def test_unset_allow_roots_are_empty(self):
         with unittest.mock.patch.object(config, "SEND_ALLOW_ROOTS", ""):
             self.assertEqual(ops._send_allow_roots(), [])
-
-
-class PlaceScopeTest(unittest.TestCase):
-    def test_scoped_place_of_home_file_is_out_of_scope(self):
-        mw = VaultScopeMiddleware(lambda: ["public"])
-        with self.assertRaises(ToolError) as ctx:
-            mw._referenced(
-                {
-                    "vault": "public",
-                    "ops": [{"op": "place", "src": "~/secret.md", "dst": "inbox/x.md"}],
-                }
-            )
-        self.assertIn("vault_out_of_scope", str(ctx.exception))
 
 
 class ReadNoteGateTest(unittest.TestCase):

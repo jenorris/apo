@@ -33,6 +33,11 @@ What changes for each caller, and what to do about it. Release notes are in
   `expected_mtime`, a region hash or `overwrite=true` is refused:
   `error: "overwrite_unconfirmed"` with `actual_mtime` and the file's hashes, so
   a deliberate retry needs no extra read. `write_note.blind_overwrite` is gone.
+- **D3** `patch_note` has no `place` op: it is out of the published schema, and
+  a call that sends one gets `error: "place_removed"`. Move with `move_note`;
+  copy in from the host or another vault with `apo_admin invoke import_note`.
+  `patch_note` requires `path` and `ops`. Lint `suggested_op` for archive and
+  misfiled notes is now `{tool: "move_note", src, dst}`.
 
 ### Write defaults
 

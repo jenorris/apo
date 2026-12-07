@@ -103,7 +103,7 @@ class PatchNoteSchemaTest(unittest.TestCase):
         by_name = {t.name: t for t in tools}
 
         self.assertIn("prefer", (by_name["append_note"].description or "").lower())
-        self.assertIn("place", (by_name["patch_note"].description or "").lower())
+        self.assertIn("move_note", by_name["patch_note"].description or "")
         self.assertIn("patch_table", by_name)
         self.assertNotIn("place_note", by_name)
         self.assertIn("delete_note", by_name)  # top-level tools since 0.45
@@ -205,7 +205,6 @@ class PatchNoteSchemaTest(unittest.TestCase):
                 "append",
                 "prepend",
                 "append_eof",
-                "place",
             },
         )
         props = _tool_params(tool)
