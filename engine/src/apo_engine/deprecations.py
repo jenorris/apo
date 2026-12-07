@@ -25,9 +25,6 @@ log = logging.getLogger("apo.deprecation")
 
 # code -> what 1.0 does instead (one sentence, shown to agents and operators).
 CODES: dict[str, str] = {
-    "write_note.blind_overwrite": (
-        "1.0 refuses overwriting an existing note without expected_mtime, a region hash, or overwrite=true"
-    ),
     "replace_text.frontmatter_default": (
         "1.0 makes unscoped replace_text body-only; pass body_only=true now, or scope.heading"
     ),

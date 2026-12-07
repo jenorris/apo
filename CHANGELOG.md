@@ -14,6 +14,10 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   the rows of ops that had applied say `rolled_back`. Pass `strict=false`
   (`--no-strict`) for best-effort. Reply shapes: new case
   `patch_note.rolled_back`; `patch_note.partial` loses `deprecated`.
+- **Blind `write_note` overwrites are refused** (D2): `overwrite_unconfirmed`
+  with `actual_mtime` and the current hashes. Pass `expected_mtime`, a region
+  hash, or `overwrite=true`. Reply shapes: `write_note.blind_overwrite` →
+  `write_note.overwrite_unconfirmed`; new `write_note.overwrite`.
 
 ## [0.45.0] — 2026-12-06
 

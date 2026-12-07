@@ -120,7 +120,8 @@ class JsonWriteTests(JsonCatalogBase):
         self.assertNotIn("without expected_mtime", fresh.get("warning", ""))
         self.assertEqual(json.loads(self._disk())["title"], "again")
         blind = self._write(data={"title": "blind"})
-        self.assertIn("without expected_mtime", blind.get("warning", ""))
+        self.assertEqual(blind["error"], "overwrite_unconfirmed", blind)
+        self.assertEqual(json.loads(self._disk())["title"], "again")
 
     def test_read_note_returns_raw_json(self):
         self._write()
@@ -344,7 +345,7 @@ class JsonIndexLifecycleTests(unittest.TestCase):
         self.assertEqual(core.search("copper signal", k=5)[0].path, rel)
 
         raw_array = '[1,  2]\n'
-        overwritten = ops.write_note(rel, raw_array)
+        overwritten = ops.write_note(rel, raw_array, overwrite=True)
         self.assertTrue(overwritten["ok"], overwritten)
         self.assertEqual(overwritten["index_status"], "unsupported_json_top_level")
         self.assertEqual((self.vault / rel).read_text(encoding="utf-8"), raw_array)

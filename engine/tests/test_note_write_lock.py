@@ -185,7 +185,7 @@ def test_lock_is_held_across_the_atomic_write(vault, monkeypatch):
         return real_write(path, content, **kw)
 
     monkeypatch.setattr(ops, "atomic_write_text", slow_write)
-    writer = threading.Thread(target=lambda: ops.write_note("areas/n.md", "# N\n\nx\n"))
+    writer = threading.Thread(target=lambda: ops.write_note("areas/n.md", "# N\n\nx\n", overwrite=True))
     writer.start()
     assert inside.wait(5)
 

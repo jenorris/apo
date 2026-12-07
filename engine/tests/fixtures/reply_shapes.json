@@ -309,23 +309,6 @@
    }
   }
  },
- "write_note.blind_overwrite": {
-  "action": "string",
-  "body_hash": "string",
-  "bytes": "number",
-  "content_hash": "string",
-  "deprecated": [
-   "string"
-  ],
-  "enforcement": "string",
-  "mtime": "number",
-  "ok": "bool",
-  "path": "string",
-  "qualified_path": "string",
-  "tip": "string",
-  "vault": "string",
-  "warning": "string"
- },
  "write_note.create": {
   "action": "string",
   "body_hash": "string",
@@ -337,5 +320,27 @@
   "path": "string",
   "qualified_path": "string",
   "vault": "string"
+ },
+ "write_note.overwrite": {
+  "action": "string",
+  "body_hash": "string",
+  "bytes": "number",
+  "content_hash": "string",
+  "enforcement": "string",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "qualified_path": "string",
+  "tip": "string",
+  "vault": "string"
+ },
+ "write_note.overwrite_unconfirmed": {
+  "actual_mtime": "number",
+  "body_hash": "string",
+  "content_hash": "string",
+  "error": "string",
+  "message": "string",
+  "ok": "bool",
+  "path": "string"
  }
 }
