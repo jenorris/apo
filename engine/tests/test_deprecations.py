@@ -47,13 +47,23 @@ class DeprecationsTest(unittest.TestCase):
         out = ops.write_note("areas/n.md", "# N\n\nok\n", expected_mtime=mt)
         self.assertNotIn("deprecated", out)
 
-    def test_partial_patch_carries_a_code(self):
+    def test_patch_is_strict_by_default(self):
         out = ops.patch_note("areas/n.md", [
             {"op": "append", "heading": "Log", "text": "- b"},
             {"op": "replace_section", "heading": "Nowhere", "text": "x"},
         ])
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["results"][0]["status"], "rolled_back")
+        self.assertNotIn("- b", (self.vault / "areas" / "n.md").read_text())
+        self.assertNotIn("deprecated", out)
+
+    def test_no_strict_is_best_effort_without_a_code(self):
+        out = ops.patch_note("areas/n.md", [
+            {"op": "append", "heading": "Log", "text": "- b"},
+            {"op": "replace_section", "heading": "Nowhere", "text": "x"},
+        ], strict=False)
         self.assertTrue(out["partial"], out)
-        self.assertEqual(out["deprecated"], ["patch_note.partial_default"])
+        self.assertNotIn("deprecated", out)
 
     def test_strict_mode_rehearses_1_0(self):
         os.environ["APO_STRICT_DEPRECATIONS"] = "1"

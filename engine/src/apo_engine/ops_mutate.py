@@ -1036,7 +1036,7 @@ def patch_note(
     path: str,
     ops: list[Any],
     *,
-    strict: bool | None = None,
+    strict: bool = True,
     dry_run: bool = False,
     verbose: bool = False,
     expected_mtime: float | None = None,
@@ -1051,11 +1051,6 @@ def patch_note(
         return bad
     from apo_engine import deprecations
 
-    # strict=None is "the default": best-effort in 0.45, strict in 1.0 (and under
-    # APO_STRICT_DEPRECATIONS=1). An explicit strict=False keeps best-effort.
-    strict_by_default = strict is None
-    if strict is None:
-        strict = deprecations.strict_mode()
     try:
         b, path = _resolve_binding_and_rel(path, vault, write=True)
         root = b.resolved().root
@@ -1258,8 +1253,7 @@ def patch_note(
             # so it is not only visible inside results[].
             out["warning"] = (
                 f"partial patch: {failed} of {len(result.results)} op(s) failed "
-                "and were not applied; see first_error / results[]. Pass strict=true to "
-                "apply all ops or none; a later release makes strict the default."
+                "and were not applied (strict=false); see first_error / results[]."
             )
             out["first_error"] = {
                 "code": str(result.error.get("code") or "patch_failed"),
@@ -1267,8 +1261,6 @@ def patch_note(
             }
             if result.error.get("op_index") is not None:
                 out["op_index"] = result.error["op_index"]
-            if out["partial"] and strict_by_default:
-                deprecations.mark(out, "patch_note.partial_default", tool="patch_note")
         if any("in frontmatter (body_only" in str(r.get("detail") or "") for r in result.results):
             deprecations.mark(out, "replace_text.frontmatter_default", tool="patch_note")
         out.update(okf_meta)
@@ -1355,7 +1347,7 @@ def patch_entry(
     path: str = "",
     ops: list[Any] | None = None,
     items: list[Any] | None = None,
-    strict: bool | None = None,
+    strict: bool = True,
     dry_run: bool = False,
     verbose: bool = False,
     expected_mtime: float | None = None,
@@ -1455,7 +1447,7 @@ def patch_entry(
 def patch_notes(
     items: list[Any],
     *,
-    strict: bool | None = None,
+    strict: bool = True,
     dry_run: bool = False,
     verbose: bool = False,
     vault: str = "",

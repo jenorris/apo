@@ -660,7 +660,7 @@ async def patch_note(
         list[PatchNoteOp] | None,
         Field(description=OPS_FIELD_DESC),
     ] = None,
-    strict: Annotated[bool | None, Field(description="All ops or none. Default: best-effort now, strict in 1.0.")] = None,
+    strict: Annotated[bool, Field(description="All ops or none (default). false: apply the ops that succeed.")] = True,
     dry_run: bool = False,
     verbose: bool = False,
     expected_mtime: Annotated[

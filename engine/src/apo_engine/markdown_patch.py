@@ -703,6 +703,13 @@ def _inexact_resolution(lines: list[str], op: dict[str, Any]) -> str | None:
     return None if sec.exact else f"{'#' * sec.level} {sec.title}"
 
 
+
+def _mark_rolled_back(results: list[dict[str, Any]]) -> None:
+    """Strict failure: ops that had applied were undone with the rest."""
+    for r in results:
+        if r.get("status") == "ok":
+            r["status"] = "rolled_back"
+
 def apply_patch(content: str, ops: list[dict[str, Any]], *, strict: bool = False) -> PatchResult:
     had_nl = content.endswith("\n")
     lines = normalize_lines(content)
@@ -730,6 +737,7 @@ def apply_patch(content: str, ops: list[dict[str, Any]], *, strict: bool = False
             results.append({"op": i, "status": "error", "code": e.code, "message": e.message})
             all_suggestions.extend(e.suggestions)
             if strict:
+                _mark_rolled_back(results)
                 return PatchResult(
                     ok=False,
                     content=original,

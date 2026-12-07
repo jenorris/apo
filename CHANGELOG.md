@@ -6,6 +6,14 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 Development toward 1.0.0 on `develop`: removals and default flips only, each
 behind a 0.45 deprecation. Plan: [docs/release-1.0.md](docs/release-1.0.md).
+Each change is listed in [UPGRADING.md](UPGRADING.md).
+
+### Changed (breaking)
+
+- **`patch_note` is strict by default** (D1). A failed op rolls back the call;
+  the rows of ops that had applied say `rolled_back`. Pass `strict=false`
+  (`--no-strict`) for best-effort. Reply shapes: new case
+  `patch_note.rolled_back`; `patch_note.partial` loses `deprecated`.
 
 ## [0.45.0] — 2026-12-06
 
