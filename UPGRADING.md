@@ -43,6 +43,9 @@ What changes for each caller, and what to do about it. Release notes are in
   gets `error: "moved_to_admin"`. Use `apo_admin invoke lint_fix` and
   `vault_clone`. `apo_admin delete_note` is gone: use the `delete_note` tool.
   `apo_admin` has 10 capabilities. Hosts may now auto-allow `vault`.
+- **D5** The hidden tool aliases `read`, `search`, `write`, `append`, `patch`
+  and `filter` are gone, with `APO_MCP_LIST_ALIASES`. A call to one is refused
+  with the `*_note` name to use. The vault CLI (`apo`) keeps its own verbs.
 
 ### Write defaults
 

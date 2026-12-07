@@ -250,12 +250,9 @@ Prefer `append_note` / `patch_note` over full-file `write_note` for day-to-day e
 |---------|------:|-------|
 | Top-level | **14** | Core search/write + `move_note` + `delete_note` + `vault` + `apo_admin` |
 | Via `apo_admin` | **10** | `status`, `index_health`, `reindex`, `reload_config`, `git_sync`, `list_refs`, `lint_fix`, `vault_clone`, `import_note`; deprecated until 1.0: `memory_status` (→ `status`) |
-| Aliases | **6** | CLI-shaped names for the `*_note` tools; not counted as top-level tools (see below) |
 
 Counts are checked against the live tool registry and admin handlers by
 `scripts/check_public_facts.py` — if this table drifts from the code, CI fails.
-
-**Aliases.** Each `*_note` tool also answers to its CLI verb, registered on the same function with the same arguments and return shape: `read` = `read_note`, `search` = `search_notes`, `write` = `write_note`, `append` = `append_note`, `patch` = `patch_note`, `filter` = `filter_notes`. The `_note` names stay canonical. Aliases are callable but hidden from `tools/list` (no change to existing clients or schema size); set `APO_MCP_LIST_ALIASES=1` to list them. `graph_neighbors`, `patch_table`, `backlinks`, `history`, `vault`, and `apo_admin` have no alias.
 
 Habit KPIs (optional): **`vault(request={action: "stats"})`**. Operator traces: OTel → Jaeger (Workbench `harness/observability/`).
 

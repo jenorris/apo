@@ -496,7 +496,6 @@ _COERCION_CASES = [
     ("search_notes", {"query": "q", "k": 3}, (), {"query": "q", "limit": 3}, True),
     ("search_notes", {"query": "q", "max_results": 3}, (), {"query": "q", "limit": 3}, True),
     ("filter_notes", {"num_results": 3}, (), {"limit": 3}, True),
-    ("search", {"query": "q", "k": 3}, (), {"query": "q", "limit": 3}, True),
     ("patch_note", {"path": "n.md", "operations": [_OP]}, (), {"path": "n.md", "ops": [_OP]}, True),
     ("patch_note", {"edits": [_OP]}, (), {"ops": [_OP]}, True),
     ("patch_note", {"updates": [_OP]}, (), {"ops": [_OP]}, True),

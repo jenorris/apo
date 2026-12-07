@@ -12,7 +12,6 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
 from apo_engine import config, tool_metrics
 from apo_engine.session_context import request_conversation_id
-from apo_engine.tool_aliases import canonical_tool
 
 
 def _tool_name(context: MiddlewareContext[Any]) -> str:
@@ -134,14 +133,10 @@ class ToolMetricsMiddleware(Middleware):
         call_next: CallNext[Any, Any],
     ) -> Any:
         raw_name = _tool_name(context)
-        if raw_name and canonical_tool(raw_name) != raw_name:
-            from apo_engine import deprecations
-
-            deprecations.record("mcp.tool_alias", tool=raw_name, surface="mcp")
         if not tool_metrics.metrics_enabled():
             return await call_next(context)
 
-        tool = canonical_tool(raw_name) or "?"
+        tool = raw_name or "?"
         if tool in _SKIP_METRICS_TOOLS:
             return await call_next(context)
 

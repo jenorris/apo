@@ -29,7 +29,6 @@ CODES: dict[str, str] = {
         "1.0 makes unscoped replace_text body-only; pass body_only=true now, or scope.heading"
     ),
     "apo_admin.memory_status": "1.0 renames apo_admin memory_status to status",
-    "mcp.tool_alias": "1.0 removes the hidden tool aliases (read, search, write, append, patch, filter): use the *_note names",
     "history.path_with_browse_params": (
         "history(path=) returns the git log and ignores since/until/preview/heading/exclude/fields; 1.0 refuses them"
     ),

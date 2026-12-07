@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 from typing import Any, Collection
 
-from apo_engine.tool_aliases import canonical_tool
 
 # tool -> {canonical parameter: aliases}. An alias is renamed only when the
 # canonical name is absent and exactly one of its aliases is present.
@@ -85,7 +84,7 @@ def coerce_arguments(
     """
     if not isinstance(arguments, dict):
         return {}, False
-    name = canonical_tool((tool or "").strip())
+    name = (tool or "").strip()
     args = arguments
     used_alias = False
 
