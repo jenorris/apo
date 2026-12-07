@@ -517,13 +517,12 @@ def apply_replace_text(
     *,
     count: int | str = 1,
     scope_heading: str | None = None,
-    body_only: bool = False,
+    body_only: bool = True,
 ) -> tuple[list[str], str]:
     """Replace ``find`` exactly ``count`` times (``"all"``: every occurrence).
 
-    Scoped to a section with ``scope_heading``; otherwise the whole file, or only
-    the body with ``body_only``. An unscoped replace that changes frontmatter says
-    so in its detail (1.0 makes body-only the default).
+    Scoped to a section with ``scope_heading``; otherwise the note body, or the
+    whole file (frontmatter included) with ``body_only=False``.
     """
     if find == "":
         raise PatchError("invalid_op", "replace_text requires a non-empty find")
@@ -543,6 +542,9 @@ def apply_replace_text(
     segment = "\n".join(lines[lo:hi])
     occurrences = segment.count(find)
     if not occurrences:
+        if not scope_heading and body_only and find in "\n".join(lines[:lo]):
+            raise PatchError("match_not_found", f"text is only in the frontmatter (find={preview!r}): "
+                             "use set_field, or body_only=false to replace it there")
         hint = "read_note(path, heading=…)" if scope_heading else "read_note"
         raise PatchError("match_not_found", f"text not found in {where} (find={preview!r}); re-read with {hint} and retry")
     n = occurrences if count == "all" else count
@@ -551,12 +553,6 @@ def apply_replace_text(
     new_lines = segment.replace(find, replace, n).split("\n")
     merged = lines[:lo] + new_lines + lines[hi:]
     detail = f"replaced {n} occurrence(s)" + (f" in {scope_heading!r}" if scope_heading else "")
-    if not scope_heading and not body_only:
-        fm = _frontmatter_line_count(lines)
-        in_fm = "\n".join(lines[:fm]).count(find) if fm else 0
-        if in_fm and merged[:fm] != lines[:fm]:
-            detail += (f"; {min(in_fm, n)} in frontmatter (body_only=true leaves frontmatter alone; "
-                       "1.0 makes that the default)")
     return merged, detail
 
 
@@ -651,7 +647,7 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
             str(op.get("replace", "")),
             count=op.get("count", 1) if op.get("count", 1) == "all" else int(op.get("count", 1)),
             scope_heading=_scope_heading_from_op(op),
-            body_only=bool(op.get("body_only")),
+            body_only=op.get("body_only") is not False,
         )
     if kind == "replace_section":
         heading = _target_heading_from_op(op)

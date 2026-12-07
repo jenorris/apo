@@ -149,7 +149,7 @@ class TestHistory(unittest.TestCase):
     def test_file_mtime_fallback_without_git_contract(self):
         out = ops.history(path="note.md", limit=5)
         self.assertTrue(out["ok"])
-        self.assertEqual(out["source"], "mtime")
+        self.assertEqual(out["mode"], "mtime")
         self.assertEqual(out["path"], "note.md")
         self.assertIn("modified", out)
         self.assertNotIn("commits", out)
@@ -174,7 +174,7 @@ class TestHistory(unittest.TestCase):
 
         out = ops.history(path="note.md", limit=10)
         self.assertTrue(out["ok"], msg=out)
-        self.assertEqual(out["source"], "git")
+        self.assertEqual(out["mode"], "git")
         self.assertGreaterEqual(len(out["commits"]), 2)
         subjects = [c["subject"] for c in out["commits"]]
         self.assertIn("update note", subjects)
@@ -233,7 +233,7 @@ class TestHistory(unittest.TestCase):
                     core.index_vault(rebuild=True, verbose=False)
                     out = ops.history(path="note.md", limit=5)
         self.assertTrue(out["ok"], msg=out)
-        self.assertEqual(out["source"], "git")
+        self.assertEqual(out["mode"], "git")
         self.assertEqual(out["commits"][0]["subject"], "add meta note")
 
 

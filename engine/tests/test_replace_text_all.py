@@ -20,11 +20,15 @@ class ReplaceTextAllTest(unittest.TestCase):
         self.assertIn("status: active", r.content)  # frontmatter untouched
         self.assertIn("replaced 2 occurrence(s)", r.results[0]["detail"])
 
-    def test_unscoped_frontmatter_hit_is_reported(self):
+    def test_unscoped_is_body_only_and_points_at_set_field(self):
         r = apply_patch(NOTE, [{"op": "replace_text", "find": "status: active", "replace": "status: idle"}],
                         strict=True)
+        self.assertFalse(r.ok)
+        self.assertIn("set_field", r.error["message"])
+        r = apply_patch(NOTE, [{"op": "replace_text", "find": "status: active", "replace": "status: idle",
+                                "body_only": False}], strict=True)
         self.assertTrue(r.ok, r.results)
-        self.assertIn("in frontmatter", r.results[0]["detail"])
+        self.assertIn("status: idle", r.content)
 
     def test_body_only_finds_nothing_in_frontmatter_only_text(self):
         r = apply_patch(NOTE, [{"op": "replace_text", "find": "status:", "replace": "x", "body_only": True}],

@@ -98,11 +98,16 @@ class DeprecationsTest(unittest.TestCase):
         out = ops.patch_note("areas/n.md", ops_, strict=False)
         self.assertTrue(out["ok"], out)  # explicit strict=False stays best-effort under 1.0
 
-    def test_unscoped_frontmatter_replace_carries_a_code(self):
+    def test_unscoped_replace_text_leaves_frontmatter_alone(self):
         (self.vault / "areas" / "n.md").write_text("---\nstatus: active\n---\n\n# N\n", encoding="utf-8")
         out = ops.patch_note("areas/n.md", [{"op": "replace_text", "find": "active", "replace": "idle"}])
+        self.assertFalse(out["ok"], out)
+        self.assertIn("set_field", out["message"])
+        out = ops.patch_note("areas/n.md", [{"op": "replace_text", "find": "active", "replace": "idle",
+                                             "body_only": False}])
         self.assertTrue(out["ok"], out)
-        self.assertIn("replace_text.frontmatter_default", out.get("deprecated", []))
+        self.assertNotIn("deprecated", out)
+        self.assertIn("status: idle", (self.vault / "areas" / "n.md").read_text())
 
     def test_move_note_has_no_code(self):
         out = ops.move_note("areas/n.md", "areas/m.md")
@@ -121,15 +126,17 @@ class DeprecationsTest(unittest.TestCase):
             os.environ.pop("APO_TEST_OLD_NAME", None)
             deprecations.DEPRECATED_ENV.pop("APO_TEST_OLD_NAME", None)
 
-    def test_history_path_with_browse_params_is_flagged(self):
+    def test_history_path_with_browse_params_is_refused(self):
         out = ops.history(path="areas/n.md", since="2026-01-01")
-        self.assertTrue(out["ok"], out)
-        self.assertIn("history.path_with_browse_params", out.get("deprecated", []))
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "bad_request")
+        self.assertIn("since", out["message"])
         out = ops.history(path="areas/n.md")
+        self.assertTrue(out["ok"], out)
         self.assertNotIn("deprecated", out)
 
     def test_vault_stats_reports_counts(self):
-        ops.history(path="areas/n.md", since="2026-01-01")
+        deprecations.record("test.code", tool="test")
         stats = ops.vault_op("stats", days=1)
         self.assertIn("deprecations", stats)
         self.assertGreaterEqual(stats["deprecations"]["total"], 1)

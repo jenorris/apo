@@ -69,8 +69,8 @@ class ReplaceTextOp(_OpBase):
     replace: str = ""
     count: int | Literal["all"] = 1
     scope: ReplaceTextScope | None = None
-    # Unscoped only: leave frontmatter alone (the 1.0 default).
-    body_only: bool = False
+    # Unscoped only. false: also replace inside frontmatter.
+    body_only: bool = True
     # Alias for scope.heading — agents often flatten "heading" to the top level.
     heading: str | None = None
     # Alias for scope.chunk_hash — search hit → scoped replace without re-read.
@@ -344,7 +344,7 @@ TABLE_OPS = frozenset(
 OPS_FIELD_DESC = (
     "Note/section mutators; discriminated by op (table row ops → patch_table). "
     "Ops: set_field(field,value); delete_field(field); "
-    "replace_text(find,replace,count=1|all,body_only?,scope.heading|heading|chunk_hash); "
+    "replace_text(find,replace,count=1|all,scope.heading|heading|chunk_hash; body only unless body_only=false); "
     "replace_section(heading|chunk_hash,text; target=heading alias — use replace_text to rename headings); "
     "append/prepend(text,heading|target|chunk_hash); append_eof(text); "
     "add_item(heading,item,position?): list/log item, date order kept; insert_after(after=line,text); "

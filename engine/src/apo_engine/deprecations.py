@@ -25,13 +25,7 @@ log = logging.getLogger("apo.deprecation")
 
 # code -> what 1.0 does instead (one sentence, shown to agents and operators).
 CODES: dict[str, str] = {
-    "replace_text.frontmatter_default": (
-        "1.0 makes unscoped replace_text body-only; pass body_only=true now, or scope.heading"
-    ),
     "apo_admin.memory_status": "1.0 renames apo_admin memory_status to status",
-    "history.path_with_browse_params": (
-        "history(path=) returns the git log and ignores since/until/preview/heading/exclude/fields; 1.0 refuses them"
-    ),
     "env.deprecated_name": "1.0 removes deprecated APO_* environment names: rename to the canonical one",
 }
 
