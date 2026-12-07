@@ -56,7 +56,7 @@ Add an `apo` block to `~/.cursor/mcp.json` (merge into existing `mcpServers`):
 
 Per-vault search noise filters live in `<vault>/system/contracts/search-contract.schema.yaml` — not MCP env.
 
-Engine admin ops (`memory_status`, `reindex`, `delete_note`, `git_sync`, `list_refs`, `reload_config`) are reached via **`apo_admin(action=list|describe|invoke)`**. Destructive invoke requires **`confirm=true`** (`delete_note` always; `reindex` when `force=true`; `git_sync` for `run`/`pull`/`rebase`).
+Engine admin ops (`status`, `reindex`, `git_sync`, `list_refs`, `reload_config`, `lint_fix`, `vault_clone`, `import_note`, …) are reached via **`apo_admin(action=list|describe|invoke)`**. Writing invokes require **`confirm=true`** (`lint_fix` and `import_note` always; `vault_clone` unless `dry_run`; `reindex` for `mode=rebuild` or `force=true`; `git_sync` for `run`/`pull`/`rebase`). Deleting a note is the `delete_note` tool.
 
 **Quit Cursor fully** (Cmd+Q on macOS) and reopen. MCP subprocesses do not reliably hot-reload.
 

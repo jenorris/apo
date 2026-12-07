@@ -38,6 +38,11 @@ What changes for each caller, and what to do about it. Release notes are in
   copy in from the host or another vault with `apo_admin invoke import_note`.
   `patch_note` requires `path` and `ops`. Lint `suggested_op` for archive and
   misfiled notes is now `{tool: "move_note", src, dst}`.
+- **D4** `vault` is read-only (`readOnlyHint: true`). Its `lint` action drops
+  `fix`/`confirm`, and `clone` is gone; a vault-route call that asks for either
+  gets `error: "moved_to_admin"`. Use `apo_admin invoke lint_fix` and
+  `vault_clone`. `apo_admin delete_note` is gone: use the `delete_note` tool.
+  `apo_admin` has 10 capabilities. Hosts may now auto-allow `vault`.
 
 ### Write defaults
 

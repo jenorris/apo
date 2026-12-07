@@ -21,7 +21,6 @@ _ADMIN_CAPABILITIES = frozenset({
     "memory_status",
     "index_health",
     "reindex",
-    "delete_note",
     "git_sync",
     "list_refs",
     "status",
@@ -101,12 +100,12 @@ class ApoAdminCatalogTest(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "bad_name")
 
-    def test_admin_invoke_requires_confirm_for_delete(self):
+    def test_admin_invoke_requires_confirm_for_lint_fix(self):
         out = apo_admin.admin_invoke(
-            "delete_note",
-            parameters={"path": "x.md"},
+            "lint_fix",
+            parameters={"folder": "areas"},
             confirm=False,
-            handlers={"delete_note": lambda *_a, **_k: {"ok": True}},
+            handlers={"lint_fix": lambda *_a, **_k: {"ok": True}},
         )
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "confirm_required")
@@ -197,13 +196,13 @@ class ApoAdminCatalogTest(unittest.TestCase):
         # Confirmation safety must survive the inference: parameters alone
         # (no confirm) infers invoke, but the destructive handler must not
         # actually run without confirm=true.
-        act = apo_admin.resolve_action(None, "delete_note", {"path": "x.md"}, False)
+        act = apo_admin.resolve_action(None, "lint_fix", {"folder": "areas"}, False)
         self.assertEqual(act, "invoke")
         out = apo_admin.admin_invoke(
-            "delete_note",
-            parameters={"path": "x.md"},
+            "lint_fix",
+            parameters={"folder": "areas"},
             confirm=False,
-            handlers={"delete_note": lambda *_a, **_k: {"ok": True}},
+            handlers={"lint_fix": lambda *_a, **_k: {"ok": True}},
         )
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "confirm_required")
@@ -217,8 +216,7 @@ class ApoAdminMcpSurfaceTest(unittest.TestCase):
         self.assertIn("apo_admin", names)
         self.assertIn("vault", names)
         self.assertNotIn("scratchpad", names)  # retired 0.33.0
-        # delete_note is both a tool and (deprecated, until 1.0) an admin capability.
-        self.assertEqual(names & _ADMIN_CAPABILITIES, {"delete_note"})
+        self.assertEqual(names & _ADMIN_CAPABILITIES, set())  # no name is both since 1.0
 
     def test_apo_admin_registered(self):
         names = _list_tool_names()
@@ -231,13 +229,13 @@ class ApoAdminMcpSurfaceTest(unittest.TestCase):
 
 
 
-def test_apo_admin_tool_invokes_delete_note_without_explicit_action(tmp_path, monkeypatch):
+def test_apo_admin_tool_invokes_without_explicit_action(tmp_path, monkeypatch):
     """End-to-end regression for the reported bug: the live MCP ``apo_admin``
-    tool (not just the pure resolver) must dispatch to delete_note when the
+    tool (not just the pure resolver) must dispatch to the capability when the
     caller supplies name/parameters/confirm but omits action, instead of
     silently defaulting to action=list and returning the capabilities
-    catalog. The real delete_note handler is stubbed out here — this must
-    never exercise an actual vault delete.
+    catalog. The real lint_fix handler is stubbed out here — this must
+    never rewrite a vault.
     """
     vault = tmp_path / "vault"
     vault.mkdir()
@@ -252,25 +250,25 @@ def test_apo_admin_tool_invokes_delete_note_without_explicit_action(tmp_path, mo
 
     calls = []
 
-    def fake_delete_note(params, *, vault=""):
+    def fake_lint_fix(params, *, vault=""):
         calls.append((dict(params), vault))
-        return {"ok": True, "deleted": params.get("path")}
+        return {"ok": True}
 
-    monkeypatch.setitem(mod._ADMIN_HANDLERS, "delete_note", fake_delete_note)
+    monkeypatch.setitem(mod._ADMIN_HANDLERS, "lint_fix", fake_lint_fix)
 
     async def run():
         return await mod.mcp.call_tool(
             "apo_admin",
-            {"name": "delete_note", "parameters": {"path": "x.md"}, "confirm": True},
+            {"name": "lint_fix", "parameters": {"folder": "areas"}, "confirm": True},
         )
 
     result = asyncio.run(run())
     out = result.structured_content
 
     assert out["ok"] is True
-    assert out["admin_capability"] == "delete_note"
+    assert out["admin_capability"] == "lint_fix"
     assert "capabilities" not in out
-    assert calls == [({"path": "x.md"}, "")]
+    assert calls == [({"folder": "areas"}, "")]
 
 
 def test_apo_admin_tool_no_arguments_still_lists(tmp_path, monkeypatch):

@@ -163,7 +163,6 @@ class PatchNoteSchemaTest(unittest.TestCase):
                 "project",
                 "stats",
                 "lint",
-                "clone",
                 "okf_dry_run",
                 "types",
                 "export",

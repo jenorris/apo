@@ -42,7 +42,7 @@ _NO_DIRECT_FS_MUTATE_LINE = (
 # Deterministic lines for usage-contract ``write_habits`` ids (projected into apo-desk).
 _WRITE_HABIT_LINES: dict[str, str] = {
     "prefer_append_patch": (
-        "- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `patch_note` place op."
+        "- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `move_note`."
     ),
     "folder_on_search": (
         "- **Hard gate:** first `search_notes` in a turn **must** include `folder=` when PARA "
@@ -105,7 +105,7 @@ _WRITE_HABIT_LINES: dict[str, str] = {
         "`filter_notes(where={\"memory_type\": \"…\"}, folder=…)`."
     ),
     "mutator_note_types_only": (
-        "- Mutators (`write_note` / `patch_note` / `append_note` / `delete_note` / place copy) "
+        "- Mutators (`write_note` / `patch_note` / `append_note` / `delete_note` / `move_note` / `import_note`) "
         "accept only note suffixes listed in Contribution `note_types` (engine floor "
         "`.md` / `.yaml` / `.yml` / `.mmd`). Scripts and config files → host filesystem, not Apo."
     ),
@@ -855,7 +855,7 @@ def render_desk_index(merge: dict[str, Any]) -> str:
         "per-vault globs via the tool call above."
     )
     lines.append(
-        "- `delete_note` via `apo_admin(action=invoke, name=delete_note, confirm=true)` only."
+        "- `delete_note` is irreversible: pass `expected_mtime`; never auto-allow it."
     )
     lines.append("")
 
@@ -1198,7 +1198,7 @@ def render_desk_body(merge: dict[str, Any]) -> str:
                 "violation, not a wrap-up step skipped for later."
             )
         if habits.get("prefer_append_patch", True):
-            lines.append("- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `patch_note` place op.")
+            lines.append("- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `move_note`.")
         if habits.get("filter_okf_type", True):
             lines.append(
                 "- When a vault has an OKF contract: stamp `okf_type` / `description` / `timestamp` on concept writes; prefer `filter_notes(where={\"okf_type\": \"…\"}, folder=…)`."
@@ -1279,7 +1279,7 @@ def render_desk_body(merge: dict[str, Any]) -> str:
 
     lines.append("## Safety")
     lines.append("")
-    lines.append("- `delete_note` via `apo_admin(action=invoke, name=delete_note, confirm=true)` only.")
+    lines.append("- `delete_note` is irreversible: pass `expected_mtime`; never auto-allow it.")
     lines.append("- Do not substitute Apo for repo Grep/Glob or hosted Confluence/Jira/Slack/Gmail/Calendar.")
     lines.append("")
 

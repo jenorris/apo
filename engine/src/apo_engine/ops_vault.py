@@ -228,6 +228,13 @@ def vault_op(
             message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|types|clone|export|grammar",
         )
 
+    if _route == "vault" and (act == "clone" or (act == "lint" and fix)):
+        what = "vault_clone" if act == "clone" else "lint_fix"
+        return _err(
+            error="moved_to_admin",
+            message=f"vault is read-only: use apo_admin(action=invoke, name={what}, confirm=true)",
+        )
+
     if act == "export":
         # Typed link graph as node-link JSON — see graph_export.
         return graph_export(
@@ -363,10 +370,6 @@ def vault_op(
             out["warning"] = "; ".join(warnings)
         if tips:
             out["tip"] = "; ".join(dict.fromkeys(tips))
-        if fix and _route == "vault":
-            from apo_engine import deprecations
-
-            deprecations.mark(out, "vault.lint_fix", tool="vault")
         return out
 
     if act == "grammar":
@@ -476,10 +479,6 @@ def vault_op(
             "copied": copied,
             "skipped_existing": skipped,
         }
-        if _route == "vault":
-            from apo_engine import deprecations
-
-            deprecations.mark(out, "vault.clone", tool="vault")
         return out
 
     try:
