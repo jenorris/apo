@@ -29,6 +29,10 @@ What changes for each caller, and what to do about it. Release notes are in
   ops that had applied report `status: "rolled_back"`. `strict=false`
   (`apo-local patch --no-strict`) keeps best-effort; `patch_note.partial_default`
   is gone.
+- **D2** `write_note` over an existing note (Markdown or JSON) without
+  `expected_mtime`, a region hash or `overwrite=true` is refused:
+  `error: "overwrite_unconfirmed"` with `actual_mtime` and the file's hashes, so
+  a deliberate retry needs no extra read. `write_note.blind_overwrite` is gone.
 
 ### Write defaults
 

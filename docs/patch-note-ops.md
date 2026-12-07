@@ -19,7 +19,7 @@ aliases without an agent-success regression and a docs bump.
 | Text after a specific line | **`patch_note`** `insert_after` (`after` = a copy of the line) |
 | Frontmatter + section mutate in one call | **`patch_note`** (`set_field`, `replace_*`, …) |
 | Append text *while* batching other ops | `patch_note` `append` / `prepend` / `append_eof` |
-| Create / full overwrite | `write_note` — **no** `append` param (use `append_note`) |
+| Create / full overwrite | `write_note` (overwrite needs `expected_mtime` or `overwrite=true`) — **no** `append` param (use `append_note`) |
 | JSON / YAML catalog (`.json`, `.yaml`) | `write_note` (raw, no OKF wrapper for `.json`) / **`patch_note`** `set_field` / `delete_field` only; CAS via `expected_mtime` |
 | Dual-write (domain + daily) | **Parallel** `append_note` / `patch_note` in one turn |
 | Multi-path patch-only (N≥2) | One **`patch_note`** call per path (no MCP batch); scripts use `apo-local patch --items @file.json` |

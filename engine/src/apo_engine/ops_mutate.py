@@ -133,13 +133,30 @@ def _write_body_args_provided(
     return False
 
 
-def _blind_overwrite_refusal(existed: bool, mtime: Any, *hashes: Any) -> dict[str, Any] | None:
-    """Under APO_STRICT_DEPRECATIONS=1, refuse a blind overwrite as 1.0 will."""
-    from apo_engine import deprecations
+def _blind_overwrite_refusal(
+    existed: bool, mtime: Any, *hashes: Any, full: Path, path: str
+) -> dict[str, Any] | None:
+    """Refuse replacing an existing file with no proof the caller saw it.
 
-    if existed and mtime is None and not any((h or "").strip() for h in hashes) and deprecations.strict_mode():
-        return deprecations.refusal("write_note.blind_overwrite")
-    return None
+    The reply carries the file's current mtime and region hashes, so a caller
+    that means to replace it can retry with ``expected_mtime`` at once.
+    """
+    if not existed or mtime is not None or any((h or "").strip() for h in hashes):
+        return None
+    out = _err(
+        path=path,
+        error="overwrite_unconfirmed",
+        message=(
+            "the note exists: pass expected_mtime (below, or from read_note), overwrite=true to "
+            "replace it on purpose, or use patch_note/append_note for part of it"
+        ),
+        actual_mtime=_mtime(full),
+    )
+    try:
+        attach_region_hashes(out, full.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        pass
+    return out
 
 
 def _join_warning(out: dict[str, Any], text: str) -> str:
@@ -259,7 +276,7 @@ def write_note(
                 return guard
             existed = full.exists()
             if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_mtime, expected_frontmatter_hash,
-                                                   expected_body_hash, expected_content_hash)):
+                                                   expected_body_hash, expected_content_hash, full=full, path=path)):
                 return blind
             if io_err := _write_atomic(full, content, path):
                 return io_err
@@ -276,15 +293,6 @@ def write_note(
                 "catalog_format": "json",
                 "tip": "raw catalog write (no OKF frontmatter wrapper)",
             }
-            if existed and not overwrite and expected_mtime is None and not any(
-                (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
-            ):
-                deprecations.mark(out, "write_note.blind_overwrite", tool="write_note")
-                out["warning"] = _join_warning(out,
-                    "overwrote an existing catalog without expected_mtime: a concurrent edit would have "
-                    "been lost. Pass the mtime from read_note, overwrite=true to replace on purpose, or patch_note set_field for one key. "
-                    "A later release refuses blind overwrites."
-                )
             if not isinstance(json_value, dict):
                 out["index_status"] = "unsupported_json_top_level"
                 out["index_reason"] = "only top-level JSON objects are catalog records"
@@ -316,7 +324,7 @@ def write_note(
 
         existed = full.exists()
         if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_mtime, expected_frontmatter_hash,
-                                               expected_body_hash, expected_content_hash)):
+                                               expected_body_hash, expected_content_hash, full=full, path=path)):
             return blind
         parts = Path(path.replace("\\", "/")).parts
         new_top = len(parts) > 1 and not (root / parts[0]).exists()
@@ -366,17 +374,6 @@ def write_note(
         if alias_key:
             out = _attach_tip(
                 out, f"write_note: used {alias_key}= alias; prefer content="
-            )
-        if existed and not overwrite and expected_mtime is None and not any(
-            (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
-        ):
-            # Deprecation step: a later release refuses this. Callers that mean to
-            # replace the note pass the mtime from their read (or use patch_note).
-            deprecations.mark(out, "write_note.blind_overwrite", tool="write_note")
-            out["warning"] = _join_warning(out,
-                "overwrote an existing note without expected_mtime: a concurrent edit would "
-                "have been lost. Pass the mtime from read_note, overwrite=true to replace on purpose, or use patch_note/append_note "
-                "for part of a note. A later release refuses blind overwrites."
             )
         return out
 

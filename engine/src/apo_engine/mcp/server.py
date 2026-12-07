@@ -585,7 +585,7 @@ async def write_note(
         str | None,
         Field(description=_CONTENT_HASH_DESC),
     ] = None,
-    overwrite: Annotated[bool, Field(description="Replace an existing note without expected_mtime (1.0 requires one of the two).")] = False,
+    overwrite: Annotated[bool, Field(description="Replace an existing note without expected_mtime (one of the two is required).")] = False,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Create or overwrite a note. Use content= (or sections[]/frontmatter). Prefer append_note / patch_note for edits."""

@@ -33,14 +33,15 @@ class DeprecationsTest(unittest.TestCase):
         os.environ.pop("APO_STRICT_DEPRECATIONS", None)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_blind_overwrite_carries_a_code_and_is_counted(self):
-        before = deprecations.counts(1)["by_code"].get("write_note.blind_overwrite", {})
+    def test_blind_overwrite_is_refused_with_the_current_mtime(self):
         out = ops.write_note("areas/n.md", "# N\n\nreplaced\n")
-        self.assertTrue(out["ok"], out)
-        self.assertEqual(out["deprecated"], ["write_note.blind_overwrite"])
-        self.assertIn("without expected_mtime", out["warning"])  # warning text kept
-        after = deprecations.counts(1)["by_code"]["write_note.blind_overwrite"]
-        self.assertEqual(sum(after.values()), sum(before.values()) + 1)
+        self.assertFalse(out["ok"], out)
+        self.assertEqual(out["error"], "overwrite_unconfirmed")
+        self.assertNotIn("deprecated", out)
+        self.assertIn("content_hash", out)
+        self.assertNotIn("replaced", (self.vault / "areas" / "n.md").read_text())
+        retry = ops.write_note("areas/n.md", "# N\n\nreplaced\n", expected_mtime=out["actual_mtime"])
+        self.assertTrue(retry["ok"], retry)
 
     def test_guarded_write_has_no_code(self):
         mt = ops.read_note("areas/n.md")["mtime"]
@@ -69,7 +70,7 @@ class DeprecationsTest(unittest.TestCase):
         os.environ["APO_STRICT_DEPRECATIONS"] = "1"
         out = ops.write_note("areas/n.md", "# N\n\nclobber\n")
         self.assertFalse(out["ok"], out)
-        self.assertEqual(out["error"], "deprecated")
+        self.assertEqual(out["error"], "overwrite_unconfirmed")
         self.assertNotIn("clobber", (self.vault / "areas" / "n.md").read_text())
         out = ops.patch_note("areas/n.md", [
             {"op": "append", "heading": "Log", "text": "- b"},
@@ -131,7 +132,7 @@ class DeprecationsTest(unittest.TestCase):
         self.assertNotIn("deprecated", out)
 
     def test_vault_stats_reports_counts(self):
-        ops.write_note("areas/n.md", "# N\n\nagain\n")
+        ops.history(path="areas/n.md", since="2026-01-01")
         stats = ops.vault_op("stats", days=1)
         self.assertIn("deprecations", stats)
         self.assertGreaterEqual(stats["deprecations"]["total"], 1)

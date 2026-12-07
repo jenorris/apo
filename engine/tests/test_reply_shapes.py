@@ -154,7 +154,8 @@ class ReplyShapesTest(unittest.TestCase):
         )
         out["patch_table"] = ops.patch_note(p, [{"op": "append_row", "row": {"k": "b", "v": "2"}}])
         out["write_note.create"] = ops.write_note("areas/new.md", "# New\n")
-        out["write_note.blind_overwrite"] = ops.write_note("areas/new.md", "# New\n\nmore\n")
+        out["write_note.overwrite_unconfirmed"] = ops.write_note("areas/new.md", "# New\n\nmore\n")
+        out["write_note.overwrite"] = ops.write_note("areas/new.md", "# New\n\nmore\n", overwrite=True)
         out["vault.list"] = ops.vault_op("list")
         return out
 

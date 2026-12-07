@@ -264,6 +264,7 @@ class ArchivalOpsIntegrationTests(unittest.TestCase):
             rel,
             content=(self.vault / rel).read_text(encoding="utf-8"),
             vault="alpha",
+            overwrite=True,
         )
         self.assertTrue(out["ok"], out)
         flaws = out.get("flaws") or []
@@ -278,6 +279,7 @@ class ArchivalOpsIntegrationTests(unittest.TestCase):
             rel,
             content=(self.vault / rel).read_text(encoding="utf-8"),
             vault="alpha",
+            overwrite=True,
         )
         self.assertTrue(out["ok"], out)
         flaws = out.get("flaws") or []
