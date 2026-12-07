@@ -20,6 +20,7 @@ from apo_engine.ops_common import (
     _attach_tip,
     _binding,
     _err,
+    _drop_defaults,
     _stamp_qualified,
     OpsError,
 )
@@ -328,4 +329,4 @@ def _finalize_write(
         out, vault=vault, path=path, content=content
     )
     out = _stamp_qualified(out, vault=vault, path=path)
-    return _attach_watcher_tip(out)
+    return _drop_defaults(_attach_watcher_tip(out))

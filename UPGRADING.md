@@ -47,6 +47,10 @@ What changes for each caller, and what to do about it. Release notes are in
   and `filter` are gone, with `APO_MCP_LIST_ALIASES`. A call to one is refused
   with the `*_note` name to use. The vault CLI (`apo`) keeps its own verbs.
 - **D6a** Reply keys renamed, see **Reply keys** below.
+- **D6b** Keys that carry no information are omitted: `failed: 0`,
+  `partial: false`, `enforcement: "off"`; `qualified_path` when only one vault
+  is registered; search hits' ISO `modified` (use `mtime`) and `heading_level`;
+  toc rows' `chunk_kind` when it is `section`. Read a missing key as its default.
 
 ### Write defaults
 
@@ -83,8 +87,8 @@ MCP `isError` flag.
 | `read_note` (also `ref=`) | `size` | `file_bytes` |
 | `vault lint`, `apo_admin lint_fix` | `total_flaws` | `flaws_total` |
 
-No reply carries both names. The 0.45 vault CLI reads either. Default-valued
-keys omitted: D6b.
+No reply carries both names. The 0.45 vault CLI reads either. Omitted
+default-valued keys: D6b above.
 
 ### Host configuration
 

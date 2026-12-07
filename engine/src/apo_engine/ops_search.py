@@ -50,7 +50,7 @@ def _attach_search_size_tips(out: dict[str, Any]) -> dict[str, Any]:
             "large section(s) in results — check section_bytes before expand; add subheadings if recurring"
         )
     if any(
-        int(r.get("heading_level") or 0) == 0
+        not r.get("heading")
         and int(r.get("section_bytes") or 0) > config.PREAMBLE_WARN_BYTES
         for r in results
     ):
@@ -301,9 +301,6 @@ def _search_at_ref(
             "content": hit.get("content") or "",
             "score": round(float(hit.get("score") or 0.0), 4),
             "mtime": mtime,
-            "modified": datetime.fromtimestamp(mtime).isoformat(timespec="seconds")
-            if mtime
-            else None,
             "qualified_path": _qualified_path(b.name, path),
         }
         results.append(row)

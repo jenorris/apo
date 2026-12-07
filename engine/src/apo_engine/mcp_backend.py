@@ -5,7 +5,6 @@ Index writes are owned by apo-engine watch — writers enqueue via apo_engine.de
 
 from __future__ import annotations
 
-from datetime import datetime
 
 from apo_engine.core import _content_hash
 from . import core, vaults
@@ -25,9 +24,6 @@ def shape_search_hits(
     layout = layout or {}
     for h in hits:
         mtime = h.mtime or 0.0
-        modified = (
-            datetime.fromtimestamp(mtime).isoformat(timespec="seconds") if mtime else None
-        )
         chunk_kind = getattr(h, "chunk_kind", "section") or "section"
         # Prefer the index full-chunk content_hash (write precondition). Fall back to
         # hashing the returned text only for legacy rows indexed before the column.
@@ -45,8 +41,6 @@ def shape_search_hits(
             "path": h.path,
             "chunk_hash": h.chunk_hash,
             "heading": h.heading,
-            "heading_level": h.heading_level,
-            "modified": modified,
             "mtime": float(mtime) if mtime else None,
             "content_hash": content_hash,
             "file_bytes": int(getattr(h, "file_bytes", 0) or 0),

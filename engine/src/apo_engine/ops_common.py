@@ -95,10 +95,32 @@ def _resolve_binding_and_rel(
     return binding, rel
 
 
+def _multi_vault() -> bool:
+    """More than one vault is registered (``qualified_path`` only helps then)."""
+    try:
+        from apo_engine import vaults
+
+        return len(vaults.load_bindings()[1]) > 1
+    except Exception:  # registry trouble: keep the key rather than guess
+        return True
+
+
 def _stamp_qualified(out: dict[str, Any], *, vault: str, path: str) -> dict[str, Any]:
-    """Add ``qualified_path`` for agent copy-paste (non-breaking additive field)."""
-    if out.get("ok") and vault and path:
+    """Add ``qualified_path`` (``vault:path``) for copy-paste when several vaults exist."""
+    if out.get("ok") and vault and path and _multi_vault():
         out["qualified_path"] = _qualified_path(vault, path)
+    return out
+
+
+# Reply keys whose value says nothing: omitted (1.0). Compared with type, so 0 != False.
+_DEFAULT_REPLY_VALUES: dict[str, Any] = {"failed": 0, "partial": False, "enforcement": "off"}
+
+
+def _drop_defaults(out: dict[str, Any]) -> dict[str, Any]:
+    for key, default in _DEFAULT_REPLY_VALUES.items():
+        val = out.get(key, ...)
+        if type(val) is type(default) and val == default:
+            del out[key]
     return out
 
 

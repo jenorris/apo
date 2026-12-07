@@ -88,7 +88,7 @@ Tool path / folder args accept an optional **`vault_id:relative/path`** prefix (
 
 Workbench example: registry = work, contracts, compliance → `atlas:areas/…` is denied; `work:areas/threads/…` is allowed.
 
-Successful reads and writes also return **`qualified_path`** (`vault:rel`) for copy-paste, while keeping relative `path` + `vault`. Search hits carry it only on fan-out (`vaults=` or `folders=`), next to the per-hit `vault`. A single-vault search names the vault once in the envelope.
+When more than one vault is registered, successful reads and writes also return **`qualified_path`** (`vault:rel`) for copy-paste, beside relative `path` + `vault`. Search hits carry it only on fan-out (`vaults=` or `folders=`), next to the per-hit `vault`. A single-vault search names the vault once in the envelope.
 
 v1 `patch_note` batches (`items[]`): all prefixed paths must resolve to the **same** vault_id.
 
