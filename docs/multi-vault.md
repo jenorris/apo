@@ -112,9 +112,9 @@ apo_admin(action="invoke", name="import_note", confirm=true,
 
 **Clone a vault's scaffold** (contracts, config, schemas — not vault content — from one existing
 vault into another, e.g. bootstrapping a new persona vault from a template):
-`vault(request={action: "clone", vault: <from>, to: <to>})`. Copies every file under `from`'s
+`apo_admin(action="invoke", name="vault_clone", vault=<from>, parameters={to: <to>}, confirm=true)`. Copies every file under `from`'s
 `system/` into `to`'s `system/`,
 preserving relative paths; existing destination files are always skipped (never overwritten —
-remove/rename first to replace one). `dry_run=true` previews the copy/skip list without writing.
-Both `vault=` and `to=` must already be registered vaults — `clone` does not create or register a
+remove/rename first to replace one). `parameters.dry_run=true` previews the copy/skip list without
+writing and needs no `confirm`. Both vaults must already be registered — `vault_clone` does not create or register a
 new vault (mkdir the root and add it to the discovery registry first).

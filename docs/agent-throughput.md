@@ -57,7 +57,7 @@ Successful write / `vault(request={action: "lint"})` / opt-in `read_note(lint=tr
 - `remediation: llm` → apply `suggested_op` once per finding per turn (`value: null` = supply content). Stop if the same `code`+`path`+`evidence` reappears
 - `remediation: human` → surface; do not invent taxonomy
 - Soft OKF may **dual-emit** prose `warnings` and structured `flaws` during the compat window — prefer `flaws`
-- `format.trailing_ws` is auto-fixed on write (`status: fixed`); lint sweep `fix=true` for mechanical fixes only
+- `format.trailing_ws` is auto-fixed on write (`status: fixed`); `apo_admin` `lint_fix` (`confirm=true`) for mechanical fixes only
 - `vault(request={action: "lint", folder: …, limit: …, offset: …})` for backlog — do not unbounded lint→fix loops
 
 See [library-scribe.md](library-scribe.md).

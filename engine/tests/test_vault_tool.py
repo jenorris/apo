@@ -859,7 +859,7 @@ class VaultOpTest(unittest.TestCase):
         (self.a / "areas").mkdir(exist_ok=True)
         (self.a / "areas" / "secret.md").write_text("do not clone\n", encoding="utf-8")
 
-        out = ops.vault_op("clone", vault="alpha", to="beta", confirm=True)
+        out = ops.vault_op("clone", vault="alpha", to="beta", confirm=True, _route="admin")
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["from"], "alpha")
         self.assertEqual(out["to"], "beta")
@@ -876,7 +876,7 @@ class VaultOpTest(unittest.TestCase):
         existing = self.b / "system" / "contracts" / "usage-contract.schema.yaml"
         existing.write_text("vault_id: beta\nuntouched: true\n", encoding="utf-8")
 
-        out = ops.vault_op("clone", vault="alpha", to="beta", confirm=True)
+        out = ops.vault_op("clone", vault="alpha", to="beta", confirm=True, _route="admin")
         self.assertTrue(out["ok"], out)
         self.assertIn("system/contracts/usage-contract.schema.yaml", out["skipped_existing"])
         self.assertNotIn("system/contracts/usage-contract.schema.yaml", out["copied"])
@@ -889,7 +889,7 @@ class VaultOpTest(unittest.TestCase):
         (self.a / "system" / "config").mkdir(parents=True)
         (self.a / "system" / "config" / "notes.md").write_text("hi\n", encoding="utf-8")
 
-        out = ops.vault_op("clone", vault="alpha", to="beta", dry_run=True)
+        out = ops.vault_op("clone", vault="alpha", to="beta", dry_run=True, _route="admin")
         self.assertTrue(out["ok"], out)
         self.assertTrue(out["dry_run"])
         self.assertIn("system/config/notes.md", out["copied"])
@@ -897,24 +897,24 @@ class VaultOpTest(unittest.TestCase):
         self.assertFalse((self.b / "system" / "config" / "notes.md").exists())
 
     def test_clone_requires_confirmation_unless_dry_run(self):
-        out = ops.vault_op("clone", vault="alpha", to="beta")
+        out = ops.vault_op("clone", vault="alpha", to="beta", _route="admin")
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "confirm_required")
-        preview = ops.vault_op("clone", vault="alpha", to="beta", dry_run=True)
+        preview = ops.vault_op("clone", vault="alpha", to="beta", dry_run=True, _route="admin")
         self.assertTrue(preview["ok"], preview)
 
     def test_clone_requires_to(self):
-        out = ops.vault_op("clone", vault="alpha")
+        out = ops.vault_op("clone", vault="alpha", _route="admin")
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "bad_request")
 
     def test_clone_rejects_same_vault(self):
-        out = ops.vault_op("clone", vault="alpha", to="alpha")
+        out = ops.vault_op("clone", vault="alpha", to="alpha", _route="admin")
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "bad_request")
 
     def test_clone_unknown_destination(self):
-        out = ops.vault_op("clone", vault="alpha", to="nope")
+        out = ops.vault_op("clone", vault="alpha", to="nope", _route="admin")
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "bad_vault")
 

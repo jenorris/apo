@@ -28,9 +28,6 @@ CODES: dict[str, str] = {
     "replace_text.frontmatter_default": (
         "1.0 makes unscoped replace_text body-only; pass body_only=true now, or scope.heading"
     ),
-    "apo_admin.delete_note": "1.0 removes apo_admin delete_note: use the delete_note tool",
-    "vault.lint_fix": "1.0 removes vault lint fix=true: use apo_admin invoke lint_fix",
-    "vault.clone": "1.0 removes vault clone: use apo_admin invoke vault_clone",
     "apo_admin.memory_status": "1.0 renames apo_admin memory_status to status",
     "mcp.tool_alias": "1.0 removes the hidden tool aliases (read, search, write, append, patch, filter): use the *_note names",
     "history.path_with_browse_params": (

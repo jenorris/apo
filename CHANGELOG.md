@@ -22,6 +22,10 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   `apo_admin invoke import_note` (host or cross-vault copy); a `place` op gets
   `place_removed`. `patch_note` now requires `path` and `ops`; `archive.eligible`
   and misfiled-type lint findings suggest `move_note`.
+- **`vault` is read-only** (D4): lint `fix` and the `clone` action move to
+  `apo_admin` `lint_fix` / `vault_clone` (`moved_to_admin` otherwise).
+  `apo_admin delete_note` is removed (10 capabilities); the desk projection
+  no longer teaches it.
 
 ## [0.45.0] — 2026-12-06
 

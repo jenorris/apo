@@ -399,22 +399,6 @@ def _list_refs_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     return apo_ops.list_refs_op(vault=v, kind=kind)
 
 
-def _delete_note_admin(params: dict[str, Any], *, vault: str = "") -> dict:
-    path = params.get("path")
-    if not isinstance(path, str) or not path.strip():
-        return _err(error="bad_request", message="parameters.path string required")
-    v = vault or str(params.get("vault") or "")
-    expected = params.get("expected_mtime")
-    if expected is not None and (
-        isinstance(expected, bool) or not isinstance(expected, (int, float))
-    ):
-        return _err(error="bad_request", message="parameters.expected_mtime must be a number")
-    out = _delete_note_sync(path.strip(), vault=v, expected_mtime=expected)
-    from apo_engine import deprecations
-
-    return deprecations.mark(out, "apo_admin.delete_note", tool="apo_admin") if isinstance(out, dict) else out
-
-
 def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     """Delegates the actual mechanic to ``ops.reindex`` (shared with ``apo-engine index``);
     this wrapper only keeps the server's per-process ``VAULTS[...].deferred`` bookkeeping
@@ -512,7 +496,6 @@ _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
     "import_note": _import_note_admin,
     "index_health": _index_health_admin,
     "reindex": _reindex_admin,
-    "delete_note": _delete_note_admin,
     "git_sync": _git_sync_admin,
     "list_refs": _list_refs_admin,
 }
@@ -1114,7 +1097,7 @@ async def history(
 
 @mcp.tool(
     annotations={
-        "readOnlyHint": False,
+        "readOnlyHint": True,
         "destructiveHint": False,
         "idempotentHint": True,
         "openWorldHint": False,
@@ -1123,7 +1106,7 @@ async def history(
 async def vault(
     request: Annotated[VaultAction, Field(description=VAULT_ACTION_FIELD_DESC)],
 ) -> dict:
-    """Vault registry, contracts, desk projection, KPIs, corpus lint, system/ clone, link-graph export."""
+    """Vault registry, contracts, desk projection, KPIs, corpus lint, link-graph export. Read-only."""
     kwargs = request.model_dump(mode="python", exclude={"action"})
     return await asyncio.to_thread(apo_ops.vault_op, request.action, **kwargs)
 
@@ -1155,8 +1138,8 @@ async def apo_admin(
         bool,
         Field(
             description=(
-                "invoke: true for delete_note, reindex(mode=rebuild or force), "
-                "git_sync(run|pull|rebase)."
+                "invoke: true for lint_fix, import_note, vault_clone (not dry_run), "
+                "reindex(mode=rebuild or force), git_sync(run|pull|rebase)."
             ),
         ),
     ] = False,
