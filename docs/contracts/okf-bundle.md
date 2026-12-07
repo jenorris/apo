@@ -69,7 +69,7 @@ Apo then:
 
 Env:
 
-- `APO_OKF_CONTRACT` — path to YAML (alias: `APO_OKF_PROFILE`)
+- `APO_OKF_CONTRACT` — path to YAML
 - `APO_OKF_ENFORCEMENT=soft|hard|off`
 - `APO_OKF_SPEC_TYPE=fill|mirror|off` — overrides `spec_type_policy`
 

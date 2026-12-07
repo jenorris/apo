@@ -8,7 +8,6 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from apo_engine import deprecations
 from apo_engine import core, okf as apo_okf, vaults
 from apo_engine.agent_args import resolve_body_text
 from apo_engine.atomic_io import atomic_write_text, note_write_lock
@@ -1045,7 +1044,6 @@ def patch_note(
     bad = _reject_if_ref(ref, tool="patch_note")
     if bad:
         return bad
-    from apo_engine import deprecations
 
     try:
         b, path = _resolve_binding_and_rel(path, vault, write=True)

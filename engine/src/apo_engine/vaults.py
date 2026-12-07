@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from apo_engine import config, vault_contracts
-from apo_engine.config import env_alias
+from apo_engine.config import env_renamed
 
 _APO_DISABLED = Path("system") / "contracts" / ".apo-disabled"
 _USAGE_CANDIDATES = (
@@ -390,7 +390,7 @@ def _load_vaults_raw() -> dict | None:
 
 
 def collection_root_path() -> Path | None:
-    raw = env_alias("APO_VAULTS_ROOT", "APO_COLLECTION_ROOT")
+    raw = env_renamed("APO_VAULTS_ROOT", "APO_COLLECTION_ROOT")
     if not raw:
         return None
     return Path(raw).expanduser()

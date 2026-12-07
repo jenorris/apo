@@ -28,7 +28,7 @@ _SERVER = _ENGINE / "src" / "apo_engine" / "mcp" / "server.py"
 # file, with no exception raised to hint at the mismatch).
 import sys as _sys
 
-_ENV_KEYS = ("APO_NOTES_ROOT", "APO_INDEX", "APO_COLLECTION", "APO_TOOL_METRICS")
+_ENV_KEYS = ("APO_NOTES_ROOT", "APO_INDEX", "APO_RUNTIME_COLLECTION", "APO_TOOL_METRICS")
 _ORIG_ENV = {k: os.environ.get(k) for k in _ENV_KEYS}
 _ORIG_MODULES = {
     k: v for k, v in _sys.modules.items() if k == "apo_engine" or k.startswith("apo_engine.")
@@ -54,7 +54,7 @@ def _load_server(vault: Path, tmp: Path):
     env_keys = {
         "APO_NOTES_ROOT": str(vault),
         "APO_INDEX": str(tmp / "index.db"),
-        "APO_COLLECTION": "hint_test",
+        "APO_RUNTIME_COLLECTION": "hint_test",
         "APO_TOOL_METRICS": "1",
     }
     for k, v in env_keys.items():

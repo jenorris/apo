@@ -793,7 +793,7 @@ class VaultOpTest(unittest.TestCase):
                 "APO_VAULTS": str(self.reg_path),
                 "APO_NOTES_ROOT": str(self.a),
                 "APO_INDEX": str(self.tmp / "legacy.db"),
-                "APO_COLLECTION": "legacy",
+                "APO_RUNTIME_COLLECTION": "legacy",
             },
             clear=False,
         )
@@ -1231,7 +1231,7 @@ class VaultGrammarOpTest(unittest.TestCase):
                 "APO_VAULTS": str(self.reg_path),
                 "APO_NOTES_ROOT": str(self.root),
                 "APO_INDEX": str(self.tmp / "legacy.db"),
-                "APO_COLLECTION": "legacy",
+                "APO_RUNTIME_COLLECTION": "legacy",
             },
             clear=False,
         )

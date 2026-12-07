@@ -103,7 +103,7 @@ class ToolMetricsMiddleware(Middleware):
         super().__init__()
         self.collection = (
             (collection or "").strip()
-            or config.env_alias("APO_RUNTIME_COLLECTION", "APO_COLLECTION")
+            or config.env_renamed("APO_RUNTIME_COLLECTION", "APO_COLLECTION")
             or "default"
         )
         self.default_vault_id = vault_id

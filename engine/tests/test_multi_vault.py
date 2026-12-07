@@ -23,7 +23,7 @@ class VaultRegistryTests(unittest.TestCase):
             "APO_DEFAULT_VAULT",
             "APO_NOTES_ROOT",
             "APO_INDEX",
-            "APO_COLLECTION",
+            "APO_RUNTIME_COLLECTION",
         ):
             self._env[key] = os.environ.pop(key, None)
         self.tmp = tempfile.TemporaryDirectory()
@@ -50,7 +50,7 @@ class VaultRegistryTests(unittest.TestCase):
     def test_legacy_single_vault(self):
         os.environ["APO_NOTES_ROOT"] = str(self.root / "a")
         os.environ["APO_INDEX"] = str(self.root / "a.db")
-        os.environ["APO_COLLECTION"] = "coll_a"
+        os.environ["APO_RUNTIME_COLLECTION"] = "coll_a"
         # config module already loaded — patch via vaults reading env paths in load
         with mock.patch("apo_engine.vaults.config") as cfg:
             cfg.NOTES_ROOT = Path(os.environ["APO_NOTES_ROOT"])

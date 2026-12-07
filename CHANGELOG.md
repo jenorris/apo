@@ -45,6 +45,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 - **Old names removed** (D9a): `apo_admin memory_status`, the `memory://vaults`
   resource, and the dead `apo_engine.cli_apo` dispatcher with its venv `apo`
   script.
+- **Old environment names removed** (D9b). A still-set `APO_COLLECTION`,
+  `APO_COLLECTION_ROOT`, `APO_OKF_PROFILE`, `APO_MAX_CHARS` or `APO_OVERLAP`
+  stops the engine and the watch wrappers with the new name; `WATCH_INTERVAL`
+  and `WATCH_RECONCILE_INTERVAL` are ignored. `config.env_alias` →
+  `env_renamed`. `deprecations.CODES` is empty at 1.0.
 
 ## [0.45.0] — 2026-12-06
 

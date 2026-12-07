@@ -400,7 +400,7 @@ class OkfWriteNoteIntegration(unittest.TestCase):
             "APO_OKF_CONTRACT",
             "APO_OKF_ENFORCEMENT",
             "APO_NOTES_ROOT",
-            "APO_COLLECTION",
+            "APO_RUNTIME_COLLECTION",
             "APO_INDEX",
             "APO_VAULTS",
         ):

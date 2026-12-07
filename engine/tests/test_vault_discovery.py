@@ -32,7 +32,7 @@ class DiscoveryRegistryTests(unittest.TestCase):
             "APO_DEFAULT_VAULT",
             "APO_NOTES_ROOT",
             "APO_INDEX",
-            "APO_COLLECTION",
+            "APO_RUNTIME_COLLECTION",
             "APO_RUNTIME_COLLECTION",
         ):
             self._env[key] = os.environ.pop(key, None)
@@ -58,13 +58,13 @@ class DiscoveryRegistryTests(unittest.TestCase):
         wiki.mkdir()
         _write_usage(work, "work")
         (wiki / "readme.md").write_text("# wiki\n", encoding="utf-8")
-        os.environ["APO_COLLECTION_ROOT"] = str(notes)
+        os.environ["APO_VAULTS_ROOT"] = str(notes)
         os.environ["APO_DEFAULT_VAULT"] = "work"
         default, bindings = vaults.load_bindings()
         self.assertEqual(default, "work")
         self.assertEqual(set(bindings), {"work"})
 
-    def test_vaults_root_canonical_alias(self):
+    def test_vaults_root_is_read(self):
         notes = self.root / "Notes"
         work = notes / "Work"
         work.mkdir(parents=True)
@@ -74,10 +74,9 @@ class DiscoveryRegistryTests(unittest.TestCase):
         self.assertEqual(default, "work")
         self.assertEqual(set(bindings), {"work"})
 
-    def test_conflicting_vaults_root_aliases_fail(self):
-        os.environ["APO_VAULTS_ROOT"] = str(self.root / "new")
+    def test_old_collection_root_name_fails(self):
         os.environ["APO_COLLECTION_ROOT"] = str(self.root / "old")
-        with self.assertRaisesRegex(ValueError, "APO_VAULTS_ROOT.*APO_COLLECTION_ROOT"):
+        with self.assertRaisesRegex(ValueError, "APO_COLLECTION_ROOT was renamed APO_VAULTS_ROOT"):
             vaults.collection_root_path()
 
     def test_duplicate_vault_id_fails(self):
@@ -144,7 +143,7 @@ class DiscoveryRegistryTests(unittest.TestCase):
         work.mkdir(parents=True)
         _write_usage(work, "work")
         (work / "system" / "contracts" / ".apo-disabled").write_text("", encoding="utf-8")
-        os.environ["APO_COLLECTION_ROOT"] = str(notes)
+        os.environ["APO_VAULTS_ROOT"] = str(notes)
         with mock.patch("apo_engine.vaults.config") as cfg:
             cfg.NOTES_ROOT = self.root / "legacy"
             cfg.INDEX_PATH = self.root / "legacy.db"

@@ -64,6 +64,13 @@ What changes for each caller, and what to do about it. Release notes are in
   `memory://vaults` resource (use `apo://vaults`), and the venv-only `apo`
   console script (`apo_engine.cli_apo`) are gone. The `apo` on PATH is the
   vault CLI, as before.
+- **D9b** Pre-1.0 environment names are no longer read. An `APO_*` old name
+  that is still set stops the process at start with the rename:
+  `APO_COLLECTION` → `APO_RUNTIME_COLLECTION`, `APO_COLLECTION_ROOT` →
+  `APO_VAULTS_ROOT`, `APO_OKF_PROFILE` → `APO_OKF_CONTRACT`, `APO_MAX_CHARS` →
+  `APO_YAML_MAX_CHARS`, `APO_OVERLAP` → `APO_YAML_OVERLAP`. `WATCH_INTERVAL` and
+  `WATCH_RECONCILE_INTERVAL` are ignored (use `APO_WATCH_*`). `apo_admin status`
+  drops `deprecated_env`.
 
 ### Write defaults
 
@@ -123,8 +130,8 @@ apo-engine contracts migrate --vault-path <vault> --apply
 
 ### Environment and CLI names
 
-Deprecated `APO_*` environment names warn once per process and are listed under
-`deprecated_env` in `apo_admin status`; rename them to the canonical name shown.
+0.45 warns once per process for each deprecated `APO_*` name and lists them
+under `deprecated_env` in `apo_admin status`; rename them before 1.0 (D9b).
 `apo-remote` (Go) is optional for the vault CLI, which talks HTTP itself.
 
 ### Rollback

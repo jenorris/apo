@@ -96,7 +96,7 @@ def _runtime_config_path() -> Path:
         return Path(explicit).expanduser()
     # Per-collection override file so multiple server instances (one per vault
     # registration) never clobber each other through a shared runtime file.
-    coll = apo_config.env_alias("APO_RUNTIME_COLLECTION", "APO_COLLECTION")
+    coll = apo_config.env_renamed("APO_RUNTIME_COLLECTION", "APO_COLLECTION")
     base = Path.home() / ".apo"
     return base / (f"mcp-runtime.{coll}.json" if coll else "mcp-runtime.json")
 
@@ -123,22 +123,17 @@ def _pick(overrides: dict, key: str, default: str | None = None) -> str | None:
     return default
 
 
-def _pick_alias(
+def _pick_renamed(
     overrides: dict,
     canonical: str,
-    deprecated: str,
+    old: str,
     default: str | None = None,
 ) -> str | None:
-    """Resolve a canonical/deprecated runtime override pair."""
+    """Read ``canonical`` from runtime overrides, then the environment (``old``: pre-1.0 name)."""
+    if str(overrides.get(old) or "").strip():
+        raise VaultError(f"runtime config: {old} was renamed {canonical} in Apo 1.0")
     new = str(overrides.get(canonical) or "").strip()
-    old = str(overrides.get(deprecated) or "").strip()
-    if new and old and new != old:
-        raise VaultError(
-            f"runtime config conflict: {canonical} and deprecated {deprecated} differ"
-        )
-    if new or old:
-        return new or old
-    return apo_config.env_alias(canonical, deprecated, default or "") or default
+    return new or apo_config.env_renamed(canonical, old, default or "") or default
 
 
 def _load_deferred(collection: str) -> set[str]:
@@ -168,7 +163,7 @@ def _load_vaults() -> None:
     for name, b in bindings.items():
         coll = b.collection
         if name == default_name:
-            coll = _pick_alias(
+            coll = _pick_renamed(
                 overrides,
                 "APO_RUNTIME_COLLECTION",
                 "APO_COLLECTION",
@@ -277,7 +272,7 @@ def _metrics_vault_for_args(args: dict[str, Any]) -> tuple[str, Path | None, str
         if dv is not None:
             return dv.name, dv.root, dv.collection
     root_s = os.environ.get("APO_NOTES_ROOT", "").strip()
-    coll = apo_config.env_alias("APO_RUNTIME_COLLECTION", "APO_COLLECTION") or key or "default"
+    coll = apo_config.env_renamed("APO_RUNTIME_COLLECTION", "APO_COLLECTION") or key or "default"
     return key, Path(root_s).expanduser() if root_s else None, coll
 
 
@@ -371,10 +366,7 @@ def _status_sync() -> dict:
             info["index"] = f"error: {e}"
         vaults[name] = info
 
-    from apo_engine import deprecations
-
     return {
-        "deprecated_env": dict(deprecations.DEPRECATED_ENV),
         "ok": True,
         "version": apo_version,
         "default_vault": DEFAULT_VAULT,
