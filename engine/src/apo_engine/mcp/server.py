@@ -1177,6 +1177,10 @@ mcp.add_middleware(RetiredToolMiddleware())
 from apo_engine.schema_slim import SchemaSlimMiddleware  # noqa: E402
 
 mcp.add_middleware(SchemaSlimMiddleware())
+# {ok: false} replies also set the MCP isError flag (1.0).
+from apo_engine.refusal_flag import RefusalFlagMiddleware  # noqa: E402
+
+mcp.add_middleware(RefusalFlagMiddleware())
 
 
 ###############################################################################

@@ -51,6 +51,10 @@ What changes for each caller, and what to do about it. Release notes are in
   `partial: false`, `enforcement: "off"`; `qualified_path` when only one vault
   is registered; search hits' ISO `modified` (use `mtime`) and `heading_level`;
   toc rows' `chunk_kind` when it is `section`. Read a missing key as its default.
+- **D7** A refused call (`ok: false`) also sets the MCP `isError` flag. The
+  reply body is unchanged, so its `error`, `message` and recovery fields still
+  arrive. `apo-remote call` already exits 1 on `isError` after printing the
+  reply; the vault CLI reads the reply either way.
 
 ### Write defaults
 
