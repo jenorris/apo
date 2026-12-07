@@ -43,9 +43,6 @@ CODES: dict[str, str] = {
         "history(path=) returns the git log and ignores since/until/preview/heading/exclude/fields; 1.0 refuses them"
     ),
     "env.deprecated_name": "1.0 removes deprecated APO_* environment names: rename to the canonical one",
-    "patch_note.partial_default": (
-        "1.0 makes strict the default: a patch applies all ops or none; pass strict=false for best-effort"
-    ),
 }
 
 _warned: set[str] = set()

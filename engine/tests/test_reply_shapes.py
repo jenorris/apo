@@ -137,6 +137,14 @@ class ReplyShapesTest(unittest.TestCase):
                 {"op": "set_field", "field": "status", "value": "x"},
                 {"op": "replace_section", "heading": "Nope", "text": "z"},
             ],
+            strict=False,
+        )
+        out["patch_note.rolled_back"] = ops.patch_entry(
+            path=p,
+            ops=[
+                {"op": "set_field", "field": "status", "value": "y"},
+                {"op": "replace_section", "heading": "Nope", "text": "z"},
+            ],
         )
         out["patch_note.failed"] = ops.patch_entry(
             path=p, ops=[{"op": "replace_section", "heading": "Nope", "text": "z"}]

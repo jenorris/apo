@@ -47,6 +47,13 @@ def delete_field_path(data: dict[str, Any], field: str) -> None:
         _reraise_path(e)
 
 
+
+def _mark_rolled_back(results: list[dict[str, Any]]) -> None:
+    """Strict failure: ops that had applied were undone with the rest."""
+    for r in results:
+        if r.get("status") == "ok":
+            r["status"] = "rolled_back"
+
 def apply_yaml_op(data: dict[str, Any], op: dict[str, Any]) -> str:
     kind = op.get("op")
     if kind in _YAML_UNSUPPORTED:
@@ -132,6 +139,7 @@ def apply_mapping_patch(
             )
             all_suggestions.extend(e.suggestions)
             if strict:
+                _mark_rolled_back(results)
                 return PatchResult(
                     ok=False,
                     content=original,

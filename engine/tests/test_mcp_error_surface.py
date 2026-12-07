@@ -378,6 +378,7 @@ def test_partial_patch_surfaces_first_error(vault):
             {"op": "replace_text", "find": "absent", "replace": "x"},
             {"op": "replace_text", "find": "also absent", "replace": "x"},
         ],
+        strict=False,
     )
     assert out["ok"] is True and out["partial"] is True and out["failed"] == 2, out
     assert "partial patch" in out["warning"]

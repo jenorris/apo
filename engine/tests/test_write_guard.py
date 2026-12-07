@@ -357,9 +357,9 @@ class WriteGuardTest(unittest.TestCase):
         out = ops.patch_note(self.path, [
             {"op": "append", "heading": "Next", "text": "- a"},
             {"op": "replace_section", "heading": "Nowhere", "text": "x"},
-        ])
+        ], strict=False)
         self.assertTrue(out["partial"], out)
-        self.assertIn("strict=true", out["warning"])
+        self.assertIn("strict=false", out["warning"])
 
     def test_append_at_wrong_end_of_dated_list_tips_add_item(self):
         note = _NOTE.replace("- old", "- 2026-12-05 c\n- 2026-12-03 b\n- 2026-12-01 a")

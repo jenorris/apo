@@ -23,6 +23,13 @@ What changes for each caller, and what to do about it. Release notes are in
 3. Deploy the 0.45 vault CLI (`cli/apo.py`) to every machine first: it reads
    both the 0.45 and 1.0 reply shapes.
 
+### Landed on `develop` (1.0.0.devN)
+
+- **D1** `patch_note` is strict by default: one failed op undoes the call, and
+  ops that had applied report `status: "rolled_back"`. `strict=false`
+  (`apo-local patch --no-strict`) keeps best-effort; `patch_note.partial_default`
+  is gone.
+
 ### Write defaults
 
 | Today (0.45) | 1.0 | Do now |

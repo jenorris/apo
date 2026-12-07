@@ -130,9 +130,6 @@
   "body_hash": "string",
   "bytes": "number",
   "content_hash": "string",
-  "deprecated": [
-   "string"
-  ],
   "enforcement": "string",
   "failed": "number",
   "first_error": {
@@ -156,6 +153,21 @@
   "tip": "string",
   "vault": "string",
   "warning": "string"
+ },
+ "patch_note.rolled_back": {
+  "applied": "number",
+  "error": "string",
+  "message": "string",
+  "ok": "bool",
+  "op_index": "number",
+  "path": "string",
+  "results": [
+   {
+    "detail": "string",
+    "op": "number",
+    "status": "string"
+   }
+  ]
  },
  "patch_note.stale": {
   "actual_mtime": "number",

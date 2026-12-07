@@ -664,10 +664,10 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="batch mode: JSON array of {path, ops, expected_mtime?} ('-' for stdin, '@file' for a file); XOR path+ops",
     )
-    pp.add_argument("--strict", dest="strict", action="store_const", const=True, default=None,
-                    help="apply all ops or none (the 1.0 default)")
+    pp.add_argument("--strict", dest="strict", action="store_const", const=True, default=True,
+                    help="apply all ops or none (the default)")
     pp.add_argument("--no-strict", dest="strict", action="store_const", const=False,
-                    help="best-effort: apply the ops that succeed (today's default)")
+                    help="best-effort: apply the ops that succeed")
     pp.add_argument("--dry-run", action="store_true")
     pp.add_argument("--verbose", action="store_true")
     pp.add_argument("--expected-mtime", type=float, default=None)
