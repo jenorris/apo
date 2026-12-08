@@ -4,6 +4,14 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.45.1] — 2026-12-08
+
+Two write fixes found by the agent-success benchmark, for agents that edit
+tables or create notes. `write_note` replies gain `frontmatter_keys` and, when
+Apo repaired the input, `normalized`; three new refusal codes ask the agent to
+retry with properties in `frontmatter=`. Tool descriptions changed: quit
+Cursor/Claude fully (Cmd+Q) after upgrading.
+
 ### Fixed
 
 - `patch_table` row edits (`update_cell`, …) ignored the note-level
