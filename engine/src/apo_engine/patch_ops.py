@@ -354,7 +354,7 @@ OPS_FIELD_DESC = (
 TABLE_OPS_FIELD_DESC = (
     "GFM table row mutators; discriminated by op. "
     "Locator: table_id (from search table_row hit) or heading; omit when note has one table. "
-    "Concurrency: expected_content_hash|expected_row_hash from read_note(chunk_hash, format=row). "
+    "Concurrency: read_note this note first, or pass expected_row_hash from a table_row hit. "
     "Ops: update_cell(row_key,column,value); update_row(row_key,columns); "
     "append_row(row); delete_row(row_key); replace_table(rows|csv,merge?); "
     "alter_table_schema(rename_columns|add_column|drop_column, confirm?)."

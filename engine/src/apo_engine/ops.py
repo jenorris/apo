@@ -148,6 +148,7 @@ from apo_engine.ops_guard import (
     _write_key,
     _reject_if_ref,
     _prune_recent_touches,
+    _read_unchanged,
     _record_path_touch,
     _attach_mtime_tip,
     _prepare_write_content,

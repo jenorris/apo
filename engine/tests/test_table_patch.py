@@ -56,6 +56,8 @@ class TablePatchTest(unittest.TestCase):
         ]
         for p in self._patches:
             p.start()
+        # Reads are remembered per vault:path and count as row proof; start clean.
+        ops._recent_touches.clear()
         core.index_vault(rebuild=True, verbose=False)
 
     def tearDown(self):
@@ -63,6 +65,7 @@ class TablePatchTest(unittest.TestCase):
             p.stop()
         core.writer_close()
         core.reader_close()
+        ops._recent_touches.clear()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _row_hash(self, row_key: str) -> str:
@@ -107,6 +110,24 @@ class TablePatchTest(unittest.TestCase):
         by_hash = ops.patch_note("maint.md", [dict(op, value="222")], expected_content_hash=r["content_hash"])
         self.assertTrue(by_hash["ok"], by_hash)
         self.assertIn("222", (self.vault / "maint.md").read_text())
+
+    def test_update_cell_accepts_a_prior_read_of_the_unchanged_note(self):
+        """read_note then update_cell with no hash or mtime: the read is the proof."""
+        ops.read_note("maint.md")
+        op = {"op": "update_cell", "row_key": "2026-06-07", "column": "Mileage", "value": "444"}
+        out = ops.patch_note("maint.md", [op])
+        self.assertTrue(out["ok"], out)
+        self.assertIn("444", (self.vault / "maint.md").read_text())
+
+    def test_update_cell_refuses_when_note_changed_after_the_read(self):
+        ops.read_note("maint.md")
+        p = self.vault / "maint.md"
+        p.write_text(p.read_text(encoding="utf-8") + "\nEdited elsewhere.\n", encoding="utf-8")
+        op = {"op": "update_cell", "row_key": "2026-06-07", "column": "Mileage", "value": "555"}
+        out = ops.patch_note("maint.md", [op])
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "precondition_required")
+        self.assertNotIn("555", p.read_text())
 
     def test_update_cell_rejects_stale_note_level_proof(self):
         op = {"op": "update_cell", "row_key": "2026-06-07", "column": "Mileage", "value": "333"}
