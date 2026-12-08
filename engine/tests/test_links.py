@@ -191,6 +191,25 @@ class IndexedLinksTest(unittest.TestCase):
         self.assertEqual(out["error"], "ambiguous_target")
         self.assertEqual(out["candidates"], ["x/plan.md", "y/plan.md"])
 
+    def test_graph_neighbors_by_stem_finds_resolved_links(self):
+        self.write("areas/threads/billing-migration.md", "---\ntitle: Billing migration\n---\n# B\n")
+        self.write("a.md", "See [[billing-migration]].\n")
+        core.index_vault(verbose=False)
+        for asked in ("billing-migration", "[[billing-migration]]", "Billing migration"):
+            out = ops.graph_neighbors(asked, direction="in")
+            self.assertTrue(out["ok"], asked)
+            self.assertEqual(out["path"], "areas/threads/billing-migration.md", asked)
+            self.assertEqual([e["from"] for e in out["edges"]], ["a.md"], asked)
+
+    def test_graph_neighbors_ambiguous_stem_lists_candidates(self):
+        self.write("x/plan.md", "# P1\n")
+        self.write("y/plan.md", "# P2\n")
+        self.write("a.md", "[[x/plan]] and [[y/plan]]\n")
+        core.index_vault(verbose=False)
+        out = ops.graph_neighbors("plan", direction="in")
+        self.assertEqual((out["ok"], out["error"]), (False, "ambiguous_target"))
+        self.assertEqual(out["candidates"], ["x/plan.md", "y/plan.md"])
+
     def test_late_target_resolves_and_delete_dangles(self):
         src = self.write("src.md", "See [[later]].\n")
         core.index_files([src])

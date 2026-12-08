@@ -185,6 +185,7 @@ from apo_engine.ops_read import (
     graph_export,
     _str_or_none,
     expand_chunk,
+    _note_by_name,
     backlinks,
     _unresolved_node,
     graph_neighbors,
