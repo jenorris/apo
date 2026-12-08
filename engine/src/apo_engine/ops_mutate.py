@@ -58,6 +58,7 @@ from apo_engine.ops_guard import (
     _finalize_write,
     _guard_write,
     _prepare_write_content,
+    _read_unchanged,
     _reject_if_ref,
 )
 from apo_engine.ops_place import place_note
@@ -1019,6 +1020,10 @@ def _apply_table_ops(
     # need their own row precondition then.
     body_hash = file_region_hashes(content).body_hash
     if body_hash and any(h and h == body_hash for h in expected_note_hashes):
+        note_fresh = True
+    # So is a read_note of this note by this server, if the body has not changed
+    # since: the agent saw the current rows. An edit after that read still refuses.
+    if not note_fresh and _read_unchanged(b.name, rel, body_hash):
         note_fresh = True
 
     new_content = content
