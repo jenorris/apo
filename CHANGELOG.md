@@ -50,6 +50,15 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   stops the engine and the watch wrappers with the new name; `WATCH_INTERVAL`
   and `WATCH_RECONCILE_INTERVAL` are ignored. `config.env_alias` →
   `env_renamed`. `deprecations.CODES` is empty at 1.0.
+
+## [0.45.1] — 2026-12-08
+
+Two write fixes found by the agent-success benchmark, for agents that edit
+tables or create notes. `write_note` replies gain `frontmatter_keys` and, when
+Apo repaired the input, `normalized`; three new refusal codes ask the agent to
+retry with properties in `frontmatter=`. Tool descriptions changed: quit
+Cursor/Claude fully (Cmd+Q) after upgrading.
+
 ### Fixed
 
 - `patch_table` row edits (`update_cell`, …) ignored the note-level
