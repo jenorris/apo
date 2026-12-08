@@ -63,10 +63,7 @@ def test_bench_runs_and_separates_styles(tmp_path):
     assert current["hit_at_k"] >= inline["hit_at_k"] - 0.05
 
 
-def test_sidecars_are_indexed_today(tmp_path):
-    """Baseline for S0: sidecars reach search until the default ignore lands.
-
-    Flip this assertion to ``== 0`` in the S0 PR.
-    """
+def test_sidecars_never_reach_search(tmp_path):
+    """S0a: ``*.history.yaml`` is in the default ignore (before it, 67 of 160 top-5 slots)."""
     current = _run(tmp_path, "current")
-    assert current["sidecar_hits"] > 0
+    assert current["sidecar_hits"] == 0
