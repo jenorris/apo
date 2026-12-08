@@ -115,6 +115,9 @@ class PathRule:
     notes: str = ""
     # Extra (key, kind) link fields for notes this rule matches — extends the top level.
     link_fields: list[tuple[str, str]] = field(default_factory=list)
+    # History-sidecar class for notes this rule matches (``class:`` in YAML):
+    # living | record | None. Beats the type profile's class (type_profiles.class_for).
+    note_class: str | None = None
 
 
 @dataclass
@@ -274,6 +277,16 @@ def load_contract(path: Path) -> OkfContract:
     return parse_contract(data, path=path).normalized
 
 
+# History-sidecar classes (docs/contracts/history-sidecar.md).
+NOTE_CLASSES = ("living", "record")
+
+
+def _note_class(raw: Any) -> str | None:
+    """``living`` / ``record``, else None (unknown values are a check finding, not a class)."""
+    text = str(raw).strip().lower() if raw is not None else ""
+    return text if text in NOTE_CLASSES else None
+
+
 def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
     rules: list[PathRule] = []
     for raw in data.get("path_rules") or []:
@@ -290,6 +303,7 @@ def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
                 required_fields=[str(x) for x in req],
                 notes=str(raw.get("notes") or ""),
                 link_fields=parse_link_fields(raw.get("link_fields")) or [],
+                note_class=_note_class(raw.get("class")),
             )
         )
 
@@ -429,7 +443,36 @@ KNOWN_TOP_KEYS = frozenset(
         "link_fields",
     }
 )
-KNOWN_RULE_KEYS = frozenset({"match", "enforcement", "okf_type", "required_fields", "notes", "link_fields"})
+KNOWN_RULE_KEYS = frozenset(
+    {"match", "enforcement", "okf_type", "required_fields", "notes", "link_fields", "class"}
+)
+
+
+def _type_profile_findings(value: Any) -> list[dict[str, str]]:
+    """History-sidecar keys of each profile; the other profile keys are not checked here."""
+    from apo_engine import vault_contracts as vc
+
+    if not isinstance(value, dict):
+        return []
+    out: list[dict[str, str]] = []
+    for name, prof in value.items():
+        where = f"type_profiles.{name}"
+        if not isinstance(prof, dict):
+            out.append(vc.finding("contract.invalid_shape", where, f"{where} must be a mapping"))
+            continue
+        f = vc.enum_finding(prof.get("class"), NOTE_CLASSES, f"{where}.class")
+        if f:
+            out.append(f)
+        out.extend(vc.str_list_findings(prof.get("history_fields"), f"{where}.history_fields"))
+        if prof.get("history_fields") is not None and str(prof.get("class") or "").lower() != "living":
+            out.append(
+                vc.finding(
+                    "contract.invalid_value",
+                    f"{where}.history_fields",
+                    "history_fields only applies to class: living; ignored",
+                )
+            )
+    return out
 
 
 def _link_fields_findings(value: Any, where: str) -> list[dict[str, str]]:
@@ -480,6 +523,7 @@ def check_contract(data: dict[str, Any]) -> list[dict[str, str]]:
     f = vc.mapping_finding(data.get("type_profiles"), "type_profiles")
     if f:
         findings.append(f)
+    findings.extend(_type_profile_findings(data.get("type_profiles")))
     findings.extend(_link_fields_findings(data.get("link_fields"), "link_fields"))
     rules = data.get("path_rules")
     if rules is None:
@@ -506,6 +550,9 @@ def check_contract(data: dict[str, Any]) -> list[dict[str, str]]:
             findings.append(f)
         findings.extend(vc.str_list_findings(rule.get("required_fields"), f"{where}.required_fields"))
         findings.extend(_link_fields_findings(rule.get("link_fields"), f"{where}.link_fields"))
+        f = vc.enum_finding(rule.get("class"), NOTE_CLASSES, f"{where}.class")
+        if f:
+            findings.append(f)
     return findings
 
 

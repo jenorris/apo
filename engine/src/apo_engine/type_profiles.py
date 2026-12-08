@@ -7,6 +7,9 @@
 - ``dated_lists``: oldest_first | newest_first, the default direction for a
   dated list too short to tell (else the contract's top-level ``dated_lists``,
   else oldest_first).
+- ``class``: living | record, for history sidecars (``class_for``); a path
+  rule's ``class`` wins. ``history_fields``: the keys whose change stamps a
+  milestone on a living note (``history_fields``).
 """
 from __future__ import annotations
 
@@ -52,6 +55,38 @@ def profile_for(root: Path | None, content: str) -> tuple[str | None, dict[str, 
     okf_type = fm.get(c.type_field) or fm.get(c.legacy_type_field)
     prof = (c.type_profiles or {}).get(okf_type) if okf_type else None
     return okf_type, (prof if isinstance(prof, dict) else {}), c
+
+
+def class_for(root: Path | None, rel: str, content: str) -> str | None:
+    """History-sidecar class of a note: ``living``, ``record`` or None (no class).
+
+    The first path rule that matches ``rel`` decides when it sets ``class``;
+    else the type profile's ``class``. No contract, a sidecar path, or an
+    unknown value: None. docs/contracts/history-sidecar.md.
+    """
+    from .note_format import HISTORY_SIDECAR_GLOB
+    from .okf.contract import NOTE_CLASSES, match_rule
+
+    rel = (rel or "").replace("\\", "/").lstrip("/")
+    if rel.endswith(HISTORY_SIDECAR_GLOB.lstrip("*")):
+        return None
+    okf_type, prof, c = profile_for(root, content)
+    if c is None:
+        return None
+    rule = match_rule(c, rel) if rel else None
+    if rule is not None and rule.note_class:
+        return rule.note_class
+    cls = str(prof.get("class") or "").strip().lower()
+    return cls if cls in NOTE_CLASSES else None
+
+
+def history_fields(root: Path | None, content: str) -> list[str] | None:
+    """Frontmatter keys whose change stamps a milestone; None = every non-engine key."""
+    _, prof, _ = profile_for(root, content)
+    raw = prof.get("history_fields")
+    if not isinstance(raw, list):
+        return None
+    return [str(x) for x in raw if isinstance(x, str) and x.strip()]
 
 
 def default_order(root: Path | None, content: str) -> tuple[str, str]:

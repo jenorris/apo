@@ -29,6 +29,7 @@ Do **not** confuse templates here with a setting in MCP config. Opt-in means: pu
 | [telemetry-contract.schema.yaml](./telemetry-contract.schema.yaml) | **Ship** | Vault-defined tool-use telemetry privacy + agent `session_stats` access — [telemetry.md](./telemetry.md) |
 | [archival-contract.schema.yaml](./archival-contract.schema.yaml) | **Ship (suggest)** | Cold-note eligibility → `flaws[]` + `vault(request={action: "lint"})`; agent `place` — [archival.md](./archival.md) |
 | [local-web-contract.schema.yaml](./local-web-contract.schema.yaml) | **Ship** | `just serve` read-only local HTML browser (bind/port/mode/exclude); desk projection emits a one-line pointer |
+| [history-sidecar.md](./history-sidecar.md) | **Contract only** (1.0) | Living vs record notes (`class` on `okf` type profiles and path rules); `<stem>.history.yaml` format, never indexed — [history-sidecar.schema.yaml](./history-sidecar.schema.yaml) |
 
 ## Contract checks
 

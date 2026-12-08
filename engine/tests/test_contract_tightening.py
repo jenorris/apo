@@ -288,7 +288,8 @@ class ContractCheckTest(unittest.TestCase):
         codes = {(w["code"], w["field"]) for w in entry["warnings"]}
         self.assertIn(("contract.unknown_key", "provenance_optional"), codes)
         self.assertIn(("contract.invalid_value", "default_enforcement"), codes)
-        self.assertIn(("contract.unknown_key", "path_rules[0].class"), codes)
+        # `class` is a known rule key since the history-sidecar contract (living|record).
+        self.assertIn(("contract.invalid_value", "path_rules[0].class"), codes)
         self.assertIn(("contract.invalid_shape", "path_rules[1]"), codes)
         # Case-insensitive enum: "Hard" is fine (loader lowercases).
         self.assertNotIn(("contract.invalid_value", "path_rules[0].enforcement"), codes)

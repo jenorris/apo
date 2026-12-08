@@ -1,0 +1,47 @@
+# History sidecar file format — reference, not a vault contract file
+# Prose and classes: docs/contracts/history-sidecar.md. Classes live in the
+# vault's okf-contract (type_profiles.<Type>.class, path_rules[].class).
+# Status: format only. The engine ignores *.history.yaml for indexing (S0a);
+# stamping, carry on move/delete and history(path) milestones are S1.
+
+history_sidecar_format: "0.1"
+
+classes:
+  living: >
+    The body states current facts and is rewritten in place. History goes to
+    the sidecar, not to body prose.
+  record: >
+    Append-only. Never edited, never given a sidecar. Superseded by a newer
+    record.
+
+sidecar:
+  path: <dir>/<stem>.history.yaml        # next to <dir>/<stem>.md
+  created: on the first stamped change; an unchanged note has no sidecar
+  indexed: never (default ignore *.history.yaml)
+  edited_by: the engine; hand edits only fill a blank author or summary
+  shape:
+    history_version: '"0.1"'
+    document: vault-relative path of the sibling note (must match)
+    milestones: list, oldest first
+  milestone:
+    id: apo-<ulid> for engine stamps; apo-import-<hash> for migrated body history; unique in the file
+    source: [apo, git, confluence, catalog]   # apo = engine stamp; others = imported history
+    version: integer, 1-based, increasing
+    date: ISO 8601 with offset
+    author: who made the change (client identity, cli, or apo)
+    reviewer: empty for source apo
+    summary: one sentence on what changed in the note's claims, derived from the ops
+    git_anchor: null for source apo (sync commits batch unrelated paths)
+
+example: |
+  history_version: "0.1"
+  document: resources/billing-service.md
+  milestones:
+    - id: apo-01JF3Q7Z8X2M4N6P8R0T2V4W6Y
+      source: apo
+      version: 1
+      date: 2026-12-08T10:15:00-05:00
+      author: cli
+      reviewer: ""
+      summary: "owner: Avery Stone → Blake Rivera"
+      git_anchor: null
