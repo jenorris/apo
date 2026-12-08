@@ -4,6 +4,16 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+### Fixed
+
+- `patch_table` row edits (`update_cell`, …) ignored the note-level
+  `expected_mtime` / `expected_content_hash` an agent passes after `read_note`,
+  and refused with `precondition_required` until the op carried its own row hash.
+  Agents looped on it (local agent benchmark: 3 of 6 runs failed). A fresh
+  `expected_mtime`, or a whole-note `content_hash` that still matches, now covers
+  every row op in the call. The `precondition_required` and `stale_write`
+  refusals return the row's current cells (`row`) and `row_hash`.
+
 ## [0.45.0] — 2026-12-06
 
 The expand half of the road to 1.0 ([docs/release-1.0.md](docs/release-1.0.md),

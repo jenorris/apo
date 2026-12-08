@@ -735,7 +735,7 @@ async def patch_table(
     ] = None,
     expected_content_hash: Annotated[
         str | None,
-        Field(description="Section content_hash from read_note; row ops take their own expected_content_hash or expected_row_hash."),
+        Field(description="content_hash from read_note; a whole-note hash (or fresh expected_mtime) covers row ops."),
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:

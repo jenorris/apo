@@ -35,6 +35,7 @@ from apo_engine.write_guard import (
     attach_region_hashes,
     classify_append_regions,
     classify_patch_regions,
+    file_region_hashes,
     WriteRegions,
 )
 from apo_engine.yaml_patch import apply_yaml_patch
@@ -610,11 +611,14 @@ def append_note(
 
 
 class _TableOpError(Exception):
-    def __init__(self, code: str, message: str, suggestions: list[dict] | None = None):
+    def __init__(self, code: str, message: str, suggestions: list[dict] | None = None,
+                 extra: dict[str, Any] | None = None):
         super().__init__(message)
         self.code = code
         self.message = message
         self.suggestions = suggestions or []
+        # Reply fields that let the caller retry without another read (row, row_hash).
+        self.extra = extra or {}
 
 
 def _table_ops_present(dict_ops: list[dict[str, Any]]) -> bool:
@@ -716,7 +720,9 @@ def _splice_table(content: str, span: tuple[int, int], new_gfm: str) -> str:
     return "\n".join(merged)
 
 
-def _apply_one_table_op(content: str, rel: str, op: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+def _apply_one_table_op(
+    content: str, rel: str, op: dict[str, Any], *, note_fresh: bool = False
+) -> tuple[str, dict[str, Any]]:
     """Apply a single table op to ``content``; return (new_content, result meta)."""
     from . import table_markdown as tm
     from .table_contract import key_column_of, table_rule_for
@@ -734,19 +740,24 @@ def _apply_one_table_op(content: str, rel: str, op: dict[str, Any]) -> tuple[str
     def _require_row_precondition(ri: int) -> None:
         exp_c = op.get("expected_content_hash")
         exp_r = op.get("expected_row_hash")
+        cur_r = tm.row_raw_hash(table.rows[ri])
+        current = {"row": list(table.rows[ri]), "row_hash": cur_r}
         if not exp_c and not exp_r:
+            if note_fresh:  # the caller proved it read the current note: every row is covered
+                return
             raise _TableOpError(
                 "precondition_required",
-                f"{kind} requires expected_content_hash or expected_row_hash "
-                "(from a search row hit or read_note(format=row))",
+                f"{kind} needs proof you read the current row: it is {current['row']}. Retry with "
+                f"expected_row_hash={cur_r} in the op, or pass the note's expected_mtime or "
+                "content_hash from read_note",
+                extra=current,
             )
-        cur_r = tm.row_raw_hash(table.rows[ri])
         if exp_r and exp_r != cur_r:
-            raise _TableOpError("stale_write", f"row_hash stale; fresh row_hash={cur_r}")
+            raise _TableOpError("stale_write", f"row_hash stale; fresh row_hash={cur_r}", extra=current)
         if exp_c:
             cur_c = _row_content_hash_map(content, rel).get((table_id, ri), "")
             if exp_c != cur_c:
-                raise _TableOpError("stale_write", f"content_hash stale; fresh content_hash={cur_c}")
+                raise _TableOpError("stale_write", f"content_hash stale; fresh content_hash={cur_c}", extra=current)
 
     if kind in ("update_cell", "update_row", "delete_row"):
         ri = _find_row_index(table, op["row_key"], key_column=key_column)
@@ -949,6 +960,7 @@ def _apply_table_ops(
     strict: bool,
     dry_run: bool,
     expected_mtime: float | None,
+    expected_note_hashes: tuple[str | None, ...] = (),
 ) -> dict[str, Any]:
     """Row-keyed table mutations. MCP never writes the index — the file is rewritten
     and the path enqueued so the watcher re-embeds (only changed rows re-embed via
@@ -962,28 +974,37 @@ def _apply_table_ops(
             error="bad_request",
             message="table row ops cannot be mixed with prose/frontmatter ops in one call",
         )
+    note_fresh = False
     if expected_mtime is not None:
         stale = _check_mtime(full, expected_mtime, rel)
         if stale:
             return stale
+        note_fresh = True
+    # A whole-note hash (read_note's content_hash / body_hash) that still matches
+    # is the same proof as a fresh mtime. A section hash is not: row ops still
+    # need their own row precondition then.
+    body_hash = file_region_hashes(content).body_hash
+    if body_hash and any(h and h == body_hash for h in expected_note_hashes):
+        note_fresh = True
 
     new_content = content
     results: list[dict[str, Any]] = []
     applied = 0
     for i, op in enumerate(dict_ops):
         try:
-            new_content, meta = _apply_one_table_op(new_content, rel, op)
+            new_content, meta = _apply_one_table_op(new_content, rel, op, note_fresh=note_fresh)
             meta["op_index"] = i
             results.append(meta)
             applied += 1
         except _TableOpError as e:
             results.append(
-                {"op_index": i, "op": op.get("op"), "status": "error", "code": e.code, "message": e.message}
+                {"op_index": i, "op": op.get("op"), "status": "error", "code": e.code, "message": e.message,
+                 **e.extra}
             )
             if strict:
                 return _err(
                     path=rel, applied=0, results=results, error=e.code,
-                    message=e.message, suggestions=e.suggestions or None,
+                    message=e.message, suggestions=e.suggestions or None, **e.extra,
                 )
 
     if applied == 0:
@@ -992,6 +1013,7 @@ def _apply_table_ops(
             path=rel, applied=0, results=results,
             error=(first or {}).get("code", "table_op_failed"),
             message=(first or {}).get("message", "no table op applied"),
+            **{k: first[k] for k in ("row", "row_hash") if first and k in first},
         )
 
     if dry_run:
@@ -1107,6 +1129,7 @@ def patch_note(
                 strict=strict if strict else True,  # table ops default strict=true
                 dry_run=dry_run,
                 expected_mtime=expected_mtime,
+                expected_note_hashes=(expected_content_hash, expected_body_hash),
             )
 
         materialized = materialize_ops_chunk_hashes(b, path, dict_ops)
