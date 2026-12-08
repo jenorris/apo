@@ -953,6 +953,38 @@ def expand_chunk(
     return _read_from_chunk(chunk_hash, vault=vault)
 
 
+def _note_by_name(path: str, root: Path, full: Path) -> tuple[str, set[str], dict[str, Any] | None]:
+    """Resolve a link-graph query to an indexed note. Call inside ``vaults.bind``.
+
+    Accepts a path, a bare stem or title, or a wiki-link as written (``[[stem]]``,
+    ``[[stem|alias]]``). Links that resolved to a note match only by that note's path,
+    so a name has to become the path first. Returns ``(rel, keys, refusal)``: ``rel`` is
+    the note (``""`` when none is found), ``keys`` the lower-cased link keys for rows
+    that did not resolve, ``refusal`` an ``ambiguous_target`` error when two notes match.
+    """
+    bare = path.strip().removeprefix("[[").removesuffix("]]").split("|", 1)[0].strip()
+    rel = str(Path(bare.replace("\\", "/"))).removesuffix(".md")
+    keys = {Path(rel).name.lower(), rel.lower()}
+    title = core.frontmatter_field(path, "title")
+    if isinstance(title, str) and title.strip():
+        keys.add(title.strip().lower())
+    try:
+        if full.exists():
+            return str(full.relative_to(root)), keys, None
+    except ValueError:
+        pass
+    found = core.resolve_target_paths(keys)
+    if len(found) > 1:
+        return "", keys, _err(path=path, error="ambiguous_target", candidates=found,
+                              message=f"{path!r} names more than one note; pass one of candidates as path")
+    if not found:
+        return "", keys, None
+    title = core.frontmatter_field(found[0], "title")
+    if isinstance(title, str) and title.strip():
+        keys.add(title.strip().lower())
+    return found[0], keys, None
+
+
 def backlinks(path: str, *, limit: int = 100, offset: int = 0, vault: str = "") -> dict[str, Any]:
     try:
         b, path = _resolve_binding_and_rel(path, vault)
@@ -965,32 +997,10 @@ def backlinks(path: str, *, limit: int = 100, offset: int = 0, vault: str = "") 
     if offset < 0:
         return _err(path=path, error="bad_request", message="offset must be >= 0")
 
-    # Accept a wiki-link as written: [[stem]] or [[stem|alias]].
-    bare = path.strip().removeprefix("[[").removesuffix("]]").split("|", 1)[0].strip()
-    rel = str(Path(bare.replace("\\", "/"))).removesuffix(".md")
-    targets = {Path(rel).name.lower(), rel.lower()}
     with vaults.bind(b):
-        title = core.frontmatter_field(path, "title")
-        if isinstance(title, str) and title.strip():
-            targets.add(title.strip().lower())
-        exclude_source = ""
-        try:
-            if full.exists():
-                exclude_source = str(full.relative_to(root))
-        except ValueError:
-            pass
-        if not exclude_source:
-            # A bare stem or title ([[billing-migration]]): links that resolved to a note
-            # match only by that note's path, so find it. Two notes → let the caller pick.
-            found = core.resolve_target_paths(targets)
-            if len(found) > 1:
-                return _err(path=path, error="ambiguous_target", candidates=found,
-                            message=f"{path!r} names more than one note; pass one of candidates as path")
-            if found:
-                exclude_source = found[0]
-                title = core.frontmatter_field(exclude_source, "title")
-                if isinstance(title, str) and title.strip():
-                    targets.add(title.strip().lower())
+        exclude_source, targets, refusal = _note_by_name(path, root, full)
+        if refusal:
+            return refusal
         # Over-fetch one past the page for exact has_more.
         rows = core.list_backlinks(
             targets, exclude_source, limit + offset + 1, target_path=exclude_source or None
@@ -1057,12 +1067,18 @@ def graph_neighbors(
     try:
         b, rel_path = _resolve_binding_and_rel(path, vault)
         root = b.resolved().root
-        _safe_resolve(root, rel_path)
+        full = _safe_resolve(root, rel_path)
     except OpsError as e:
         return _err(path=path, error=e.code, message=e.message)
     except ValueError as e:
         return _err(path=path, error="bad_path", message=str(e))
 
+    with vaults.bind(b):
+        named, _keys, refusal = _note_by_name(rel_path, root, full)
+    if refusal:
+        return refusal
+    if named:
+        rel_path = named  # a stem, title or [[link]] resolved to this note
     rel = str(Path(rel_path.replace("\\", "/")))
     rel_md = rel if rel.endswith(links.NOTE_SUFFIXES) else f"{rel}.md"
     kind_filter = [k.strip() for k in (kinds or []) if k and k.strip()]

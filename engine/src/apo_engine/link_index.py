@@ -487,7 +487,8 @@ def list_backlinks(
 
 
 def resolve_target_paths(target_keys: set[str], *, limit: int = 5) -> list[str]:
-    """Indexed notes that resolved links with these keys (stem / path / title) point to.
+    """Indexed notes that resolved links with these keys (stem / path / title) point to,
+    else notes whose frontmatter title matches a key.
 
     Lets an inbound query by a bare ``[[stem]]`` or title find the note it names: resolved
     rows match by ``target_path`` only, so a caller without the path would get none.
@@ -504,6 +505,15 @@ def resolve_target_paths(target_keys: set[str], *, limit: int = 5) -> list[str]:
         f"SELECT DISTINCT target_path FROM backlinks WHERE status = 'resolved' AND target_path IS NOT NULL "
         f"AND (target_key IN ({kq}) OR target_stem IN ({kq})) ORDER BY target_path LIMIT ?",
         [*keys, *keys, limit],
+    ).fetchall()
+    if rows:
+        return [r[0] for r in rows]
+    # No link uses the name: match a note's frontmatter title (case-insensitive).
+    rows = db.execute(
+        f"SELECT path FROM files WHERE json_valid(frontmatter) "
+        f"AND lower(trim(json_extract(frontmatter, '$.title'))) IN ({kq}) "
+        "ORDER BY path LIMIT ?",
+        [*keys, limit],
     ).fetchall()
     return [r[0] for r in rows]
 
