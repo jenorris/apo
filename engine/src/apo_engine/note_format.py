@@ -25,6 +25,8 @@ MARKDOWN_SUFFIXES = frozenset({".md"})
 MMD_SUFFIXES = frozenset({".mmd"})
 MUTATOR_SUFFIXES = NOTE_SUFFIXES | JSON_SUFFIXES
 
+HISTORY_SIDECAR_GLOB = "*.history.yaml"
+
 # Default ignore extras so machine contracts are not catalog noise.
 DEFAULT_YAML_IGNORE = (
     "system/contracts/*-contract.yaml",
@@ -37,6 +39,10 @@ DEFAULT_YAML_IGNORE = (
     "system/config/*-contract.schema.yml",
     "system/config/okf-profile.schema.yaml",
     "system/config/okf-profile.schema.yml",
+    # History sidecars (<stem>.history.yaml, docs/plans/1.0-history-sidecar.md): read
+    # through history(path) only. Indexed, each is a title-match twin of its note.
+    # fnmatch ``*`` spans ``/``, so this matches at any depth.
+    HISTORY_SIDECAR_GLOB,
 )
 
 

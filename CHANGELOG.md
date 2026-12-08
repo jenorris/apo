@@ -69,6 +69,13 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Changed
 
+- **History sidecars (`<stem>.history.yaml`) are never indexed** (history-sidecar
+  plan, S0a). The default ignore gains `*.history.yaml` at any depth, so the index
+  walk, the watcher, the git catalog and `apo okf` skip them. Indexed, each sidecar
+  was a title-match twin of its note: on the superseded-facts bench they took 67 of
+  160 top-5 slots. `history(path)` will read them (S1). A note named
+  `history.yaml` (no stem dot) is still a note. Plan:
+  [docs/plans/1.0-history-sidecar.md](docs/plans/1.0-history-sidecar.md).
 - **Reindexing a changed note rewrites only the chunks that changed** (audit
   P2). The index used to delete and reinsert every `chunks`, `vec_chunks` and
   `chunks_fts` row of a note on any edit, so an append to a long thread note
