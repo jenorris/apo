@@ -6,6 +6,14 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ### Fixed
 
+- `patch_table` row edits (`update_cell`, …) ignored the note-level
+  `expected_mtime` / `expected_content_hash` an agent passes after `read_note`,
+  and refused with `precondition_required` until the op carried its own row hash.
+  Agents looped on it (local agent benchmark: 3 of 6 runs failed). A fresh
+  `expected_mtime`, or a whole-note `content_hash` that still matches, now covers
+  every row op in the call. The `precondition_required` and `stale_write`
+  refusals return the row's current cells (`row`) and `row_hash`.
+
 - **`write_note` no longer stores misplaced properties as body text.** Seven
   common agent mistakes returned `ok: true` while the intended properties
   landed in the body. A soft OKF contract made it worse: its stamp wrote a
