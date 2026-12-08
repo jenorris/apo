@@ -167,6 +167,22 @@ def write_note(
     bad = _reject_if_ref(ref, tool="write_note")
     if bad:
         return bad
+    shape_fixes: list[str] = []
+    if sections is None and str(path).lower().endswith(".md"):
+        from apo_engine import note_shape
+
+        slot = "content" if content is not None else "text" if text is not None else "body"
+        raw = {"content": content, "text": text, "body": body}[slot]
+        try:
+            raw, frontmatter, shape_fixes = note_shape.shape_note(raw, frontmatter)
+        except note_shape.ShapeError as e:
+            return _err(path=path, error=e.code, message=e.message, **e.extra)
+        if slot == "content":
+            content = raw
+        elif slot == "text":
+            text = raw
+        else:
+            body = raw
     structured = sections is not None or frontmatter is not None
     if structured:
         if body is not None:
@@ -322,19 +338,31 @@ def write_note(
         new_top = len(parts) > 1 and not (root / parts[0]).exists()
 
         okf_meta: dict[str, Any] = {}
-        okf = apo_okf.process_concept(vault_root=root, rel_path=path, content=content)
-        okf_meta = okf.as_response_fields()
-        if not okf.ok:
+        if is_markdown_note(path):
+            from .note_lint import apply_invalid_yaml_fix
+
+            # Quote ': ' values before OKF parses the fence, as the no-contract path does.
+            content = apply_invalid_yaml_fix(content)
+        try:
+            okf = apo_okf.process_concept(vault_root=root, rel_path=path, content=content)
+            okf_meta = okf.as_response_fields()
+            if not okf.ok:
+                return _err(
+                    path=path,
+                    error=okf.error or "okf_validation",
+                    message=okf.message or "OKF validation failed",
+                    **{k: val for k, val in okf_meta.items() if k != "enforcement"},
+                    enforcement=okf.enforcement,
+                )
+            to_write, write_flaws = _prepare_write_content(
+                okf.content, path=path, vault=b.name, okf_result=okf
+            )
+        except PatchError as e:
             return _err(
                 path=path,
-                error=okf.error or "okf_validation",
-                message=okf.message or "OKF validation failed",
-                **{k: val for k, val in okf_meta.items() if k != "enforcement"},
-                enforcement=okf.enforcement,
+                error="invalid_frontmatter",
+                message=f"{e}. Pass properties as frontmatter={{...}} and Apo writes the YAML.",
             )
-        to_write, write_flaws = _prepare_write_content(
-            okf.content, path=path, vault=b.name, okf_result=okf
-        )
 
         if io_err := _write_atomic(full, to_write, path):
             return io_err
@@ -351,6 +379,12 @@ def write_note(
         out.update(okf_meta)
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(out, to_write)
+        if is_markdown_note(path):
+            from apo_engine import note_shape
+
+            out["frontmatter_keys"] = note_shape.frontmatter_keys(to_write)
+        if shape_fixes:
+            out["normalized"] = shape_fixes
         if new_top:
             out["warning"] = (
                 f"created new top-level directory {parts[0]!r} — "
