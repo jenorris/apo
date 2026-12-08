@@ -162,6 +162,14 @@ def _require_note_path(
             "protected_control_plane",
             "contract schema files are host-controlled; use filesystem or CLI administration",
         )
+    from apo_engine.history_sidecar import SIDECAR_SUFFIX, is_sidecar
+
+    if any(is_sidecar(candidate) for candidate in canonical):
+        raise OpsError(
+            "engine_managed",
+            f"{SIDECAR_SUFFIX} files are history sidecars the engine writes; edit the note "
+            "(its history is stamped for you) and read history with history(path=<note>)",
+        )
     if all(is_mutator_path(candidate) for candidate in canonical):
         return
     allowed = ", ".join(sorted(MUTATOR_SUFFIXES))

@@ -10,6 +10,16 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **History sidecars are stamped on writes to living notes** (history-sidecar plan,
+  S1b). `write_note`, `append_note`, `patch_note`, `patch_notes` and table ops on a
+  note whose class is `living` add or merge a milestone in `<stem>.history.yaml`
+  with an op-derived summary (`owner: A → B`, `text changed in "Facts"`). Same
+  author and local day merge into one milestone. `move_note` carries the sidecar,
+  `delete_note` removes it, and the write tools refuse `*.history.yaml` paths
+  (`engine_managed`). A stamp failure never fails the write; it adds a warning.
+  Vaults without `class: living` see no change. Measured overhead (B3, temp vault):
+  +0.3 ms p95 per living write with an empty sidecar, +1.9 ms with 100 milestones;
+  record and unclassed notes unchanged.
 - **History-sidecar class rules take `types` and never shadow** (fix to S0b).
   `path_rules[].types` limits a folder's `class` to listed okf_types (untyped notes
   count as `default_okf_type`). A record type is never made living by a path rule.
