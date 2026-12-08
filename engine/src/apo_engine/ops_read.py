@@ -1190,6 +1190,28 @@ def _parse_history_bound(
         )
 
 
+def _sidecar_milestones(root: Path, rel: str, limit: int) -> dict[str, Any]:
+    """``{"milestones": [...]}`` from ``<stem>.history.yaml`` (newest ``limit``, oldest first).
+
+    Empty dict when the note has no sidecar; ``milestones_error`` when it does not parse.
+    docs/contracts/history-sidecar.md.
+    """
+    from apo_engine import history_sidecar as _hs
+
+    side = root / _hs.sidecar_for(rel)
+    if not side.is_file():
+        return {}
+    try:
+        ms = _hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"]
+    except (OSError, _hs.SidecarError) as e:
+        return {"milestones_error": f"{_hs.sidecar_for(rel)}: {e}"}
+    keep = ms[-limit:] if limit and limit > 0 else ms
+    out: dict[str, Any] = {"milestones": [{k: m[k] for k in m if m[k] not in (None, "")} for m in keep]}
+    if len(keep) < len(ms):
+        out["milestones_total"] = len(ms)
+    return out
+
+
 def history(
     *,
     limit: int = 10,
@@ -1210,6 +1232,8 @@ def history(
       preview=first|last, heading=, exclude=, fields=).
     - With ``path`` + active git contract: ``mode=git`` + commit list.
     - With ``path`` but no git contract / no ``.git``: ``mode=mtime`` metadata only.
+    - With ``path`` and a history sidecar: ``milestones`` too (the note's claim changes,
+      newest ``limit``, oldest first).
     - ``path`` with a browse-only param is refused (``bad_request``).
     """
     folder_clean = ""
@@ -1242,8 +1266,15 @@ def history(
             full = _safe_resolve(root, rel_path)
         except ValueError as e:
             return _err(path=rel_path, error="bad_path", message=str(e))
+        from apo_engine import history_sidecar as _hs
+
+        if _hs.is_sidecar(rel_path):
+            note = _hs.note_for(rel_path)
+            return _err(path=rel_path, error="bad_request", suggestions=[note],
+                        message=f"{rel_path} is a history sidecar; pass the note: history(path={note!r})")
         if not full.exists():
             return _err(path=rel_path, error="not_found", message=f"note not found: {rel_path}")
+        milestones = _sidecar_milestones(root, rel_path, limit)
 
         if git_contract.git_contract_active(root):
             try:
@@ -1261,6 +1292,7 @@ def history(
                     "path": rel_path,
                     "mode": "git",
                     "commits": commits,
+                    **milestones,
                     "vault": b.name,
                 },
                 vault=b.name,
@@ -1304,6 +1336,7 @@ def history(
             "mode": "mtime",
             "modified": modified,
             "first_line": preview_text,
+            **milestones,
             "vault": b.name,
         }
         if chunk_hash:

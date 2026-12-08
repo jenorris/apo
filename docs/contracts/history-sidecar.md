@@ -1,6 +1,6 @@
 # History sidecars: current state in the body, history beside it
 
-**Status:** contract, lint and stamper (1.0 plan S0b, S0c, S1b). The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, and stamps a milestone on each claim change to a living note. `history(path)` does not return milestones yet (S1c). Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
+**Status:** shipped for 1.0 (plan S0–S1). The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
 
 One rule for notes that change over time: the **body says what is true now**, and the history of how it got there lives in `<stem>.history.yaml` next to the note. Search and `read_note` then see one current value instead of a body full of "previously", "Correction:" and "as of" prose.
 
@@ -44,7 +44,7 @@ A rule with only `match`, `class`, `types` and `notes` is a **class rule**: it d
 ## The sidecar file
 
 - Path: `<dir>/<stem>.history.yaml` beside `<dir>/<stem>.md`, created on the first stamped change.
-- Never indexed: `*.history.yaml` is in the default ignore, so sidecars never show up in search. `history(path)` will return the milestones (S1c).
+- Never indexed: `*.history.yaml` is in the default ignore, so sidecars never show up in search. Read them with `history(path=<note>)`.
 - Written by the engine only. The write tools refuse sidecar paths (`error: engine_managed`). `move_note` moves the sidecar with its note and rewrites `document`; `delete_note` deletes it with the note (git keeps both).
 - Shape: `history_version: "0.1"`, `document` (vault-relative path of the note), `milestones` oldest first. Each milestone: `id`, `source` (`apo` for engine stamps), `version`, `date`, `author`, `reviewer` (empty for engine stamps), `summary` (one sentence on what changed in the note's claims), `git_anchor` (null for `source: apo`).
 
@@ -63,6 +63,12 @@ After `write_note` (overwrite), `append_note`, `patch_note`, `patch_notes` or a 
 Same author, same local day: the change merges into the newest `source: apo` milestone (summaries join with `; `, a field's chain folds to its first and last value, capped at 200 characters with `(+N more)`). Otherwise a new milestone with the next `version`. `author` is the entry point (`mcp` or `cli`, else `apo`); the MCP layer does not pass a client identity today.
 
 The note is written first. A stamp that fails (a sidecar that does not parse, a disk error) never fails the write: the reply carries `warning: history not stamped (…)` and the sidecar is left as it was. Edits made outside Apo (an editor, `git pull`) are not stamped.
+
+## Reading history
+
+`history(path=<note>)` adds `milestones` (the newest `limit`, oldest first; empty fields dropped) next to `commits` (git contract) or the `mtime` metadata, plus `milestones_total` when `limit` cut some off. A sidecar that does not parse gives `milestones_error` and the call still succeeds. `history(path=<x>.history.yaml)` is refused with the note's path as a suggestion. `read_note` does not include history.
+
+"What was X before?" is a `history` question; search only sees current facts.
 
 ## Lint
 

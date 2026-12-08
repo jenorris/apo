@@ -1020,6 +1020,7 @@ async def history(
             description=(
                 _VAULT_REL_PATH_DESC
                 + " When set and the vault has an active git contract + .git, returns commits. "
+                "Also milestones: past values of a living note's facts. "
                 "Empty → browse newest notes by mtime (optional folder=/since=/until=/preview=)."
             ),
         ),

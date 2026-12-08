@@ -10,6 +10,12 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **`history(path)` returns a note's milestones** (history-sidecar plan, S1c). When
+  the note has a `<stem>.history.yaml`, the reply adds `milestones` (newest `limit`,
+  oldest first) beside `commits` or the mtime metadata, and `milestones_total` when
+  cut. A broken sidecar gives `milestones_error`; a sidecar path is refused with the
+  note's path. No new parameter; the `path` description grows by one sentence
+  (full toolset +13 tokens, core unchanged).
 - **History sidecars are stamped on writes to living notes** (history-sidecar plan,
   S1b). `write_note`, `append_note`, `patch_note`, `patch_notes` and table ops on a
   note whose class is `living` add or merge a milestone in `<stem>.history.yaml`

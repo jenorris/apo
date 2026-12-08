@@ -191,6 +191,7 @@ from apo_engine.ops_read import (
     _unresolved_node,
     graph_neighbors,
     _parse_history_bound,
+    _sidecar_milestones,
     history,
 )
 from apo_engine.ops_mutate import (
