@@ -306,6 +306,7 @@
    "string"
   ],
   "enforcement": "string",
+  "frontmatter_keys": [],
   "mtime": "number",
   "ok": "bool",
   "path": "string",
@@ -320,6 +321,7 @@
   "bytes": "number",
   "content_hash": "string",
   "enforcement": "string",
+  "frontmatter_keys": [],
   "mtime": "number",
   "ok": "bool",
   "path": "string",

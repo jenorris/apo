@@ -553,7 +553,7 @@ async def write_note(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     content: Annotated[
         str | None,
-        Field(description="Note body (required for create/overwrite). XOR with sections[]/frontmatter."),
+        Field(description="Markdown body only (no --- fence; put properties in frontmatter=). XOR sections[]."),
     ] = None,
     sections: Annotated[
         list[dict] | None,
@@ -567,7 +567,7 @@ async def write_note(
     ] = None,
     frontmatter: Annotated[
         dict | None,
-        Field(description="Frontmatter object (XOR content=); serialized to a YAML fence, then OKF-validated."),
+        Field(description="Properties as an object, e.g. {title, status, tags}. Use with content=; Apo writes the YAML fence."),
     ] = None,
     expected_mtime: Annotated[
         float | None,
@@ -588,7 +588,7 @@ async def write_note(
     overwrite: Annotated[bool, Field(description="Replace an existing note without expected_mtime (1.0 requires one of the two).")] = False,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
-    """Create or overwrite a note. Use content= (or sections[]/frontmatter). Prefer append_note / patch_note for edits."""
+    """Create or overwrite a note: frontmatter={...} for properties, content= for the markdown body. Prefer append_note / patch_note for edits."""
     return await asyncio.to_thread(
         apo_ops.write_note,
         path,
