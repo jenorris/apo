@@ -112,6 +112,8 @@ def _sample_path_for_glob(pat: str) -> str:
 def _find_shadowed_rules(path_rules: list[PathRule]) -> list[dict[str, str]]:
     """Rules whose glob is fully pre-matched by an earlier rule (first-match-wins dead code)."""
     shadowed: list[dict[str, str]] = []
+    # Class-only rules (history sidecars) are not first-match rules; match_rule skips them.
+    path_rules = [r for r in path_rules if not r.class_only]
     for idx, rule in enumerate(path_rules):
         sample = _sample_path_for_glob(rule.match)
         for earlier in path_rules[:idx]:

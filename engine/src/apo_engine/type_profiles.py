@@ -8,7 +8,8 @@
   dated list too short to tell (else the contract's top-level ``dated_lists``,
   else oldest_first).
 - ``class``: living | record, for history sidecars (``class_for``); a path
-  rule's ``class`` wins. ``history_fields``: the keys whose change stamps a
+  rule's ``class`` (optionally limited by ``types``) applies to types that are
+  not records. ``history_fields``: the keys whose change stamps a
   milestone on a living note (``history_fields``).
 """
 from __future__ import annotations
@@ -60,12 +61,16 @@ def profile_for(root: Path | None, content: str) -> tuple[str | None, dict[str, 
 def class_for(root: Path | None, rel: str, content: str) -> str | None:
     """History-sidecar class of a note: ``living``, ``record`` or None (no class).
 
-    The first path rule that matches ``rel`` decides when it sets ``class``;
-    else the type profile's ``class``. No contract, a sidecar path, or an
-    unknown value: None. docs/contracts/history-sidecar.md.
+    1. A type whose profile says ``class: record`` is always a record.
+    2. Else the first path rule that matches ``rel``, sets ``class`` and, when it
+       lists ``types``, lists the note's type (a missing type counts as the
+       contract's ``default_okf_type``; case-insensitive).
+    3. Else the type profile's ``class``.
+    No contract, a sidecar path, or an unknown value: None.
+    docs/contracts/history-sidecar.md.
     """
     from .note_format import HISTORY_SIDECAR_GLOB
-    from .okf.contract import NOTE_CLASSES, match_rule
+    from .okf.contract import NOTE_CLASSES, path_glob_match
 
     rel = (rel or "").replace("\\", "/").lstrip("/")
     if rel.endswith(HISTORY_SIDECAR_GLOB.lstrip("*")):
@@ -73,11 +78,17 @@ def class_for(root: Path | None, rel: str, content: str) -> str | None:
     okf_type, prof, c = profile_for(root, content)
     if c is None:
         return None
-    rule = match_rule(c, rel) if rel else None
-    if rule is not None and rule.note_class:
+    type_cls = str(prof.get("class") or "").strip().lower()
+    if type_cls == "record":
+        return "record"
+    note_type = str(okf_type or c.default_okf_type or "").lower()
+    for rule in c.path_rules if rel else ():
+        if not rule.note_class or not path_glob_match(rel, rule.match):
+            continue
+        if rule.class_types and note_type not in {t.lower() for t in rule.class_types}:
+            continue
         return rule.note_class
-    cls = str(prof.get("class") or "").strip().lower()
-    return cls if cls in NOTE_CLASSES else None
+    return type_cls if type_cls in NOTE_CLASSES else None
 
 
 def history_fields(root: Path | None, content: str) -> list[str] | None:

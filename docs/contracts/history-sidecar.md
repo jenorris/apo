@@ -26,16 +26,20 @@ type_profiles:
   Thread:  { class: record }
 path_rules:
   - match: "projects/example/**"
-    class: living                     # generic notes in this folder are living
+    class: living
+    types: [Note]                     # generic notes in this folder are living; other types keep theirs
 ```
 
-1. The **first** path rule whose `match` fits the note decides, when it sets `class`. (Same first-match rule as `okf_type` and `required_fields`; `*` does not cross `/`, use `**`.)
-2. Else the note's type profile `class` (`okf_type`, or the legacy type field).
-3. Else no class.
+1. A type whose profile says `class: record` is always a record. No folder rule makes a record living.
+2. Else the **first** path rule that matches the note, sets `class` and, when it lists `types`, lists the note's type. A note with no type counts as the contract's `default_okf_type`. Types match case-insensitively. A rule without `types` applies to every type that is not a record. (`*` does not cross `/`; use `**`.)
+3. Else the type profile's `class`.
+4. Else no class.
+
+A rule with only `match`, `class`, `types` and `notes` is a **class rule**: it does not take part in the first-match lookup for `enforcement`, `okf_type` or `required_fields`, so it never shadows the folder's other rules, wherever it sits.
 
 `history_fields` applies to living types only. Without it, a change to any frontmatter key except engine-managed ones (`timestamp`, computed fields) counts once the stamper exists.
 
-`vault(request={action: "lint"})` reports a `class` outside `living|record`, a malformed `history_fields`, and `history_fields` on a type that is not living, as advisory `contract.*` findings.
+`vault(request={action: "lint"})` reports a `class` outside `living|record`, a malformed `history_fields` or `types`, `history_fields` on a type that is not living, and `types` without `class`, as advisory `contract.*` findings.
 
 ## The sidecar file
 

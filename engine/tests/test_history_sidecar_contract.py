@@ -1,4 +1,4 @@
-"""S0b: history-sidecar classes in the OKF contract (type profiles + path rules)."""
+"""S0b (+ types fix): history-sidecar classes in the OKF contract (type profiles + path rules)."""
 
 from __future__ import annotations
 
@@ -23,10 +23,16 @@ CONTRACT = textwrap.dedent(
     path_rules:
       - match: "projects/opted-in/**"
         class: living
+        types: [Note]
       - match: "projects/opted-in/log/**"
         class: record
+      - match: "projects/any/**"
+        class: living
       - match: "areas/**"
         enforcement: soft
+      - match: "projects/opted-in/**"
+        enforcement: hard
+        okf_type: Note
     """
 )
 
@@ -55,15 +61,39 @@ def root(tmp_path: Path) -> Path:
         ("resources/n.md", "Note", None),            # profile without class
         ("resources/u.md", "Unknown", None),         # no profile
         ("resources/none.md", None, None),           # no type at all
-        ("projects/opted-in/n.md", "Note", "living"),  # path rule beats "no class"
-        ("projects/opted-in/t.md", "Thread", "living"),  # path rule beats the profile
-        ("projects/opted-in/log/x.md", "Note", "living"),  # first matching rule wins
+        ("projects/opted-in/n.md", "Note", "living"),       # folder rule, listed type
+        ("projects/opted-in/u.md", None, "living"),         # untyped counts as default_okf_type (Note)
+        ("projects/opted-in/l.md", "note", "living"),       # types match case-insensitively
+        ("projects/opted-in/e.md", "EvidenceRequest", None),  # type not listed: rule skipped
+        ("projects/opted-in/t.md", "Thread", "record"),     # a record type never becomes living
+        ("projects/opted-in/r.md", "Reference", "living"),  # the type's own class
+        ("projects/opted-in/log/x.md", "Note", "living"),   # first matching class rule wins
+        ("projects/opted-in/log/e.md", "EvidenceRequest", "record"),  # first rule skipped by types
+        ("projects/any/e.md", "EvidenceRequest", "living"), # rule without types: any non-record type
+        ("projects/any/t.md", "Thread", "record"),
         ("areas/r.md", "Reference", "living"),       # matching rule without class falls through to the type
         ("resources/a.history.yaml", "Reference", None),  # a sidecar is never classed
     ],
 )
 def test_class_for(root: Path, rel: str, okf_type: str | None, want: str | None):
     assert type_profiles.class_for(root, rel, _note(okf_type)) == want
+
+
+def test_class_only_rules_do_not_shadow_first_match(root: Path):
+    from apo_engine.okf.contract import get_contract, match_rule
+
+    c = get_contract(root)
+    rule = match_rule(c, "projects/opted-in/n.md")
+    assert rule is not None and rule.enforcement == "hard" and rule.okf_type == "Note"
+    assert [r.class_only for r in c.path_rules] == [True, True, True, False, False]
+
+
+def test_okf_dry_run_ignores_class_only_rules_for_shadowing(root: Path):
+    from apo_engine.okf.contract import get_contract
+    from apo_engine.okf.dry_run import _find_shadowed_rules
+
+    shadowed = _find_shadowed_rules(get_contract(root).path_rules)
+    assert not any(s["match"] == "projects/opted-in/log/**" for s in shadowed)
 
 
 def test_legacy_type_field_resolves_the_same(root: Path):
@@ -98,7 +128,11 @@ def test_check_contract_reports_bad_values():
             "Thread": {"class": "record", "history_fields": ["owner"]},
             "Broken": "living",
         },
-        "path_rules": [{"match": "projects/**", "class": "sometimes"}],
+        "path_rules": [
+            {"match": "projects/**", "class": "sometimes"},
+            {"match": "a/**", "class": "living", "types": "Note"},
+            {"match": "b/**", "types": ["Note"]},
+        ],
     }
     codes = _codes(data)
     assert ("contract.invalid_value", "type_profiles.Reference.class") in codes
@@ -106,6 +140,8 @@ def test_check_contract_reports_bad_values():
     assert ("contract.invalid_value", "type_profiles.Thread.history_fields") in codes
     assert ("contract.invalid_shape", "type_profiles.Broken") in codes
     assert ("contract.invalid_value", "path_rules[0].class") in codes
+    assert ("contract.invalid_shape", "path_rules[1].types") in codes
+    assert ("contract.invalid_value", "path_rules[2].types") in codes
     # `class` is a known rule key, so no unknown-key finding.
     assert not any(c == "contract.unknown_key" for c, _ in codes)
 
