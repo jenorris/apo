@@ -239,6 +239,10 @@ from apo_engine.agent_validation import AgentValidationMiddleware  # noqa: E402
 import sys as _sys
 
 _sys.argv[:] = apo_vaults.apply_discovery_argv(_sys.argv)
+# --toolset core|full (else APO_MCP_TOOLSET); applied after every tool is registered.
+from apo_engine.toolset import apply_toolset, toolset_from_argv  # noqa: E402
+
+_TOOLSET_ARG, _sys.argv[:] = toolset_from_argv(_sys.argv)
 
 _load_vaults()
 
@@ -1165,6 +1169,8 @@ mcp.add_middleware(SchemaSlimMiddleware())
 from apo_engine.refusal_flag import RefusalFlagMiddleware  # noqa: E402
 
 mcp.add_middleware(RefusalFlagMiddleware())
+# Innermost list middleware (sees pre-slim schemas): published toolset, full by default.
+APO_MCP_TOOLSET = apply_toolset(mcp, _TOOLSET_ARG)
 
 
 ###############################################################################

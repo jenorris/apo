@@ -8,6 +8,20 @@ Development toward 1.0.0 on `develop`: removals and default flips only, each
 behind a 0.45 deprecation. Plan: [docs/release-1.0.md](docs/release-1.0.md).
 Each change is listed in [UPGRADING.md](UPGRADING.md).
 
+### Added
+
+- **Core toolset: `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`).** It lists six
+  everyday tools (`search_notes`, `read_note`, `filter_notes`, `write_note`,
+  `append_note`, `patch_note`) and two on-demand tools: `more_tools` returns a
+  specialized tool's schema, and `call_more` runs it (`move_note`, `patch_table`,
+  `backlinks`, `graph_neighbors`, `history`, `vault`). The published surface drops from
+  6,670 to 2,141 tokens (−68%). Core schemas advertise fewer params, but calls
+  still accept all of them. `delete_note` and `apo_admin` are not reachable under
+  `core`, not even through `call_more`. The default stays `full`, unchanged. On the
+  agent-success bench (Qwen3.5-35B-A3B, 3 reps), core matched full on pass rate
+  (36/36; lookup 117 vs 116 of 177) with 59% fewer prompt tokens per run.
+  Design and numbers: [docs/audits/1.0-tool-surface.md](docs/audits/1.0-tool-surface.md).
+
 ### Changed (breaking)
 
 - **`patch_note` is strict by default** (D1). A failed op rolls back the call;

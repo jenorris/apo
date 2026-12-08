@@ -82,7 +82,8 @@ def _record_call(**kwargs: Any) -> None:
         pass
 
 
-_SKIP_METRICS_TOOLS = frozenset({"telemetry", "apo_admin"})
+# call_more (core toolset proxy): the tool it runs is recorded under its own name.
+_SKIP_METRICS_TOOLS = frozenset({"telemetry", "apo_admin", "call_more"})
 
 # vault_id, vault_root, collection (collection may be "" → fall back to process default)
 VaultResolve = tuple[str, Path | None, str]

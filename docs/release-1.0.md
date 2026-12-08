@@ -15,7 +15,7 @@ contract on `develop`**: 0.45 adds every new name and warns on every old one;
 | Refusals and MCP `isError` | `{ok:false}` sets `isError=true`, in rc.1, gated on an agent-success run |
 | Move tool | `move_note(src, dst)` **in-vault only**; host import and cross-vault copy move to `apo_admin import_note` |
 | Hosts' allow-lists | `vault` and `apo_admin` are not auto-allowed until `vault` is read-only (D4) |
-| Lean surface | Keep `apo mcp` as the scoped stdio front end; no `APO_MCP_PROFILE` server profile |
+| Lean surface | ~~Keep `apo mcp` as the scoped stdio front end; no server profile~~ Reversed 2026-12-08: `apo-mcp --toolset core` (`APO_MCP_TOOLSET`), default `full`, gated on the agent-success bench ([audit](audits/1.0-tool-surface.md)). `apo mcp` stays as the vault CLI's front end |
 | Contract filenames | `system/contracts/<id>.yaml`, dual-read for all of 1.x; never a breaking flip |
 | Reply renames | Flip without dual-emit; the vault CLI reads both forms from 0.45 |
 | Soak | Cut `release/1.0` after 7 days of zero deprecation counts, launchd jobs under `APO_STRICT_DEPRECATIONS=1` |
@@ -42,7 +42,7 @@ contract on `develop`**: 0.45 adds every new name and warns on every old one;
 | 5 | `move_note` tool; `place` op leaves MCP; `patch_note.path` required | 0.45 adds · 1.0 removes |
 | 6 | `delete_note` tool; `lint fix`/`clone` move to `apo_admin`; `vault` read-only | 0.45 adds · 1.0 removes |
 | 7 | `history` mixed browse/git params | 0.45 warns · 1.0 refuses; reply `source` → `mode` |
-| 8 | Lean server profile | drop |
+| 8 | Lean server profile | ~~drop~~ 1.0: `--toolset core` (additive, default `full`; reversed 2026-12-08 after the bench) |
 | 9 | Hidden tool aliases (`read`, `search`, …) | 0.45 warns · 1.0 removes |
 | 10 | `replace_text` `count:"all"`, `body_only` | 0.45 adds + frontmatter tip · 1.0 body-only default |
 | 11 | `occurrence` on section ops | drop (breadcrumbs, `### level`, `chunk_hash`) |
