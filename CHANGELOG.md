@@ -50,6 +50,17 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   stops the engine and the watch wrappers with the new name; `WATCH_INTERVAL`
   and `WATCH_RECONCILE_INTERVAL` are ignored. `config.env_alias` →
   `env_renamed`. `deprecations.CODES` is empty at 1.0.
+### Fixed
+
+- **Reindexing one note no longer scans the whole vector index.** sqlite-vec
+  runs `MAX(rowid)` and `DELETE … WHERE rowid IN (…)` on a `vec0` table as full
+  scans, so every watcher reindex cost grew with the total chunk count. A
+  4-chunk note took 2.4 ms to reindex at 100 notes and 48 ms at 10k notes
+  (synthetic benchmark, embedding excluded). Apo now allocates chunk ids from
+  `chunks` and `chunks_fts` and checks `vec_chunks` with `rowid = ?` point
+  probes, still skipping rollback debris. It deletes vector rows one id at a
+  time. The same reindex now takes about 2.4 ms at 10k notes. No schema change
+  and no reindex needed.
 
 ## [0.45.1] — 2026-12-08
 
