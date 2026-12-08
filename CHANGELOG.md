@@ -6,6 +6,16 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ### Fixed
 
+- **`graph_neighbors` by note name found nothing.** Like `backlinks` before
+  this release, `graph_neighbors(path="billing-migration")` returned `ok: true`
+  with no edges whenever the links had resolved to a note. It now resolves a
+  name, title or wiki-link as written (`[[name]]`, `[[name|alias]]`) the same
+  way, replies with that note as `path`, and refuses a name two notes share with
+  `error: "ambiguous_target"` and `candidates`. Both tools share one lookup.
+- **A note's title finds it even when no link uses the title.** `backlinks` and
+  `graph_neighbors` fall back to a case-insensitive match on the note's
+  frontmatter `title` when no resolved link carries the name.
+
 - **`backlinks` by note name found nothing.** `backlinks(path="billing-migration")`,
   a bare name as the tool description invites, returned `ok: true` with no
   hits whenever the links had resolved to a note: resolved links match only by
