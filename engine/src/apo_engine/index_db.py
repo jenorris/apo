@@ -513,7 +513,7 @@ def _insert_pending_chunks(
     without a per-row lastrowid round-trip.
     """
     # Call-time import: retrieval imports this module at load time.
-    from .retrieval import _index_text_for_embedding
+    from .chunking import index_text
 
     valid = [(row, vec) for row, vec in zip(pending, vectors) if vec is not None]
     if not valid:
@@ -572,7 +572,7 @@ def _insert_pending_chunks(
         kind = (meta or {}).get("chunk_kind") or "section"
         # Window rows are vector-only: the parent section's FTS row already holds the
         # full text, so indexing it again would double-count keyword hits.
-        fts_rows.append((rid, "" if kind == "section_part" else _index_text_for_embedding(ctext, kind)))
+        fts_rows.append((rid, "" if kind == "section_part" else index_text(ctext, kind)))
     db.executemany(
         """INSERT INTO chunks(id, path, ord, heading, text, start_line, end_line, heading_level,
                                chunk_hash, content_hash, embedding, section_bytes,
