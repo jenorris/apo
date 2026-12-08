@@ -22,8 +22,8 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   `<stem>.history.yaml` shape and its sibling note. Sidecars no longer get note
   detectors (OKF, format, links) in `vault(lint)` or `read_note(lint=true)`.
 - **History-sidecar classes in the OKF contract** (history-sidecar plan, S0b).
-  `type_profiles.<Type>.class` and `path_rules[].class` take `living` or `record`;
-  the first matching path rule beats the type profile. Living types may list
+  `type_profiles.<Type>.class` and `path_rules[].class` take `living` or `record`
+  (precedence: see the class-rule `types` entry above). Living types may list
   `history_fields`. `vault(lint)` reports bad values as advisory `contract.*`
   findings. Nothing stamps yet (S1); a vault without `class` sees no change.
   Docs: [docs/contracts/history-sidecar.md](docs/contracts/history-sidecar.md).
