@@ -1,12 +1,19 @@
 """History sidecars: ``<stem>.history.yaml`` beside a living note.
 
-Contract: docs/contracts/history-sidecar.md. This module holds the path rules
-and the shape check (S0c). The stamper (load/dump/coalesce) joins it in S1.
+Contract: docs/contracts/history-sidecar.md. This module holds the path rules,
+the shape check (S0c) and the pure stamp logic (S1a): load, dump, milestone
+ids, same-author same-day coalescing, and the op-derived summary builders.
+Nothing here touches disk; the write path calls it (S1b).
 """
 from __future__ import annotations
 
+import json
+import os
+import re
+import time
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import yaml
 
@@ -83,3 +90,244 @@ def check_sidecar(text: str, *, rel: str, vault_root: Path | None) -> list[tuple
         else:
             last_version = v
     return errs
+
+
+# --- stamp logic (S1a) --------------------------------------------------------- #
+
+SUMMARY_MAX = 200
+VALUE_MAX = 40
+ARROW = "\u2192"
+_CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+_CHAIN_RE = re.compile(r"^(?P<field>[^:;]+): (?P<old>.*?) " + ARROW + r" (?P<new>.*)$")
+_MORE_RE = re.compile(r" \(\+(\d+) more\)$")
+
+
+class SidecarError(ValueError):
+    """A sidecar that cannot be stamped (does not parse, or is not the contract shape)."""
+
+
+def new_ulid(now_ms: int | None = None, rand: bytes | None = None) -> str:
+    """26-char Crockford ULID: 48-bit ms time + 80 random bits (sorts by time)."""
+    ms = int(time.time() * 1000) if now_ms is None else now_ms
+    r = os.urandom(10) if rand is None else rand
+    n = (ms << 80) | int.from_bytes(r, "big")
+    return "".join(_CROCKFORD[(n >> (5 * i)) & 31] for i in range(25, -1, -1))
+
+
+def new_id() -> str:
+    return f"apo-{new_ulid()}"
+
+
+def empty(document: str) -> dict[str, Any]:
+    return {"history_version": HISTORY_VERSION, "document": document, "milestones": []}
+
+
+def load(text: str, *, document: str) -> dict[str, Any]:
+    """Parse a sidecar for stamping. Raises SidecarError rather than guessing."""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        raise SidecarError(f"sidecar does not parse: {str(e).splitlines()[0]}") from e
+    if not isinstance(data, dict) or not isinstance(data.get("milestones", []), list):
+        raise SidecarError("sidecar is not a mapping with a milestones list")
+    ms = [m for m in data.get("milestones") or []]
+    if not all(isinstance(m, dict) for m in ms):
+        raise SidecarError("a milestone is not a mapping")
+    return {
+        "history_version": str(data.get("history_version") or HISTORY_VERSION),
+        "document": document,
+        "milestones": ms,
+    }
+
+
+_KEY_ORDER = ("id", "source", "version", "date", "author", "reviewer", "summary", "git_anchor")
+
+
+def _scalar(v: Any) -> str:
+    if v is None:
+        return "null"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, datetime):
+        v = v.isoformat()
+    return json.dumps(str(v), ensure_ascii=False)  # a JSON string is a YAML double-quoted scalar
+
+
+def dump(doc: dict[str, Any]) -> str:
+    """Stable text form: fixed key order, every string double-quoted, one milestone per block."""
+    lines = [
+        f"history_version: {_scalar(doc.get('history_version') or HISTORY_VERSION)}",
+        f"document: {_scalar(doc['document'])}",
+    ]
+    ms = doc.get("milestones") or []
+    if not ms:
+        lines.append("milestones: []")
+        return "\n".join(lines) + "\n"
+    lines.append("milestones:")
+    for m in ms:
+        keys = [k for k in _KEY_ORDER if k in m] + [k for k in m if k not in _KEY_ORDER]
+        for i, k in enumerate(keys):
+            lines.append(f"{'  - ' if i == 0 else '    '}{k}: {_scalar(m[k])}")
+    return "\n".join(lines) + "\n"
+
+
+def _parse_date(raw: Any) -> datetime | None:
+    if isinstance(raw, datetime):
+        return raw
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _split_summary(summary: str) -> tuple[list[str], int]:
+    more = 0
+    m = _MORE_RE.search(summary or "")
+    if m:
+        more = int(m.group(1))
+        summary = summary[: m.start()]
+    return [p for p in (summary or "").split("; ") if p], more
+
+
+def merge_summary(existing: str, parts: Iterable[str]) -> str:
+    """Join with ``; ``, drop duplicates, fold field chains (``f: A → B`` + ``f: B → C`` = ``f: A → C``;
+    a chain back to its start is dropped), cap at SUMMARY_MAX with ``(+N more)``."""
+    out, more = _split_summary(existing)
+    for part in parts:
+        part = part.strip()
+        if not part or part in out:
+            continue
+        new = _CHAIN_RE.match(part)
+        if new:
+            hit = next((i for i, p in enumerate(out)
+                        if (m := _CHAIN_RE.match(p)) and m.group("field") == new.group("field")), None)
+            if hit is not None:
+                old = _CHAIN_RE.match(out[hit]).group("old")
+                if old == new.group("new"):
+                    out.pop(hit)
+                else:
+                    out[hit] = f"{new.group('field')}: {old} {ARROW} {new.group('new')}"
+                continue
+        out.append(part)
+    text = ""
+    for i, p in enumerate(out):
+        cand = p if not text else f"{text}; {p}"
+        rest = len(out) - i - 1 + more
+        if len(cand) + (len(f" (+{rest} more)") if rest else 0) > SUMMARY_MAX and text:
+            more += len(out) - i
+            break
+        text = cand
+    return f"{text} (+{more} more)" if more else text
+
+
+def stamp(
+    doc: dict[str, Any],
+    *,
+    author: str,
+    parts: list[str],
+    now: datetime | None = None,
+    new_id_fn=new_id,
+) -> tuple[dict[str, Any], str]:
+    """Add the change to ``doc``. Returns (doc, "coalesced" | "appended" | "noop").
+
+    Coalesce into the newest milestone when it is ``source: apo``, has the same
+    author and falls on the same local date as ``now``: merge the summary, move
+    ``date`` to now, keep ``id`` and ``version``. Otherwise append a milestone with
+    ``version`` one above the highest so far. A merge that folds every part away
+    (a value set back to where the day started) leaves the summary empty; the
+    milestone stays, since the note still changed that day.
+    """
+    parts = [p for p in (x.strip() for x in parts) if p]
+    if not parts:
+        return doc, "noop"
+    now = (now or datetime.now().astimezone()).replace(microsecond=0)
+    ms: list[dict[str, Any]] = doc.setdefault("milestones", [])
+    last = ms[-1] if ms else None
+    if last is not None and last.get("source") == "apo" and str(last.get("author") or "") == author:
+        d = _parse_date(last.get("date"))
+        if d is not None and d.astimezone(now.tzinfo).date() == now.date():
+            last["summary"] = merge_summary(str(last.get("summary") or ""), parts)
+            last["date"] = now.isoformat()
+            return doc, "coalesced"
+    top = max((m.get("version") for m in ms if isinstance(m.get("version"), int)), default=0)
+    ms.append({
+        "id": new_id_fn(),
+        "source": "apo",
+        "version": top + 1,
+        "date": now.isoformat(),
+        "author": author,
+        "reviewer": "",
+        "summary": merge_summary("", parts),
+        "git_anchor": None,
+    })
+    return doc, "appended"
+
+
+# --- summary builders ------------------------------------------------------------- #
+
+def _short(v: Any) -> str:
+    if v is None or v == "":
+        return "(none)"
+    text = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+    text = " ".join(str(text).split())
+    return text if len(text) <= VALUE_MAX else text[: VALUE_MAX - 1] + "\u2026"
+
+
+def field_change(name: str, old: Any, new: Any) -> str:
+    """``owner: A → B``; lists as ``tags: +x −y``."""
+    if isinstance(old, list) or isinstance(new, list):
+        o = [json.dumps(x, sort_keys=True, default=str) for x in (old if isinstance(old, list) else [])]
+        n = [json.dumps(x, sort_keys=True, default=str) for x in (new if isinstance(new, list) else [])]
+        added = [json.loads(x) for x in n if x not in o]
+        removed = [json.loads(x) for x in o if x not in n]
+        bits = [f"+{_short(x)}" for x in added] + [f"\u2212{_short(x)}" for x in removed]
+        return f"{name}: {' '.join(bits) if bits else 'reordered'}"
+    return f"{name}: {_short(old)} {ARROW} {_short(new)}"
+
+
+def diff_frontmatter(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    fields: list[str] | None = None,
+    ignore: Iterable[str] = (),
+) -> list[str]:
+    """Summary parts for claim-bearing frontmatter changes.
+
+    ``fields`` = the profile's ``history_fields`` (None = every key); ``ignore`` =
+    engine-managed keys (``timestamp``, computed fields, ``source`` provenance).
+    """
+    skip = set(ignore)
+    keys = list(fields) if fields is not None else list(dict.fromkeys([*before, *after]))
+    return [field_change(k, before.get(k), after.get(k))
+            for k in keys if k not in skip and before.get(k) != after.get(k)]
+
+
+def section_rewritten(heading: str) -> str:
+    return f'section "{heading}" rewritten'
+
+
+def text_changed(heading: str) -> str:
+    return f'text changed in "{heading}"' if heading else "text changed"
+
+
+def added_to(heading: str) -> str:
+    return f'added to "{heading}"' if heading else "added at the end"
+
+
+def added_after(anchor: str, heading: str) -> str:
+    where = f' in "{heading}"' if heading else ""
+    return f'added after "{_short(anchor)}"{where}'
+
+
+def table_change(table: str, row: str | None, kind: str) -> str:
+    """kind: updated | added | removed | replaced."""
+    if kind == "replaced" or not row:
+        return f'table "{table}" {kind}'
+    return f'table "{table}": row "{_short(row)}" {kind}'
+
+
+def rewritten(sections: list[str]) -> str:
+    return f"rewritten; sections changed: {', '.join(sections)}" if sections else "rewritten"
