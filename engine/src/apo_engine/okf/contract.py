@@ -96,6 +96,8 @@ def match_rule(contract: OkfContract, rel_path: str) -> PathRule | None:
     rel = rel_path.replace("\\", "/").lstrip("/")
     path = PurePosixPath(rel)
     for rule in contract.path_rules:
+        if rule.class_only:
+            continue
         if path_glob_match(rel, rule.match):
             return rule
     name = path.name
@@ -116,8 +118,13 @@ class PathRule:
     # Extra (key, kind) link fields for notes this rule matches — extends the top level.
     link_fields: list[tuple[str, str]] = field(default_factory=list)
     # History-sidecar class for notes this rule matches (``class:`` in YAML):
-    # living | record | None. Beats the type profile's class (type_profiles.class_for).
+    # living | record | None. See type_profiles.class_for for precedence.
     note_class: str | None = None
+    # ``types:`` — okf_types the class applies to (case-insensitive). Empty = any type.
+    class_types: list[str] = field(default_factory=list)
+    # A rule with only match/class/types/notes sets a class and nothing else, so
+    # match_rule skips it: it must not shadow enforcement rules for the same paths.
+    class_only: bool = False
 
 
 @dataclass
@@ -281,6 +288,9 @@ def load_contract(path: Path) -> OkfContract:
 NOTE_CLASSES = ("living", "record")
 
 
+_CLASS_ONLY_KEYS = frozenset({"match", "class", "types", "notes"})
+
+
 def _note_class(raw: Any) -> str | None:
     """``living`` / ``record``, else None (unknown values are a check finding, not a class)."""
     text = str(raw).strip().lower() if raw is not None else ""
@@ -304,6 +314,9 @@ def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
                 notes=str(raw.get("notes") or ""),
                 link_fields=parse_link_fields(raw.get("link_fields")) or [],
                 note_class=_note_class(raw.get("class")),
+                class_types=[str(x) for x in (raw.get("types") or []) if isinstance(x, str) and x.strip()]
+                if isinstance(raw.get("types"), list) else [],
+                class_only="class" in raw and set(raw) <= _CLASS_ONLY_KEYS,
             )
         )
 
@@ -444,7 +457,7 @@ KNOWN_TOP_KEYS = frozenset(
     }
 )
 KNOWN_RULE_KEYS = frozenset(
-    {"match", "enforcement", "okf_type", "required_fields", "notes", "link_fields", "class"}
+    {"match", "enforcement", "okf_type", "required_fields", "notes", "link_fields", "class", "types"}
 )
 
 
@@ -553,6 +566,11 @@ def check_contract(data: dict[str, Any]) -> list[dict[str, str]]:
         f = vc.enum_finding(rule.get("class"), NOTE_CLASSES, f"{where}.class")
         if f:
             findings.append(f)
+        findings.extend(vc.str_list_findings(rule.get("types"), f"{where}.types"))
+        if rule.get("types") is not None and rule.get("class") is None:
+            findings.append(
+                vc.finding("contract.invalid_value", f"{where}.types", "types only applies with class; ignored")
+            )
     return findings
 
 

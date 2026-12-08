@@ -10,6 +10,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **History-sidecar class rules take `types` and never shadow** (fix to S0b).
+  `path_rules[].types` limits a folder's `class` to listed okf_types (untyped notes
+  count as `default_okf_type`). A record type is never made living by a path rule.
+  A rule with only `match`/`class`/`types`/`notes` no longer takes part in the
+  first-match lookup for enforcement and type, so it cannot shadow other rules.
 - **History-sidecar classes in the OKF contract** (history-sidecar plan, S0b).
   `type_profiles.<Type>.class` and `path_rules[].class` take `living` or `record`;
   the first matching path rule beats the type profile. Living types may list
