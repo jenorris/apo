@@ -485,4 +485,26 @@ def list_backlinks(
     )
     return [(r["source"], r["line"], r["text"]) for r in rows]
 
-__owned__ = ['links_ready', 'list_links', 'list_backlinks', '_note_links', '_links_contract', '_link_fields_for', 'links_state', '_insert_links', '_link_keys_for_paths', '_RESOLVE_SCOPED_MAX_PARAMS', 'resolve_links', 'links_backfill_needed', '_mark_links_current', 'backfill_links', '_FILES_LINK_KEY_SQL', '_FILES_LINK_COLUMNS', '_BACKLINKS_LINK_COLUMNS', '_ensure_link_columns', '_LINK_COLS', '_link_row', '_kinds_sql', '_links_sql', 'list_links_many', 'graph_snapshot', 'list_outlinks']
+
+def resolve_target_paths(target_keys: set[str], *, limit: int = 5) -> list[str]:
+    """Indexed notes that resolved links with these keys (stem / path / title) point to.
+
+    Lets an inbound query by a bare ``[[stem]]`` or title find the note it names: resolved
+    rows match by ``target_path`` only, so a caller without the path would get none.
+    Empty on an index without the typed-link schema (its rows match by key anyway).
+    """
+    keys = sorted(k for k in target_keys if k)
+    if not keys:
+        return []
+    db = reader_connect()
+    if not links_ready(db):
+        return []
+    kq = ",".join("?" * len(keys))
+    rows = db.execute(
+        f"SELECT DISTINCT target_path FROM backlinks WHERE status = 'resolved' AND target_path IS NOT NULL "
+        f"AND (target_key IN ({kq}) OR target_stem IN ({kq})) ORDER BY target_path LIMIT ?",
+        [*keys, *keys, limit],
+    ).fetchall()
+    return [r[0] for r in rows]
+
+__owned__ = ['links_ready', 'resolve_target_paths', 'list_links', 'list_backlinks', '_note_links', '_links_contract', '_link_fields_for', 'links_state', '_insert_links', '_link_keys_for_paths', '_RESOLVE_SCOPED_MAX_PARAMS', 'resolve_links', 'links_backfill_needed', '_mark_links_current', 'backfill_links', '_FILES_LINK_KEY_SQL', '_FILES_LINK_COLUMNS', '_BACKLINKS_LINK_COLUMNS', '_ensure_link_columns', '_LINK_COLS', '_link_row', '_kinds_sql', '_links_sql', 'list_links_many', 'graph_snapshot', 'list_outlinks']

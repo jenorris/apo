@@ -965,7 +965,9 @@ def backlinks(path: str, *, limit: int = 100, offset: int = 0, vault: str = "") 
     if offset < 0:
         return _err(path=path, error="bad_request", message="offset must be >= 0")
 
-    rel = str(Path(path.replace("\\", "/"))).removesuffix(".md")
+    # Accept a wiki-link as written: [[stem]] or [[stem|alias]].
+    bare = path.strip().removeprefix("[[").removesuffix("]]").split("|", 1)[0].strip()
+    rel = str(Path(bare.replace("\\", "/"))).removesuffix(".md")
     targets = {Path(rel).name.lower(), rel.lower()}
     with vaults.bind(b):
         title = core.frontmatter_field(path, "title")
@@ -977,24 +979,45 @@ def backlinks(path: str, *, limit: int = 100, offset: int = 0, vault: str = "") 
                 exclude_source = str(full.relative_to(root))
         except ValueError:
             pass
+        if not exclude_source:
+            # A bare stem or title ([[billing-migration]]): links that resolved to a note
+            # match only by that note's path, so find it. Two notes → let the caller pick.
+            found = core.resolve_target_paths(targets)
+            if len(found) > 1:
+                return _err(path=path, error="ambiguous_target", candidates=found,
+                            message=f"{path!r} names more than one note; pass one of candidates as path")
+            if found:
+                exclude_source = found[0]
+                title = core.frontmatter_field(exclude_source, "title")
+                if isinstance(title, str) and title.strip():
+                    targets.add(title.strip().lower())
         # Over-fetch one past the page for exact has_more.
         rows = core.list_backlinks(
             targets, exclude_source, limit + offset + 1, target_path=exclude_source or None
         )
-    has_more = len(rows) > offset + limit
-    rows = rows[offset : offset + limit]
+        has_more = len(rows) > offset + limit
+        rows = rows[offset : offset + limit]
+        # Each linking note's title (index-cached frontmatter), so an agent can name the
+        # dependents without reading each one. Omitted when the note has no title.
+        titles: dict[str, str] = {}
+        for src in {r[0] for r in rows}:
+            t = core.frontmatter_field(src, "title")
+            if isinstance(t, str) and t.strip():
+                titles[src] = t.strip()
     hits = [
         {
             "path": src,
             "qualified_path": _qualified_path(b.name, src),
+            **({"title": titles[src]} if src in titles else {}),
             "line": line,
             "text": text,
         }
         for src, line, text in rows
     ]
+    out_path = exclude_source or path  # the note a stem/title resolved to, when it did
     out = {
         "ok": True,
-        "target": path,
+        "target": out_path,
         "total": len(hits),
         "has_more": has_more,
         "backlinks": hits,
@@ -1002,7 +1025,7 @@ def backlinks(path: str, *, limit: int = 100, offset: int = 0, vault: str = "") 
     }
     if offset:
         out["offset"] = offset
-    return _stamp_qualified(out, vault=b.name, path=path)
+    return _stamp_qualified(out, vault=b.name, path=out_path)
 
 
 def _unresolved_node(row: dict[str, Any]) -> str:
