@@ -303,7 +303,7 @@ Minimum to boot: set `APO_NOTES_ROOT` (and usually `APO_INDEX`) in `.env`.
 | `APO_QUERY_EXPAND_MODEL` | `apo-query-expand` | Ollama model for expansion — qmd's own fine-tuned model, see above |
 | `APO_QUERY_EXPAND_TIMEOUT` | `20` | Seconds — covers a cold model load, not just inference |
 | `APO_QUERY_EXPAND_KEEP_ALIVE` | `5m` | Per-request Ollama `keep_alive` for the expansion call only |
-| `APO_MCP_TOOLSET` | `full` | `core` publishes 6 everyday tools + `more_tools`/`call_more` (−68% schema tokens); `--toolset` overrides. See [UPGRADING.md](UPGRADING.md) |
+| `APO_MCP_TOOLSET` | `full` | `core` publishes 7 everyday tools (incl. `delete_note`) + `more_tools`/`call_more` (−66% schema tokens); `--toolset` overrides. See [UPGRADING.md](UPGRADING.md) |
 | `APO_MCP_TRANSPORT` | `stdio` | `http` runs a shared server (`just mcp-http`) instead of one subprocess per client |
 | `APO_MCP_HOST` / `APO_MCP_PORT` | `127.0.0.1` / `8878` | HTTP transport bind address |
 | `APO_MCP_ALLOWED_HOSTS` / `APO_MCP_ALLOWED_ORIGINS` | (empty) | Comma-separated additions to the loopback allowlist (HTTP transport) |

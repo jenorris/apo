@@ -116,10 +116,11 @@ default-valued keys: D6b above.
   `delete_note`, `vault` (until 1.0), or `apo_admin`.
 - After any upgrade with schema changes, fully quit and reopen MCP hosts.
 - Optional, new in 1.0: register everyday agents and small models with
-  `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`). It lists 6 tools plus
-  `more_tools`/`call_more`, at about a third of the tokens of the full surface. Keep a
-  separate `full` registration (the default) where you need `delete_note` or
-  `apo_admin`; `core` never reaches them. Do not auto-allow `call_more`: it runs
+  `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`). It lists 7 tools (including
+  `delete_note`) plus `more_tools`/`call_more`, at about a third of the tokens of the
+  full surface. Keep a separate `full` registration (the default) where you need
+  `apo_admin`; `core` never reaches it. `call_more` refuses listed tools, so
+  `delete_note` keeps its own permission prompt. Do not auto-allow `call_more`: it runs
   `move_note` and `patch_table`.
 
 ### Vault files

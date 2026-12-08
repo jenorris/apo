@@ -1,9 +1,9 @@
 """Published MCP toolsets: ``full`` (default) or ``core``.
 
-``core`` lists six everyday tools plus two on-demand tools: ``more_tools`` returns a
-specialized tool's schema, ``call_more`` runs it. The admin tools (``delete_note``,
-``apo_admin``) are disabled under ``core``, even through ``call_more``: the proxy is a
-call path that no host allow-list mediates.
+``core`` lists seven everyday tools plus two on-demand tools: ``more_tools`` returns a
+specialized tool's schema, ``call_more`` runs it. ``call_more`` is a call path that no
+host allow-list mediates, so it refuses every listed tool (``delete_note`` must reach
+the host under its own name) and ``apo_admin`` is disabled under ``core``.
 
 Core also advertises fewer params (``CORE_HIDDEN_PARAMS``). Calls still validate on the
 full function signature, so a caller that sends a hidden param works.
@@ -18,12 +18,15 @@ import copy
 import os
 from typing import Any
 
+from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.transforms.search import BM25SearchTransform
 
 TOOLSETS = ("full", "core")
-CORE_TOOLS = ("search_notes", "read_note", "filter_notes", "write_note", "append_note", "patch_note")
-ADMIN_ONLY = ("delete_note", "apo_admin")
+CORE_TOOLS = (
+    "search_notes", "read_note", "filter_notes", "write_note", "append_note", "patch_note", "delete_note",
+)
+ADMIN_ONLY = ("apo_admin",)
 MORE_TOOL = "more_tools"
 CALL_TOOL = "call_more"
 
@@ -47,7 +50,7 @@ _OP_HIDDEN_KEYS = ("scope", "target", "body_only")
 MORE_DESC = (
     "Find a specialized Apo tool and get its schema: move_note, patch_table (table cells), backlinks, "
     "graph_neighbors, history (recent notes, git log), vault (registry, contracts, stats). "
-    "query = tool name or need. Run it with call_more. Delete and admin are not on this server."
+    "query = tool name or need. Run it with call_more. Engine admin is not on this server."
 )
 CALL_DESC = "Run a tool that more_tools returned: name=, arguments={...}."
 
@@ -56,7 +59,7 @@ CORE_INSTRUCTIONS = (
     "Find: search_notes(query, folder=) by meaning; filter_notes(where=) by frontmatter. "
     "Read: read_note(path=), or read_note(chunk_hash=) from a search hit; mode=toc lists headings. "
     "Write: append_note(text=) adds prose; patch_note(ops=[…]) edits fields, sections, text and list items; "
-    "write_note(content=, frontmatter=) writes a whole note. "
+    "write_note(content=, frontmatter=) writes a whole note; delete_note(path=) deletes one. "
     "Reads and writes return mtime: pass it as expected_mtime on the next write to that path. "
     "Ops that replace text need the exact heading, as read_note or a search hit gives it. "
     "Other vaults: vault_id:path. Moves, tables, links, history and vault policy: more_tools."
@@ -121,7 +124,17 @@ def trim_core_schema(name: str, schema: dict[str, Any]) -> dict[str, Any]:
 
 
 class CoreSchemaMiddleware(Middleware):
-    """Advertise the trimmed core schemas and on-demand descriptions (tools/list only)."""
+    """Advertise the trimmed core schemas and on-demand descriptions; guard ``call_more``."""
+
+    async def on_call_tool(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:
+        msg = context.message
+        if getattr(msg, "name", "") == CALL_TOOL:
+            target = str((getattr(msg, "arguments", None) or {}).get("name") or "")
+            if target in CORE_TOOLS:
+                # A listed tool goes through the host under its own name, so its
+                # permission prompt (e.g. never auto-allow delete_note) still applies.
+                raise ToolError(f"call {target} directly, not through {CALL_TOOL}")
+        return await call_next(context)
 
     async def on_list_tools(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:
         tools = await call_next(context)

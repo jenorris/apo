@@ -1,4 +1,4 @@
-"""APO_MCP_TOOLSET: the core toolset lists 6 tools + more_tools/call_more; full is unchanged."""
+"""APO_MCP_TOOLSET: the core toolset lists 7 tools + more_tools/call_more; full is unchanged."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from apo_engine import toolset
 _SRC = Path(__file__).resolve().parents[1] / "src"
 _SERVER = _SRC / "apo_engine" / "mcp" / "server.py"
 
-# Core published surface, chars (name + description + params JSON). 7,609 measured.
+# Core published surface, chars (name + description + params JSON). 7,603 measured.
 CORE_TOOLS_CHAR_CEILING = 8_000
 
 
@@ -99,7 +99,7 @@ class ToolsetServerTest(unittest.TestCase):
         self.assertIn("delete_note", names)
         self.assertNotIn("more_tools", names)
 
-    def test_core_lists_six_tools_and_the_on_demand_pair(self):
+    def test_core_lists_seven_tools_and_the_on_demand_pair(self):
         async def fn(c, mod):
             return await c.list_tools(), mod.mcp.instructions
 
@@ -131,12 +131,16 @@ class ToolsetServerTest(unittest.TestCase):
         self.assertFalse(moved.is_error)
         self.assertTrue((self.vault / "areas" / "b.md").is_file())
 
-    def test_core_keeps_admin_tools_off_every_path(self):
+    def test_call_more_refuses_listed_tools_and_admin(self):
         async def fn(c, mod):
             return [
-                await c.call_tool("delete_note", {"path": "areas/a.md"}, raise_on_error=False),
+                # Listed tools go through the host under their own name, never the proxy.
                 await c.call_tool("call_more", {"name": "delete_note", "arguments": {"path": "areas/a.md"}},
                                   raise_on_error=False),
+                await c.call_tool("call_more", {"name": "read_note", "arguments": {"path": "areas/a.md"}},
+                                  raise_on_error=False),
+                # Engine admin is off the core server on every path.
+                await c.call_tool("apo_admin", {"action": "list"}, raise_on_error=False),
                 await c.call_tool("call_more", {"name": "apo_admin", "arguments": {"action": "list"}},
                                   raise_on_error=False),
             ]
@@ -145,6 +149,12 @@ class ToolsetServerTest(unittest.TestCase):
             self.assertTrue(r.is_error)
         self.assertTrue((self.vault / "areas" / "a.md").is_file())
 
+    def test_core_deletes_directly(self):
+        async def fn(c, mod):
+            return await c.call_tool("delete_note", {"path": "areas/a.md"}, raise_on_error=False)
+
+        self.assertFalse(self._run("core", fn).is_error)
+        self.assertFalse((self.vault / "areas" / "a.md").exists())
 
 async def _names(c) -> list[str]:
     return [t.name for t in await c.list_tools()]

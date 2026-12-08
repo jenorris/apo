@@ -10,16 +10,18 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
-- **Core toolset: `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`).** It lists six
+- **Core toolset: `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`).** It lists seven
   everyday tools (`search_notes`, `read_note`, `filter_notes`, `write_note`,
-  `append_note`, `patch_note`) and two on-demand tools: `more_tools` returns a
+  `append_note`, `patch_note`, `delete_note`) and two on-demand tools: `more_tools` returns a
   specialized tool's schema, and `call_more` runs it (`move_note`, `patch_table`,
   `backlinks`, `graph_neighbors`, `history`, `vault`). The published surface drops from
-  6,670 to 2,141 tokens (−68%). Core schemas advertise fewer params, but calls
-  still accept all of them. `delete_note` and `apo_admin` are not reachable under
-  `core`, not even through `call_more`. The default stays `full`, unchanged. On the
+  6,670 to 2,241 tokens (−66%). Core schemas advertise fewer params, but calls
+  still accept all of them. `apo_admin` is not reachable under `core`, and
+  `call_more` refuses listed tools, so `delete_note` always reaches the host under its
+  own name and its permission prompt applies. The default stays `full`, unchanged. On the
   agent-success bench (Qwen3.5-35B-A3B, 3 reps), core matched full on pass rate
-  (36/36; lookup 117 vs 116 of 177) with 59% fewer prompt tokens per run.
+  (36/36; lookup 117 vs 116 of 177) with 59% fewer prompt tokens per run. (The bench
+  ran before `delete_note` joined core: +100 tokens, not re-benched.)
   Design and numbers: [docs/audits/1.0-tool-surface.md](docs/audits/1.0-tool-surface.md).
 
 ### Changed (breaking)
