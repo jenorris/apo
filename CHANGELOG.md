@@ -6,6 +6,18 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ### Fixed
 
+- **`backlinks` by note name found nothing.** `backlinks(path="billing-migration")`,
+  a bare name as the tool description invites, returned `ok: true` with no
+  hits whenever the links had resolved to a note: resolved links match only by
+  the target's path. Apo now resolves a name, a title, or a wiki-link as written
+  (`[[name]]`, `[[name|alias]]`) to the note the links point to, and replies with
+  that note as `target`. When the name fits two notes it refuses with
+  `error: "ambiguous_target"` and `candidates`. Found by the agent-success
+  benchmark: the backlinks task took 4–8 calls and now takes 1.
+- **`backlinks` hits carry the linking note's `title`** (from the index; the key is omitted
+  when the note has none), so an agent can name the notes without reading each one.
+  Reply shape: `backlinks[].title` is new; nothing is renamed or removed.
+
 - **Reindexing one note no longer scans the whole vector index.** sqlite-vec
   runs `MAX(rowid)` and `DELETE … WHERE rowid IN (…)` on a `vec0` table as full
   scans, so every watcher reindex cost grew with the total chunk count. A

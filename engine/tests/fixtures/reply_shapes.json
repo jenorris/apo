@@ -19,7 +19,8 @@
     "line": "number",
     "path": "string",
     "qualified_path": "string",
-    "text": "string"
+    "text": "string",
+    "title": "string"
    }
   ],
   "has_more": "bool",
