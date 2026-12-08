@@ -10,6 +10,12 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **History-sidecar classes in the OKF contract** (history-sidecar plan, S0b).
+  `type_profiles.<Type>.class` and `path_rules[].class` take `living` or `record`;
+  the first matching path rule beats the type profile. Living types may list
+  `history_fields`. `vault(lint)` reports bad values as advisory `contract.*`
+  findings. Nothing stamps yet (S1); a vault without `class` sees no change.
+  Docs: [docs/contracts/history-sidecar.md](docs/contracts/history-sidecar.md).
 - **Core toolset: `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`).** It lists seven
   everyday tools (`search_notes`, `read_note`, `filter_notes`, `write_note`,
   `append_note`, `patch_note`, `delete_note`) and two on-demand tools: `more_tools` returns a
