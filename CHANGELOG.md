@@ -50,6 +50,24 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   stops the engine and the watch wrappers with the new name; `WATCH_INTERVAL`
   and `WATCH_RECONCILE_INTERVAL` are ignored. `config.env_alias` →
   `env_renamed`. `deprecations.CODES` is empty at 1.0.
+
+### Changed
+
+- **Reindexing a changed note rewrites only the chunks that changed** (audit
+  P2). The index used to delete and reinsert every `chunks`, `vec_chunks` and
+  `chunks_fts` row of a note on any edit, so an append to a long thread note
+  cost O(note size). Apo now matches old and new chunks by
+  `(content_hash, chunk_kind)` (in `ord` order for duplicates). A matched row
+  keeps its id, vector and FTS row; its `ord`, lines, `chunk_hash`, heading and
+  table columns update in place. Only removed chunks are deleted and only new
+  ones inserted. A failed embed still keeps the note's previous chunks. The
+  oversize check also skips the markdown clean for short sections without a
+  table, and a long section's cleaned text is computed once per reindex.
+  Thread-append reindex (synthetic benchmark, embedding excluded): 100 KB
+  15.9 → 5.3 ms, 200 KB 39.7 → 9.5 ms. `chunk_hash` anchors behave as before:
+  a chunk whose lines move gets a new hash. No schema change and no reindex
+  needed.
+
 ### Fixed
 
 - **Reindexing one note no longer scans the whole vector index.** sqlite-vec
