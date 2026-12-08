@@ -146,6 +146,16 @@ def _prune_recent_touches(now: float | None = None) -> None:
             _recent_touches.pop(k, None)
 
 
+def _read_unchanged(vault: str, path: str, body_hash: str | None) -> bool:
+    """True when this process recently read or wrote ``path`` and its body still hashes
+    to what that read saw: the caller has seen the current note."""
+    if not body_hash:
+        return False
+    with _touches_lock:
+        touch = _recent_touches.get(_write_key(vault, path))
+    return isinstance(touch, PathTouch) and touch.body_hash == body_hash
+
+
 def _record_path_touch(
     vault: str,
     path: str,

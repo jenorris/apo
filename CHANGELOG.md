@@ -6,6 +6,18 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ### Fixed
 
+- **`patch_table` row edits accept a prior `read_note` as proof.** An agent that
+  read the note and then sent `update_cell` (or `update_row`, `delete_row`) without
+  a hash or `expected_mtime` was refused with `precondition_required` and had to
+  retry. On the agent-success benchmark every table edit spent that extra call
+  (about 9k prompt tokens). If this server read the note and the note's body hasn't
+  changed since, the read now counts as proof the agent saw the current rows. An edit
+  made after the read is still refused, with the row's current cells. The proof
+  is the same process-local read record that `write_note`/`patch_note` already use
+  (5-minute window). On a shared HTTP server, any client's read counts.
+  The `patch_table` ops description now says so. Tool descriptions changed:
+  quit Cursor/Claude fully (Cmd+Q) after upgrading.
+
 - **`graph_neighbors` by note name found nothing.** Like `backlinks` before
   this release, `graph_neighbors(path="billing-migration")` returned `ok: true`
   with no edges whenever the links had resolved to a note. It now resolves a
