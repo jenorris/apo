@@ -161,6 +161,36 @@ class IndexedLinksTest(unittest.TestCase):
         self.assertEqual(got[("wikilink", "ghost")]["status"], "dangling")
         self.assertEqual(self.backlink_sources("a/target.md"), {"a/src.md"})
 
+    def test_backlink_hits_carry_source_title(self):
+        self.write("t.md", "# T\n")
+        self.write("titled.md", "---\ntitle: Tax engine\n---\n\nSee [[t]].\n")
+        self.write("bare.md", "See [[t]].\n")
+        core.index_vault(verbose=False)
+        hits = {b["path"]: b for b in ops.backlinks("t.md")["backlinks"]}
+        self.assertEqual(hits["titled.md"]["title"], "Tax engine")
+        self.assertNotIn("title", hits["bare.md"])  # omitted, not null
+
+    def test_backlinks_by_stem_finds_resolved_links(self):
+        self.write("areas/threads/billing-migration.md", "---\ntitle: Billing migration\n---\n# B\n")
+        self.write("a.md", "See [[billing-migration]].\n")
+        self.write("b.md", "Also [[Billing migration|the thread]].\n")
+        core.index_vault(verbose=False)
+        for asked in ("billing-migration", "[[billing-migration]]", "[[billing-migration|x]]"):
+            out = ops.backlinks(asked)
+            self.assertTrue(out["ok"], asked)
+            self.assertEqual(out["path"], "areas/threads/billing-migration.md", asked)
+            self.assertEqual({h["path"] for h in out["backlinks"]}, {"a.md", "b.md"}, asked)
+
+    def test_backlinks_ambiguous_stem_lists_candidates(self):
+        self.write("x/plan.md", "# P1\n")
+        self.write("y/plan.md", "# P2\n")
+        self.write("a.md", "[[x/plan]] and [[y/plan]]\n")
+        core.index_vault(verbose=False)
+        out = ops.backlinks("plan")
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["error"], "ambiguous_target")
+        self.assertEqual(out["candidates"], ["x/plan.md", "y/plan.md"])
+
     def test_late_target_resolves_and_delete_dangles(self):
         src = self.write("src.md", "See [[later]].\n")
         core.index_files([src])
