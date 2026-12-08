@@ -1,6 +1,6 @@
 # History sidecars: current state in the body, history beside it
 
-**Status:** contract only (1.0 plan S0b). The engine reads the classes (`type_profiles.class_for`); it does not stamp sidecars yet (S1). Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
+**Status:** contract and lint (1.0 plan S0b, S0c). The engine reads the classes (`type_profiles.class_for`) and lints body history and sidecar shape; it does not stamp sidecars yet (S1). Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
 
 One rule for notes that change over time: the **body says what is true now**, and the history of how it got there lives in `<stem>.history.yaml` next to the note. Search and `read_note` then see one current value instead of a body full of "previously", "Correction:" and "as of" prose.
 
@@ -49,3 +49,15 @@ A rule with only `match`, `class`, `types` and `notes` is a **class rule**: it d
 - Shape: `history_version: "0.1"`, `document` (vault-relative path of the note), `milestones` oldest first. Each milestone: `id`, `source` (`apo` for engine stamps), `version`, `date`, `author`, `reviewer` (empty for engine stamps), `summary` (one sentence on what changed in the note's claims), `git_anchor` (null for `source: apo`).
 
 The format matches the history-sidecar contract used by other Markdown corpora, so one renderer reads both.
+
+## Lint
+
+`vault(request={action: "lint"})` and `read_note(lint=true)` report:
+
+| Code | Severity | When |
+|---|---|---|
+| `history.in_body` | warn | A **living** note's body has a `History`, `Changes`, `Change log` or `Revision history` heading (levels 2–6), or a dated `**Correction YYYY-MM-DD` note. Fenced code is skipped. Records and unclassed notes are never flagged, so thread logs under `## History` stay quiet. |
+| `history.sidecar_invalid` | error | A sidecar does not parse, is not a mapping, has the wrong `history_version`, a `document` that does not match its sibling, `milestones` that is not a list, a milestone without `id` or with a duplicate `id`, a `source` outside the enum, or a `version` that does not increase. |
+| `history.sidecar_orphan` | error | A sidecar has no sibling note. |
+
+A sidecar gets only the sidecar checks, never the note detectors (OKF, format, links). For a baseline, read `counts_by_code` from a folder lint.

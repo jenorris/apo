@@ -1279,6 +1279,60 @@ def detect_read_contract_type_mismatches(
     return flaws
 
 
+_BODY_HISTORY_HEADING_RE = re.compile(
+    r"^ {0,3}#{2,6}[ \t]+\**(?:history|changes|change ?log|revision history)\**[ \t]*#*[ \t]*$", re.I
+)
+_BODY_CORRECTION_RE = re.compile(r"\*\*Correction \d{4}-\d{2}-\d{2}")
+
+
+def detect_history_in_body(
+    content: str, *, path: str, vault_root: Path | None, vault: str = ""
+) -> list[Flaw]:
+    """Warn when a living note keeps its change history in the body (docs/contracts/history-sidecar.md).
+
+    Living = ``type_profiles.class_for``. Records (threads with ``## History`` logs)
+    and unclassed notes are never flagged.
+    """
+    if not path.lower().endswith(".md") or vault_root is None:
+        return []
+    from apo_engine.type_profiles import class_for
+
+    if class_for(vault_root, path, content) != "living":
+        return []
+    lines = content.split("\n")
+    start = _frontmatter_end(lines)
+    headings: list[int] = []
+    corrections: list[int] = []
+    for i, ln in _outside_fences(lines[start:]):
+        if _BODY_HISTORY_HEADING_RE.match(ln):
+            headings.append(start + i + 1)
+        if _BODY_CORRECTION_RE.search(ln):
+            corrections.append(start + i + 1)
+    if not headings and not corrections:
+        return []
+    found = []
+    if headings:
+        found.append("a History/Changes/Change log heading")
+    if corrections:
+        found.append(f"{len(corrections)} dated correction note(s)")
+    return [Flaw(code="history.in_body", severity="warn", path=path, vault=vault or None,
+                 evidence={"heading_lines": headings[:20], "correction_lines": corrections[:20]},
+                 remediation="human",
+                 message=f"living note keeps history in its body ({', '.join(found)}); "
+                         "state the current facts and leave history to the sidecar")]
+
+
+def detect_history_sidecar(
+    content: str, *, path: str, vault_root: Path | None, vault: str = ""
+) -> list[Flaw]:
+    """Shape errors for a ``<stem>.history.yaml`` sidecar (history_sidecar.check_sidecar)."""
+    from apo_engine.history_sidecar import check_sidecar
+
+    return [Flaw(code=code, severity="error", path=path, vault=vault or None,
+                 remediation="human", message=msg)
+            for code, msg in check_sidecar(content, rel=path, vault_root=vault_root)]
+
+
 def lint_note(
     content: str,
     *,
@@ -1299,11 +1353,21 @@ def lint_note(
 
     Returns (content_after_auto_fix, flaws).
     """
+    from apo_engine.history_sidecar import is_sidecar
+
+    if is_sidecar(path):
+        # Not a note: only the sidecar shape applies (no OKF, format or link detectors).
+        return content, [f.as_dict() for f in detect_history_sidecar(
+            content, path=path, vault_root=vault_root, vault=vault)]
     flaws_out: list[dict[str, Any]] = []
     text = content
     if include_okf:
         flaws_out.extend(
             detect_okf(text, path=path, vault_root=vault_root, vault=vault)
+        )
+        flaws_out.extend(
+            f.as_dict()
+            for f in detect_history_in_body(text, path=path, vault_root=vault_root, vault=vault)
         )
     if include_format:
         if auto_fix:
