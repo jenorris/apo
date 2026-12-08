@@ -1,0 +1,197 @@
+"""Engine-side history stamper: after a write to a living note, record a milestone.
+
+History-sidecar plan S1b (docs/plans/1.0-history-sidecar.md §4). Writers call
+``stamp_after_write`` after the note's atomic write and inside the note's
+write lock. The note is written first: a failure here never fails the write,
+it only returns a warning. The agent never writes the sidecar.
+"""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from . import history_sidecar as hs
+from .atomic_io import atomic_write_text
+
+_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$")
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+# Engine-managed frontmatter: moving these is not a change to the note's claims.
+_ENGINE_KEYS = ("timestamp", "generated", "source")
+
+
+def author() -> str:
+    """Who made the change: the entry point (``mcp`` / ``cli``), else ``apo``.
+
+    The MCP layer does not pass a client identity to the ops layer today.
+    """
+    return (os.environ.get("APO_SURFACE") or "").strip() or "apo"
+
+
+def _split(text: str) -> tuple[dict[str, Any], str]:
+    """(frontmatter, body). libyaml-backed parse: the stamper runs on every living write."""
+    from .content import _parse_frontmatter
+
+    fm = _parse_frontmatter(text)
+    lines = text.split("\n")
+    if lines and lines[0].strip() == "---":
+        for j in range(1, len(lines)):
+            if lines[j].strip() in ("---", "..."):
+                return fm, "\n".join(lines[j + 1:])
+    return fm, text
+
+
+def _sections(body: str) -> dict[str, str]:
+    """Heading title -> normalized section text (fences respected; preamble = "")."""
+    out: dict[str, list[str]] = {"": []}
+    cur, fence = "", None
+    for ln in body.split("\n"):
+        m = _FENCE_RE.match(ln)
+        if fence:
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = None
+        elif m:
+            fence = m.group(1)
+        elif (h := _HEADING_RE.match(ln)) and len(h.group(1)) >= 2:
+            cur = h.group(2).strip()
+            n, k = cur, 2
+            while n in out:  # repeated headings stay distinct
+                n, k = f"{cur} ({k})", k + 1
+            cur = n
+            out[cur] = []
+            continue
+        out[cur].append(ln.rstrip())
+    return {k: "\n".join(v).strip() for k, v in out.items()}
+
+
+def body_parts(before: str, after: str) -> list[str]:
+    """Section-level summary parts for a body change (empty = no claim change in the body)."""
+    a, b = _sections(before), _sections(after)
+    if a == b:
+        return []
+    parts: list[str] = []
+    for name in b:
+        label = name or "top"
+        if name not in a:
+            parts.append(f'section "{label}" added')
+        elif a[name] != b[name]:
+            if b[name].startswith(a[name]) and a[name]:
+                parts.append(hs.added_to(name))
+            elif not a[name]:
+                parts.append(hs.added_to(name))
+            else:
+                parts.append(hs.text_changed(name) if name else "text changed at the top")
+    parts += [f'section "{n or "top"}" removed' for n in a if n not in b]
+    return parts
+
+
+def claim_parts(root: Path, rel: str, before: str, after: str) -> list[str]:
+    """What changed in the note's claims: frontmatter (per ``history_fields``) and body sections."""
+    return _claim_parts(_contract_of(root), _split(before), _split(after))
+
+
+def _contract_of(root: Path):
+    from .type_profiles import _contract
+
+    return _contract(root)
+
+
+def _claim_parts(c: Any, a: tuple[dict[str, Any], str], b: tuple[dict[str, Any], str]) -> list[str]:
+    (fa, ba), (fb, bb) = a, b
+    prof: dict[str, Any] = {}
+    if c is not None:
+        t = fb.get(c.type_field) or fb.get(c.legacy_type_field)
+        p = (c.type_profiles or {}).get(t) if isinstance(t, str) else None
+        prof = p if isinstance(p, dict) else {}
+    ignore = set(_ENGINE_KEYS) | set((prof.get("computed") or {}).keys())
+    if c is not None and c.spec_type_field != c.type_field:
+        ignore.add(c.spec_type_field)  # mirrors the type field; would double-report a retype
+    raw = prof.get("history_fields")
+    fields = [str(x) for x in raw if isinstance(x, str) and x.strip()] if isinstance(raw, list) else None
+    return hs.diff_frontmatter(fa, fb, fields=fields, ignore=ignore) + body_parts(ba, bb)
+
+
+def _normalized(root: Path, rel: str, text: str) -> str:
+    """``text`` as the write pipeline would store it (OKF autofill: title, type mirror).
+
+    Writers differ (write_note and patch_note run it, append_note does not) and old
+    content may predate it. Without this, an engine-filled field would read as the
+    writer's claim change. The pipeline is idempotent.
+    """
+    try:
+        from .okf.stamp import process_concept
+
+        r = process_concept(vault_root=root, rel_path=rel, content=text)
+        return r.content if r.ok and r.content else text
+    except Exception:  # noqa: BLE001 - fall back to the raw text
+        return text
+
+
+def stamp_after_write(root: Path, rel: str, before: str | None, after: str) -> str | None:
+    """Stamp ``<stem>.history.yaml`` when a living note's claims changed.
+
+    ``before`` is None for a note this write created (no stamp: the sidecar is
+    born on the first change). Returns a warning string, or None.
+    """
+    if before is None or not rel.lower().endswith(".md") or before == after:
+        return None
+    try:
+        from .type_profiles import class_for_fm
+
+        c = _contract_of(root)
+        if c is None:
+            return None
+        a, b = _split(before), _split(after)
+        if "living" not in (class_for_fm(c, rel, b[0]), class_for_fm(c, rel, a[0])):
+            return None
+        parts = _claim_parts(c, a, b)
+        if any(" (none) \u2192 " in p or p.endswith(" \u2192 (none)") for p in parts):
+            # A key appeared or vanished: maybe OKF autofill (title, type mirror), which
+            # some writers run and some don't. Compare both sides through the pipeline.
+            parts = _claim_parts(c, _split(_normalized(root, rel, before)), _split(_normalized(root, rel, after)))
+        if not parts:
+            return None
+        side_rel = hs.sidecar_for(rel)
+        side = root / side_rel
+        doc = hs.load(side.read_text(encoding="utf-8"), document=rel) if side.exists() else hs.empty(rel)
+        doc, what = hs.stamp(doc, author=author(), parts=parts)
+        if what != "noop":
+            atomic_write_text(side, hs.dump(doc))
+        return None
+    except hs.SidecarError as e:
+        return f"history not stamped: {side_rel} is not a valid sidecar ({e}); fix or remove it"
+    except Exception as e:  # noqa: BLE001 - a stamp never fails the note write
+        return f"history not stamped ({type(e).__name__}: {e})"
+
+
+def carry_on_move(root: Path, src: str, dst: str) -> str | None:
+    """Move ``src``'s sidecar beside ``dst`` and rewrite ``document``. Call inside the move's lock."""
+    s = root / hs.sidecar_for(src)
+    if not s.exists():
+        return None
+    d = root / hs.sidecar_for(dst)
+    try:
+        doc = hs.load(s.read_text(encoding="utf-8"), document=dst)
+        d.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(d, hs.dump(doc))
+        s.unlink()
+        return None
+    except hs.SidecarError:
+        try:  # not ours to rewrite: move the bytes, lint reports the shape
+            os.replace(s, d)
+            return f"history sidecar moved as is: {hs.sidecar_for(dst)} is not a valid sidecar"
+        except OSError as e:
+            return f"history sidecar not moved ({e}); it is now an orphan at {hs.sidecar_for(src)}"
+    except OSError as e:
+        return f"history sidecar not moved ({e}); it is now an orphan at {hs.sidecar_for(src)}"
+
+
+def remove_with_note(root: Path, rel: str) -> str | None:
+    """Delete the note's sidecar (git keeps it). Call inside the delete's lock."""
+    s = root / hs.sidecar_for(rel)
+    try:
+        s.unlink(missing_ok=True)
+        return None
+    except OSError as e:
+        return f"history sidecar not removed ({e}); it is now an orphan at {hs.sidecar_for(rel)}"

@@ -122,10 +122,13 @@ def empty(document: str) -> dict[str, Any]:
     return {"history_version": HISTORY_VERSION, "document": document, "milestones": []}
 
 
+_Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # libyaml when built with it: ~10x faster
+
+
 def load(text: str, *, document: str) -> dict[str, Any]:
     """Parse a sidecar for stamping. Raises SidecarError rather than guessing."""
     try:
-        data = yaml.safe_load(text)
+        data = yaml.load(text, Loader=_Loader)  # noqa: S506 - a SafeLoader variant
     except yaml.YAMLError as e:
         raise SidecarError(f"sidecar does not parse: {str(e).splitlines()[0]}") from e
     if not isinstance(data, dict) or not isinstance(data.get("milestones", []), list):

@@ -11,6 +11,7 @@ from typing import Any, Literal
 from apo_engine import core, okf as apo_okf, vaults
 from apo_engine.agent_args import resolve_body_text
 from apo_engine.atomic_io import atomic_write_text, note_write_lock
+from apo_engine.history_stamp import stamp_after_write
 from apo_engine.chunk_anchor import materialize_ops_chunk_hashes, resolve_chunk_anchor
 from apo_engine.json_patch import apply_json_patch
 from apo_engine.markdown_patch import (
@@ -375,6 +376,7 @@ def write_note(
         if io_err := _write_atomic(full, to_write, path):
             return io_err
         _enqueue_index(b, full)
+        hist_warn = stamp_after_write(root, path, prior_text if existed else None, to_write)
 
         out: dict[str, Any] = {
             "ok": True,
@@ -398,6 +400,8 @@ def write_note(
                 f"created new top-level directory {parts[0]!r} — "
                 f"existing top-level dirs: {_top_level_dirs(root)}"
             )
+        if hist_warn:
+            out["warning"] = _join_warning(out, hist_warn)
         out = _finalize_write(
             out,
             vault=b.name,
@@ -547,7 +551,8 @@ def append_note(
             ):
                 return guard
 
-        if not full.exists():
+        created = not full.exists()
+        if created:
             if not create:
                 return _err(
                     path=path,
@@ -594,6 +599,7 @@ def append_note(
         if io_err := _write_atomic(full, new_content, path):
             return io_err
         _enqueue_index(b, full)
+        hist_warn = stamp_after_write(root, path, None if created else content, new_content)
 
         out: dict[str, Any] = {
             "ok": True,
@@ -607,6 +613,8 @@ def append_note(
         }
         if words_match:
             out["resolved_heading"] = words_match
+        if hist_warn:
+            out["warning"] = _join_warning(out, hist_warn)
         if not from_hash and resolved_heading:
             from .list_items import append_order_tip
 
@@ -1056,6 +1064,7 @@ def _apply_table_ops(
     if io_err := _write_atomic(full, new_content, rel):
         return io_err
     _enqueue_index(b, full)
+    hist_warn = stamp_after_write(root, rel, content, new_content)
 
     # New content_hash per touched row — keyed by (table_id, row_key) so multi-table
     # notes never hit table_ambiguous when attaching fresh hashes.
@@ -1080,6 +1089,8 @@ def _apply_table_ops(
         "mtime": _mtime(full),
         "vault": b.name,
     }
+    if hist_warn:
+        out["warning"] = _join_warning(out, hist_warn)
     out = _finalize_write(out, vault=b.name, path=rel, expected_mtime=expected_mtime, content=new_content)
     return _attach_tip(
         out,
@@ -1247,6 +1258,7 @@ def patch_note(
         # Nothing changed: leave the file (and its mtime / updated stamp) alone so
         # other writers' expected_mtime stays valid.
         noop = result.content == content
+        hist_warn: str | None = None
         if noop:
             pass
         elif is_json_catalog(path):
@@ -1281,6 +1293,7 @@ def patch_note(
             if io_err := _write_atomic(full, to_write, path):
                 return io_err
             _enqueue_index(b, full)
+            hist_warn = stamp_after_write(root, path, content, to_write)
 
         failed = sum(1 for r in result.results if r.get("status") == "error")
         out: dict[str, Any] = {
@@ -1296,6 +1309,8 @@ def patch_note(
         }
         if noop:
             out["noop"] = True
+        if hist_warn:
+            out["warning"] = _join_warning(out, hist_warn)
         if failed and isinstance(result.error, dict):
             # Partial apply keeps ok=true; surface the first failure at top level
             # so it is not only visible inside results[].

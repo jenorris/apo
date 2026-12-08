@@ -299,12 +299,30 @@ def move_note(
                 message="pass overwrite=true to replace",
             )
 
+        from apo_engine import history_sidecar as _hs
+        from apo_engine.history_stamp import carry_on_move
+
+        if (
+            (root / _hs.sidecar_for(dst)).exists()
+            and not (root / _hs.sidecar_for(src)).exists()
+            and not overwrite
+        ):
+            return _err(
+                src=src,
+                dst=dst,
+                error="destination_exists",
+                message=f"{_hs.sidecar_for(dst)} (a history sidecar) exists; pass overwrite=true to replace",
+            )
         src_abs = str(src_full.resolve())
         try:
             dst_full.parent.mkdir(parents=True, exist_ok=True)
             os.replace(src_full, dst_full)
         except OSError as e:
             return _io_error(e, dst_full, dst, src=src, dst=dst)
+        if overwrite and not (root / _hs.sidecar_for(src)).exists():
+            # The replaced note's history goes with it.
+            (root / _hs.sidecar_for(dst)).unlink(missing_ok=True)
+        hist_warn = carry_on_move(root, src, dst)
 
         purged = _enqueue_purge(b, Path(src_abs))
         index_deferred.requeue_move(b.collection, src_abs, str(dst_full.resolve()))
@@ -319,6 +337,8 @@ def move_note(
         }
         if not purged:
             out["warning"] = "purge not queued — watcher may retain stale chunks"
+        if hist_warn:
+            out["warning"] = f"{out['warning']} | {hist_warn}" if out.get("warning") else hist_warn
         return _finalize_write(
             out, vault=b.name, path=dst, expected_mtime=expected_mtime
         )
@@ -501,6 +521,9 @@ def delete_note(
             return guard
         abs_path = str(full.resolve())
         full.unlink()
+        from apo_engine.history_stamp import remove_with_note
+
+        hist_warn = remove_with_note(root, path)
         purged = _enqueue_purge(b, full)
         index_deferred.dequeue_paths(b.collection, [abs_path])
     out: dict[str, Any] = {
@@ -511,6 +534,8 @@ def delete_note(
     }
     if not purged:
         out["warning"] = "purge not queued — watcher may retain stale chunks"
+    if hist_warn:
+        out["warning"] = f"{out['warning']} | {hist_warn}" if out.get("warning") else hist_warn
     return _stamp_qualified(
         _attach_watcher_tip(out), vault=b.name, path=path
     )

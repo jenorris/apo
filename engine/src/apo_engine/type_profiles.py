@@ -69,15 +69,20 @@ def class_for(root: Path | None, rel: str, content: str) -> str | None:
     No contract, a sidecar path, or an unknown value: None.
     docs/contracts/history-sidecar.md.
     """
+    return class_for_fm(_contract(root), rel, frontmatter_of(content))
+
+
+def class_for_fm(c: Any, rel: str, fm: dict[str, Any]) -> str | None:
+    """``class_for`` on an already-parsed frontmatter mapping and loaded contract."""
     from .note_format import HISTORY_SIDECAR_GLOB
     from .okf.contract import NOTE_CLASSES, path_glob_match
 
     rel = (rel or "").replace("\\", "/").lstrip("/")
-    if rel.endswith(HISTORY_SIDECAR_GLOB.lstrip("*")):
+    if c is None or rel.endswith(HISTORY_SIDECAR_GLOB.lstrip("*")):
         return None
-    okf_type, prof, c = profile_for(root, content)
-    if c is None:
-        return None
+    okf_type = fm.get(c.type_field) or fm.get(c.legacy_type_field)
+    prof = (c.type_profiles or {}).get(okf_type) if okf_type else None
+    prof = prof if isinstance(prof, dict) else {}
     type_cls = str(prof.get("class") or "").strip().lower()
     if type_cls == "record":
         return "record"
