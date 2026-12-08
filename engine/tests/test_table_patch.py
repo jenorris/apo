@@ -87,6 +87,36 @@ class TablePatchTest(unittest.TestCase):
         )
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "precondition_required")
+        # The refusal shows the row and its hash, so one retry applies the edit.
+        self.assertEqual(out["row_hash"], self._row_hash("2026-06-07"))
+        self.assertIn("2026-06-07", out["row"])
+        retry = ops.patch_note(
+            "maint.md",
+            [{"op": "update_cell", "row_key": "2026-06-07", "column": "Mileage", "value": "999",
+              "expected_row_hash": out["row_hash"]}],
+        )
+        self.assertTrue(retry["ok"], retry)
+
+    def test_update_cell_accepts_note_level_proof(self):
+        """A fresh note mtime or whole-note content_hash from read_note covers every row."""
+        r = ops.read_note("maint.md")
+        op = {"op": "update_cell", "row_key": "2026-06-07", "column": "Mileage", "value": "111"}
+        by_mtime = ops.patch_note("maint.md", [op], expected_mtime=r["mtime"])
+        self.assertTrue(by_mtime["ok"], by_mtime)
+        r = ops.read_note("maint.md")
+        by_hash = ops.patch_note("maint.md", [dict(op, value="222")], expected_content_hash=r["content_hash"])
+        self.assertTrue(by_hash["ok"], by_hash)
+        self.assertIn("222", (self.vault / "maint.md").read_text())
+
+    def test_update_cell_rejects_stale_note_level_proof(self):
+        op = {"op": "update_cell", "row_key": "2026-06-07", "column": "Mileage", "value": "333"}
+        stale = ops.patch_note("maint.md", [op], expected_mtime=1.0)
+        self.assertFalse(stale["ok"])
+        self.assertEqual(stale["error"], "stale_write")
+        wrong = ops.patch_note("maint.md", [op], expected_content_hash="deadbeefdeadbeef")
+        self.assertFalse(wrong["ok"])
+        self.assertEqual(wrong["error"], "precondition_required")
+        self.assertNotIn("333", (self.vault / "maint.md").read_text())
 
     def test_update_cell_stale_rejected(self):
         out = ops.patch_note(
@@ -98,6 +128,7 @@ class TablePatchTest(unittest.TestCase):
         )
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "stale_write")
+        self.assertEqual(out["row_hash"], self._row_hash("2026-06-07"))
 
     def test_update_cell_row_hash_precondition(self):
         rh = self._row_hash("2026-06-07")

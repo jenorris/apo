@@ -50,6 +50,31 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   stops the engine and the watch wrappers with the new name; `WATCH_INTERVAL`
   and `WATCH_RECONCILE_INTERVAL` are ignored. `config.env_alias` →
   `env_renamed`. `deprecations.CODES` is empty at 1.0.
+### Fixed
+
+- `patch_table` row edits (`update_cell`, …) ignored the note-level
+  `expected_mtime` / `expected_content_hash` an agent passes after `read_note`,
+  and refused with `precondition_required` until the op carried its own row hash.
+  Agents looped on it (local agent benchmark: 3 of 6 runs failed). A fresh
+  `expected_mtime`, or a whole-note `content_hash` that still matches, now covers
+  every row op in the call. The `precondition_required` and `stale_write`
+  refusals return the row's current cells (`row`) and `row_hash`.
+
+- **`write_note` no longer stores misplaced properties as body text.** Seven
+  common agent mistakes returned `ok: true` while the intended properties
+  landed in the body. A soft OKF contract made it worse: its stamp wrote a
+  fresh fence on top, titled from the filename. Now the unambiguous shapes are
+  repaired and listed in `normalized`: a ```yaml block, literal `\n`
+  escapes, blank lines before `---`, a `{properties: {...}}` wrapper, a YAML
+  string in `frontmatter=`, and a `---` fence in `content=` beside
+  `frontmatter=` (merged). The unclear shapes are refused with the args to
+  retry: `frontmatter_unfenced` (`key: value` lines with no fence; returns
+  `suggested_frontmatter` and `suggested_content`), `frontmatter_unclosed`,
+  and `frontmatter_conflict`. Labels such as `Date:` at the top of a body are
+  left alone. A plain value holding `: ` is quoted under an OKF contract too;
+  it raised an exception before. Every markdown write reply carries
+  `frontmatter_keys`. The schema no longer calls `frontmatter=` and `content=`
+  exclusive: properties go in `frontmatter=`, the body in `content=`.
 
 ## [0.45.0] — 2026-12-06
 
