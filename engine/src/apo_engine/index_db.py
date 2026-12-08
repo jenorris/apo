@@ -114,6 +114,42 @@ def _ensure_chunk_columns(db: sqlite3.Connection) -> None:
     )
 
 
+def _vec_free_base(db: sqlite3.Connection, base: int, count: int) -> int:
+    """Smallest ``start >= base`` with ``vec_chunks`` rowids ``start+1 .. start+count`` free.
+
+    ``MAX(rowid)`` on a vec0 table scans every row (sqlite-vec 0.1.x), so the write
+    path would pay O(total chunks) per reindex. Probe the target ids one by one
+    instead: a ``rowid = ?`` lookup is a point read. A hit is rollback debris
+    (see ``_insert_pending_chunks``); move the start past it and probe again.
+    """
+    start = base
+    probe = 0
+    while probe < count:
+        rid = start + 1 + probe
+        try:
+            hit = db.execute("SELECT 1 FROM vec_chunks WHERE rowid = ?", (rid,)).fetchone()
+        except sqlite3.OperationalError as e:
+            if "no such table" in str(e).lower():
+                return start
+            raise
+        if hit:
+            start = rid
+            probe = 0
+        else:
+            probe += 1
+    return start
+
+
+def delete_vec_rows(db: sqlite3.Connection, ids: list[int]) -> None:
+    """Delete ``vec_chunks`` rows by id with point deletes.
+
+    ``DELETE ... WHERE rowid IN (...)`` on vec0 scans the whole table; ``rowid = ?``
+    does not. Raises ``sqlite3.OperationalError`` as the caller's delete would.
+    """
+    for rid in ids:
+        db.execute("DELETE FROM vec_chunks WHERE rowid = ?", (rid,))
+
+
 def _dedupe_chunk_rows(db: sqlite3.Connection) -> int:
     """Drop extra ``chunks`` rows that share ``(path, ord)``, and their vec/fts twins.
 
@@ -491,10 +527,13 @@ def _insert_pending_chunks(
     # CLI index) can read the same MAX and allocate the same ids.
     if not db.in_transaction:
         db.execute("BEGIN IMMEDIATE")
-    start_id = max(
-        int(db.execute("SELECT COALESCE(MAX(id), 0) FROM chunks").fetchone()[0]),
-        int(db.execute("SELECT COALESCE(MAX(rowid), 0) FROM vec_chunks").fetchone()[0]),
-        int(db.execute("SELECT COALESCE(MAX(rowid), 0) FROM chunks_fts").fetchone()[0]),
+    start_id = _vec_free_base(
+        db,
+        max(
+            int(db.execute("SELECT COALESCE(MAX(id), 0) FROM chunks").fetchone()[0]),
+            int(db.execute("SELECT COALESCE(MAX(rowid), 0) FROM chunks_fts").fetchone()[0]),
+        ),
+        len(valid),
     )
     chunk_rows: list[tuple] = []
     vec_rows: list[tuple] = []

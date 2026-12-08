@@ -46,6 +46,7 @@ from .content import file_hash as _file_hash
 from .content import is_ignored as _is_ignored
 from .embeddings import _embed_commit_batch, embed
 from .index_db import (
+    delete_vec_rows,
     _embed_and_store_pending,
     _embed_retry_backoff_active,
     _finalize_index_writes,
@@ -327,7 +328,10 @@ def _delete_path(db: sqlite3.Connection, rel: str) -> None:
         qs = ",".join("?" * len(ids))
         for tbl in ("vec_chunks", "chunks_fts"):
             try:
-                db.execute(f"DELETE FROM {tbl} WHERE rowid IN ({qs})", ids)
+                if tbl == "vec_chunks":
+                    delete_vec_rows(db, ids)
+                else:
+                    db.execute(f"DELETE FROM {tbl} WHERE rowid IN ({qs})", ids)
             except sqlite3.OperationalError as e:
                 # Only a missing table is fine. A locked/busy error must not fall
                 # through to the chunks delete and orphan the vec/fts rows.
