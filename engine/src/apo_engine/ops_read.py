@@ -39,6 +39,7 @@ from apo_engine.ops_common import (
     _stamp_qualified,
     OpsError,
 )
+from apo_engine import note_preview
 from apo_engine.ops_guard import _record_path_touch
 
 
@@ -630,6 +631,7 @@ def read_note(
     out["end_line"] = shaped["end_line"]
     out["truncated"] = shaped["truncated"]
 
+    partial = False
     # Unified preview gate: a large heading-scoped section truncates like chunk mode
     # unless the caller passed force / max_chars / an explicit line range.
     if (
@@ -662,10 +664,27 @@ def read_note(
             f"note is {file_bytes} bytes — read_note(path, mode=toc) for a lean outline, "
             "then read_note(chunk_hash=) a section",
         )
+        if file_bytes > config.FILE_PREVIEW_BYTES and max_chars is None and not force and not lint:
+            preview = note_preview.build(out["content"], config.FILE_TIP_BYTES)
+            if preview is not None and preview.shown < preview.total:
+                end = "first" if preview.newest_first else "last"
+                out.update(content=preview.content, preview_truncated=True,
+                           sections_shown=preview.shown, sections_total=preview.total)
+                out["tip"] = (
+                    f"note is {file_bytes} bytes: showing the intro and the {end} {preview.shown} of "
+                    f"{preview.total} sections ({preview.titles[0]} … {preview.titles[-1]}). "
+                    "mode=toc for the outline, heading= or chunk_hash= for a section, force=true for "
+                    "the whole body (needed before write_note replaces it). append_note needs no read."
+                )
+                partial = True
     hint = _history_hint(root, path_s, vault=b.name)
     if hint:
         out["history_hint"] = hint
 
+    if partial:
+        # A preview is no proof of the whole note: no mtime, region hashes or read record.
+        out.pop("mtime", None)
+        return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
     attach_region_hashes(out, text, heading=heading)
     _record_path_touch(
         b.name,

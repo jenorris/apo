@@ -130,6 +130,8 @@ OVERLAP: int = YAML_OVERLAP
 
 # Section search / expand size hints (bytes unless noted).
 FILE_TIP_BYTES: int = int(os.environ.get("APO_FILE_TIP_BYTES", "8192"))
+# read_note(path) past this size returns the intro + newest sections (FILE_TIP_BYTES of them) unless force=true.
+FILE_PREVIEW_BYTES: int = int(os.environ.get("APO_FILE_PREVIEW_BYTES", "32768"))
 SECTION_PREVIEW_BYTES: int = int(os.environ.get("APO_SECTION_PREVIEW_BYTES", "8192"))
 SECTION_PREVIEW_CHARS: int = int(os.environ.get("APO_SECTION_PREVIEW_CHARS", "2048"))
 # read_note mode=toc: outlines past this many entries come back as head + tail + line-range groups.

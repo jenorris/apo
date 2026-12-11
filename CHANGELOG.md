@@ -17,6 +17,13 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   the superseded value. On the long-notes benchmark, Apo arms failed that task
   6 of 6 times on a 5 KB thread. Without a date in the query, close-scoring hits
   from one note's dated sections now come newest first. See UPGRADING.md.
+- **`read_note(path)` previews large notes.** Past 32 KB, a note with
+  sections comes back as its intro plus the newest sections (about 8 KB), with
+  `preview_truncated`, `sections_shown`, `sections_total` and a `tip`. Before,
+  a 200 KB thread came back whole (211 KB), and the host's cap kept the *oldest*
+  part, so agents reported stale owners and statuses. The preview is no write
+  proof: no `mtime` or hashes. `force=true` returns the whole body. See
+  UPGRADING.md.
 
 - **History-sidecar benches B2–B4 and read hint** (history-sidecar plan, close-out).
   `read_note` adds `history_hint` when a note has milestones. The agent-success
