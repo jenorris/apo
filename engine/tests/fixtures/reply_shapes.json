@@ -214,6 +214,21 @@
   "truncated": "bool",
   "vault": "string"
  },
+ "read_note.big_preview": {
+  "content": "string",
+  "end_line": "number",
+  "file_bytes": "number",
+  "frontmatter": "null",
+  "ok": "bool",
+  "path": "string",
+  "preview_truncated": "bool",
+  "sections_shown": "number",
+  "sections_total": "number",
+  "start_line": "number",
+  "tip": "string",
+  "truncated": "bool",
+  "vault": "string"
+ },
  "read_note.heading": {
   "body_hash": "string",
   "content": "string",
