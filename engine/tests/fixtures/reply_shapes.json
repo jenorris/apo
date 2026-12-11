@@ -306,6 +306,50 @@
   ],
   "vault": "string"
  },
+ "read_note.toc_long": {
+  "file_bytes": "number",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "scope": "string",
+  "tip": "string",
+  "toc": [
+   {
+    "chunk_hash": "string",
+    "level": "number",
+    "section_bytes": "number",
+    "title": "string"
+   }
+  ],
+  "toc_groups": [
+   {
+    "count": "number",
+    "end_line": "number",
+    "first": "string",
+    "last": "string",
+    "start_line": "number"
+   }
+  ],
+  "toc_total": "number",
+  "vault": "string"
+ },
+ "read_note.toc_page": {
+  "file_bytes": "number",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "scope": "string",
+  "toc": [
+   {
+    "chunk_hash": "string",
+    "level": "number",
+    "section_bytes": "number",
+    "title": "string"
+   }
+  ],
+  "toc_total": "number",
+  "vault": "string"
+ },
  "search_notes": {
   "has_more": "bool",
   "ok": "bool",

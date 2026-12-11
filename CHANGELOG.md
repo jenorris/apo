@@ -31,6 +31,14 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   gains `replay.py` (B4, 26-week replay) and churn and index parts in `cost.py` (B3).
   Sidecar reads parse the engine's own format without YAML node construction
   (~5x faster stamps on long sidecars). Results: docs/plans/1.0-history-sidecar.md §8.
+- **`read_note(mode=toc)` pages long outlines.** A 655-heading thread log
+  returned a 56 KB outline, over a host's output cap; on the long-notes
+  benchmark agents almost never used toc (15 of 672 reads). Past 60 headings the
+  reply keeps the first 10 and last 20 entries, folds the rest into `toc_groups`
+  line ranges, and adds `toc_total` and a `tip`; `start_line`/`end_line` with
+  `mode=toc` return one range (existing parameters, no new ones). The 200 KB
+  thread's outline drops from 56 KB to about 4 KB. See UPGRADING.md.
+
 - **`apo-engine history migrate`** (history-sidecar plan, S2b). A dry run writes a
   review bundle for one folder (proposed note, proposed sidecar and diff per living
   note with body history, plus a flagged manifest) outside the vault; `--apply`
@@ -155,6 +163,24 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   needed.
 
 ### Fixed
+
+- **`read_note` size hints came after the body.** On a note over 8 KB, the
+  `tip` pointing to `mode=toc` was the last key, after `content`. Hosts cap tool
+  output, so an agent reading a 200 KB thread never saw it: on the long-notes
+  benchmark, 266 of 272 whole-note reads of threads of 25 KB or more were cut,
+  and the hint with them. `tip`, `truncated`, `preview_truncated`,
+  `section_bytes` and the byte count (`size` / `file_bytes`) now come before
+  `content` in path, `heading=`, `ref=` and `chunk_hash` reads. Same keys and
+  values; only the order changed.
+
+- **Search hit previews cut short sections mid-way.** A keyword hit's `content`
+  was a 24-token FTS window. For a 352-byte dated log section that window was
+  about 150 characters and ended in a bare `…`, so the section's last bullet was
+  never shown. On the long-notes benchmark, agents answered "what was decided on
+  <date>" from the fragment and made up a decision (2 of 6 passed at 200 KB). A
+  section whose cleaned text fits within twice `snippet_chars` now comes back
+  whole: up to 480 characters at the default 240. Longer sections are previewed
+  as before. A `snippet_chars` below 240 stays a hard cap. Same reply keys.
 
 - **`patch_table` row edits accept a prior `read_note` as proof.** An agent that
   read the note and then sent `update_cell` (or `update_row`, `delete_row`) without

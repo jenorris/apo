@@ -71,6 +71,15 @@ What changes for each caller, and what to do about it. Release notes are in
   `APO_YAML_MAX_CHARS`, `APO_OVERLAP` → `APO_YAML_OVERLAP`. `WATCH_INTERVAL` and
   `WATCH_RECONCILE_INTERVAL` are ignored (use `APO_WATCH_*`). `apo_admin status`
   drops `deprecated_env`.
+- **Long outlines are paged.** `read_note(mode=toc)` on a note with more than
+  60 headings (`APO_TOC_MAX_ENTRIES`; never fewer than 30) returns the first 10
+  and last 20 entries in `toc`, plus `toc_total`, a `tip`, and `toc_groups`. Each
+  group (`first`, `last`, `count`, `start_line`, `end_line`) stands for up to 50
+  of the omitted headings. To get the next page, pass a group's range:
+  `read_note(path, mode=toc, start_line=, end_line=)`. That reply lists only the
+  headings inside the range and adds `toc_total`. Shorter outlines, and the
+  shape of each entry, are unchanged. If a caller needs every heading of a long
+  note, it now pages through the groups.
 - **History sidecars** (docs/contracts/history-sidecar.md). Files named
   `*.history.yaml` are engine-managed: the index skips them and the write tools
   refuse them (`engine_managed`). Rename any of your own files that use that
