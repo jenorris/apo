@@ -48,7 +48,7 @@ A rule with only `match`, `class`, `types` and `notes` is a **class rule**: it d
 - Path: `<dir>/<stem>.history.yaml` beside `<dir>/<stem>.md`, created on the first stamped change.
 - Never indexed: `*.history.yaml` is in the default ignore, so sidecars never show up in search. Read them with `history(path=<note>)`.
 - Written by the engine only. The write tools refuse sidecar paths (`error: engine_managed`). `move_note` moves the sidecar with its note and rewrites `document`; `delete_note` deletes it with the note (git keeps both).
-- Shape: `history_version: "0.1"`, `document` (vault-relative path of the note), `milestones` oldest first. Each milestone: `id`, `source` (`apo` for engine stamps), `version`, `date`, `author`, `reviewer` (empty for engine stamps), `summary` (one sentence on what changed in the note's claims), `git_anchor` (null for `source: apo`).
+- Shape: `history_version: "0.1"`, `document` (vault-relative path of the note), `milestones` oldest first. Each milestone: `id`, `source` (`apo` for engine stamps), `version`, `date`, `author`, `reviewer` (empty for engine stamps), `summary` (one sentence on what changed in the note's claims), `git_anchor` (null for engine stamps, which happen before git-sync commits; for imported milestones, the commit that added the line when the vault is in git).
 
 The format matches the history-sidecar contract used by other Markdown corpora, so one renderer reads both.
 
@@ -77,6 +77,13 @@ The note is written first. A stamp that fails (a sidecar that does not parse, a 
 `history` (it sits behind `more_tools`); with the hint they answered "what was it
 before?" questions 9/9 instead of 4/9. Tool schemas are unchanged.
 
+In git mode each returned milestone also carries `commit_after`: the note's first
+commit at or after the milestone's date, paired when `history` runs (nothing is
+stored). git-sync commits after the write, so that is where the change landed;
+`read_note(path, ref=<commit_after>)` returns the note as it was then. The pairing
+reads the last 100 commits of the note: a milestone older than that window gets
+none, and one newer than the last commit (not yet synced) gets none.
+
 ## Migrating body history
 
 `apo-engine history migrate` moves history out of living notes' bodies, one folder at
@@ -95,8 +102,10 @@ apo-engine history migrate --vault-path <vault> --bundle <dir> --apply
 | `~~struck~~` text | a `was: …` milestone; the struck text is removed |
 | "previously", "formerly", "used to", "as of <year>" | flagged for a hand edit, not changed |
 
-Imported milestones have `id: apo-import-<hash>`, `author: import`, and the date in the
-line, else the note's last git commit date, else its mtime. They go before any
+Imported milestones have `id: apo-import-<hash>`, `author: import`, and `git_anchor`
+set to the commit that first added the line (`git log -S`), when the vault is in git.
+The date is the one written in the line, else that commit's date, else the note's last
+commit date, else its mtime. They go before any
 existing milestones, and versions are renumbered from 1. The manifest flags dated
 decisions, which may belong in a Decision note rather than the sidecar.
 

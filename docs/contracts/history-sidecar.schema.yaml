@@ -31,7 +31,7 @@ sidecar:
     author: who made the change (client identity, cli, or apo)
     reviewer: empty for source apo
     summary: one sentence on what changed in the note's claims, derived from the ops
-    git_anchor: null for source apo (sync commits batch unrelated paths)
+    git_anchor: null for engine stamps (sync commits batch unrelated paths); imports may carry the commit that added the line
 
 example: |
   history_version: "0.1"

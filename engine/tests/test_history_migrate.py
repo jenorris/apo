@@ -228,3 +228,36 @@ def test_struck_ids_and_whole_cells_stay_as_status_markers(vault):
     assert "~~R-2240~~" in prop.proposed and "~~Close the gap~~" in prop.proposed
     assert "| Vendor | Contoso |" in prop.proposed
     assert any("status markers" in f for f in prop.flags)
+
+
+def _git(root: Path, *a: str, date: str | None = None) -> None:
+    import os
+    import subprocess
+
+    env = dict(os.environ, GIT_AUTHOR_DATE=date or "", GIT_COMMITTER_DATE=date or "") if date else None
+    subprocess.run(["git", "-C", str(root), *a], check=True, capture_output=True, env=env)
+
+
+def test_import_anchors_to_the_commit_that_added_the_line(vault):
+    _git(vault, "init", "-q")
+    _git(vault, "config", "user.email", "t@example.com")
+    _git(vault, "config", "user.name", "T")
+    base = LIVING[: LIVING.rindex("## History")] + "## History\n\n- undated first entry\n\n## Links\n\n- [[other]]\n"
+    (vault / "r/billing.md").write_text(base, encoding="utf-8")
+    _git(vault, "add", "-A")
+    _git(vault, "commit", "-qm", "one", date="2026-02-01T09:00:00+00:00")
+    (vault / "r/billing.md").write_text(base.replace("- undated first entry\n", "- undated first entry\n- undated later entry\n"),
+                                        encoding="utf-8")
+    _git(vault, "commit", "-qam", "two", date="2026-03-05T09:00:00+00:00")
+    (prop,) = hm.find(vault, "r")
+    by = {m["summary"]: m for m in prop.milestones}
+    first, later = by["undated first entry"], by["undated later entry"]
+    assert first["git_anchor"] and later["git_anchor"] and first["git_anchor"] != later["git_anchor"]
+    assert first["date"].startswith("2026-02-01") and later["date"].startswith("2026-03-05")
+    dated = by["correction: the region is us-east-2."]
+    assert dated["date"].startswith("2026-03-02")  # the written date wins over the commit date
+
+
+def test_no_git_leaves_anchor_null(vault):
+    (prop,) = hm.find(vault, "r")
+    assert all(m["git_anchor"] is None for m in prop.milestones)

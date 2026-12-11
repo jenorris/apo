@@ -1245,6 +1245,35 @@ def _history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
     return f"{n} past change(s) to this note are recorded: history(path=\"{target}\") returns them with earlier values"
 
 
+def _parse_when(raw: Any) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.astimezone()
+
+
+def _link_commits(milestones: list[dict[str, Any]], commits: list[dict[str, str]]) -> None:
+    """Add ``commit_after``: the file's first commit at or after each milestone's date.
+
+    Read-time pairing, nothing stored: git-sync commits after the write, often in a
+    batch, so the first later commit is where the change landed. When the log window
+    (100 commits) starts after a milestone, that milestone gets nothing rather than a
+    wrong commit. ``read_note(path, ref=<commit_after>)`` reads the note as it was then.
+    """
+    dated = sorted(((d, c["hash"]) for c in commits if (d := _parse_when(c.get("date")))), key=lambda x: x[0])
+    if not dated:
+        return
+    window_full = len(commits) >= 100
+    for m in milestones:
+        when = _parse_when(m.get("date"))
+        if when is None or (window_full and when < dated[0][0]):
+            continue
+        nxt = next((h for d, h in dated if d >= when), None)
+        if nxt:
+            m["commit_after"] = nxt
+
+
 def _sidecar_milestones(root: Path, rel: str, limit: int) -> dict[str, Any]:
     """``{"milestones": [...]}`` from ``<stem>.history.yaml`` (newest ``limit``, oldest first).
 
@@ -1335,7 +1364,10 @@ def history(
 
         if git_contract.git_contract_active(root):
             try:
-                commits = git_contract.git_file_log(root, rel_path, limit=limit)
+                commits = git_contract.git_file_log(root, rel_path, limit=100)
+                if milestones.get("milestones"):
+                    _link_commits(milestones["milestones"], commits)
+                commits = commits[: max(1, min(int(limit or 10), 100))]
             except Exception as e:
                 return _err(
                     path=rel_path,
