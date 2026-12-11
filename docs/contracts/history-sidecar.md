@@ -1,6 +1,6 @@
 # History sidecars: current state in the body, history beside it
 
-**Status:** shipped for 1.0 (plan S0–S1, S2a, S2b). The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
+**Status:** shipped for 1.0 (plan S0–S2b; benches B1–B5 run, results in the plan §8). S2c (vault migration) needs operator review of each folder's bundle. The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
 
 One rule for notes that change over time: the **body says what is true now**, and the history of how it got there lives in `<stem>.history.yaml` next to the note. Search and `read_note` then see one current value instead of a body full of "previously", "Correction:" and "as of" prose.
 
@@ -69,6 +69,11 @@ The note is written first. A stamp that fails (a sidecar that does not parse, a 
 `history(path=<note>)` adds `milestones` (the newest `limit`, oldest first; empty fields dropped) next to `commits` (git contract) or the `mtime` metadata, plus `milestones_total` when `limit` cut some off. A sidecar that does not parse gives `milestones_error` and the call still succeeds. `history(path=<x>.history.yaml)` is refused with the note's path as a suggestion. `read_note` does not include history.
 
 "What was X before?" is a `history` question; search only sees current facts.
+
+`read_note` on a note with milestones adds `history_hint`: one line with the count and
+the `history(path=…)` call. Bench B2 showed agents on the core toolset did not look for
+`history` (it sits behind `more_tools`); with the hint they answered "what was it
+before?" questions 9/9 instead of 4/9. Tool schemas are unchanged.
 
 ## Migrating body history
 

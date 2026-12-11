@@ -192,6 +192,7 @@ from apo_engine.ops_read import (
     graph_neighbors,
     _parse_history_bound,
     _sidecar_milestones,
+    _history_hint,
     history,
 )
 from apo_engine.ops_mutate import (

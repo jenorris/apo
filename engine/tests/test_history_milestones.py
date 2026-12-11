@@ -119,3 +119,13 @@ def test_git_mode_carries_milestones_beside_commits(vault):
     out = ops.history(path="r/n.md")
     assert out["mode"] == "git" and out["commits"]
     assert [m["version"] for m in out["milestones"]] == [1, 2]
+
+
+def test_read_note_hints_at_history(vault):
+    assert "history_hint" not in ops.read_note("r/n.md")
+    _milestones(vault, 3)
+    out = ops.read_note("r/n.md")
+    assert out["ok"] and out["history_hint"].startswith("3 past change(s)")
+    assert 'history(path="r/n.md")' in out["history_hint"]
+    (vault / "r/n.history.yaml").write_text("milestones: [", encoding="utf-8")
+    assert "history_hint" not in ops.read_note("r/n.md")

@@ -10,6 +10,13 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **History-sidecar benches B2–B4 and read hint** (history-sidecar plan, close-out).
+  `read_note` adds `history_hint` when a note has milestones. The agent-success
+  harness lands in `engine/benchmarks/agent_success/` with an `apo-core` arm and the
+  `superseded` task family (`--styles inline,current`); `benchmarks/history_sidecar/`
+  gains `replay.py` (B4, 26-week replay) and churn and index parts in `cost.py` (B3).
+  Sidecar reads parse the engine's own format without YAML node construction
+  (~5x faster stamps on long sidecars). Results: docs/plans/1.0-history-sidecar.md §8.
 - **`apo-engine history migrate`** (history-sidecar plan, S2b). A dry run writes a
   review bundle for one folder (proposed note, proposed sidecar and diff per living
   note with body history, plus a flagged manifest) outside the vault; `--apply`

@@ -608,6 +608,9 @@ def read_note(
             f"note is {file_bytes} bytes — read_note(path, mode=toc) for a lean outline, "
             "then read_note(chunk_hash=) a section",
         )
+    hint = _history_hint(root, path_s)
+    if hint:
+        out["history_hint"] = hint
 
     attach_region_hashes(out, text, heading=heading)
     _record_path_touch(
@@ -1188,6 +1191,29 @@ def _parse_history_bound(
             f"invalid {'until' if end_of_day else 'since'}={raw!r}; "
             "use YYYY-MM-DD or ISO datetime"
         )
+
+
+def _history_hint(root: Path, rel: str) -> str | None:
+    """One line when the note has a history sidecar, so an agent can find past values.
+
+    B2 (docs/plans/1.0-history-sidecar.md §5): with the core toolset, agents that read a
+    current-state note did not look for ``history`` (it sits behind ``more_tools``).
+    The reply carries the hint; tool schemas stay unchanged.
+    """
+    from . import history_sidecar as hs
+
+    if not rel.lower().endswith(".md"):
+        return None
+    side = root / hs.sidecar_for(rel)
+    if not side.is_file():
+        return None
+    try:
+        n = len(hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"])
+    except (OSError, hs.SidecarError):
+        return None
+    if not n:
+        return None
+    return f"{n} past change(s) to this note are recorded: history(path=\"{rel}\") returns them with earlier values"
 
 
 def _sidecar_milestones(root: Path, rel: str, limit: int) -> dict[str, Any]:
