@@ -10,6 +10,13 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **Search ranks a log's newer dated sections first.** In an append-only
+  thread, a fact is restated as it changes ("retention set to 90 days" …
+  "changed from 90 to 400 days"). Hybrid search scored those sections alike and
+  often ranked the oldest first, so agents answered "what is the current …" with
+  the superseded value. On the long-notes benchmark, Apo arms failed that task
+  6 of 6 times on a 5 KB thread. Without a date in the query, close-scoring hits
+  from one note's dated sections now come newest first. See UPGRADING.md.
 - **`read_note(path)` previews large notes.** Past 32 KB, a note with
   sections comes back as its intro plus the newest sections (about 8 KB), with
   `preview_truncated`, `sections_shown`, `sections_total` and a `tip`. Before,

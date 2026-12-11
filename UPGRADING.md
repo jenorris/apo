@@ -82,6 +82,14 @@ What changes for each caller, and what to do about it. Release notes are in
   `heading=`, `chunk_hash=`, `mode=toc`, line ranges, `max_chars`, `raw` and
   `lint=true` reads are unchanged. Do now: callers that read a large note in full
   to rewrite it pass `force=true`.
+- **Newer dated sections rank first.** When a search query names no date
+  (`YYYY-MM-DD`, `YYYY-MM` or a year), hits from one note whose section titles
+  start with a date, and whose score is within 80% of that note's best dated hit,
+  are put newest first in the slots they already hold. Each slot keeps its score.
+  Other hits keep their places. A query with a date ranks as before. The search
+  fetches `k` extra candidates for this. No reply keys change; only the order
+  can. Do now: nothing, unless a caller relies on the oldest dated section coming
+  first. Add the date to the query then.
 - **Long outlines are paged.** `read_note(mode=toc)` on a note with more than
   60 headings (`APO_TOC_MAX_ENTRIES`; never fewer than 30) returns the first 10
   and last 20 entries in `toc`, plus `toc_total`, a `tip`, and `toc_groups`. Each
