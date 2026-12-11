@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from apo_engine import config, core, git_catalog, search_contract, vaults
+from apo_engine import config, core, git_catalog, search_contract, search_recency, vaults
 from apo_engine.agent_args import project_frontmatter, resolve_top_k, resolve_where
 from apo_engine.mcp_backend import shape_search_hits
 from apo_engine.path_ref import (
@@ -420,8 +420,9 @@ def search(
         return _err(error="bad_request", message=err)
     if offset < 0:
         return _err(error="bad_request", message="offset must be >= 0")
-    # Over-fetch one past the page so has_more is exact without an extra count query.
-    fetch_k = k + offset + 1
+    # Over-fetch one past the page so has_more is exact without an extra count query;
+    # without a date in the query, k more so a newer dated section can move up.
+    fetch_k = k + offset + 1 + (0 if search_recency.query_names_date(query) else k)
     if folder.strip() and folders:
         return _err(
             error="bad_request",
@@ -510,6 +511,7 @@ def search(
     if total_attempts > 1:
         all_rows.sort(key=lambda r: float(r.get("score") or 0.0), reverse=True)
 
+    all_rows = search_recency.newest_dated_first(all_rows, query)
     # Page the fused/ranked rows: offset window + exact has_more from the over-fetch.
     has_more = len(all_rows) > offset + k
     all_rows = all_rows[offset : offset + k]

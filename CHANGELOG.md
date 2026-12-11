@@ -10,6 +10,14 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **Search ranks a log's newer dated sections first.** In an append-only
+  thread, a fact is restated as it changes ("retention set to 90 days" …
+  "changed from 90 to 400 days"). Hybrid search scored those sections alike and
+  often ranked the oldest first, so agents answered "what is the current …" with
+  the superseded value. On the long-notes benchmark, Apo arms failed that task
+  6 of 6 times on a 5 KB thread. Without a date in the query, close-scoring hits
+  from one note's dated sections now come newest first. See UPGRADING.md.
+
 - **History-sidecar benches B2–B4 and read hint** (history-sidecar plan, close-out).
   `read_note` adds `history_hint` when a note has milestones. The agent-success
   harness lands in `engine/benchmarks/agent_success/` with an `apo-core` arm and the
