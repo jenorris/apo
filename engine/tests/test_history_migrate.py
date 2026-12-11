@@ -74,7 +74,7 @@ def test_propose_moves_history_and_flags_hints(vault):
     assert "## Links\n\n- [[other]]" in body                # next section kept
     assert "previously" in body                              # hints are flagged, not edited
     summaries = [m["summary"] for m in prop.milestones]
-    assert "2026-01-10: database moved from Postgres 14 to Postgres 16." in summaries
+    assert "database moved from Postgres 14 to Postgres 16." in summaries  # date moved to `date`
     assert "correction: the region is us-east-2." in summaries
     assert "was: Northwind" in summaries
     assert [m["date"][:10] for m in prop.milestones][:3] == ["2026-01-10", "2026-02-01", "2026-03-02"]
@@ -173,3 +173,58 @@ def test_apply_refuses_paths_outside_the_vault(vault, tmp_path):
     out = hm.apply_bundle(vault, bundle)
     assert not out["ok"] and "inside this vault" in out["skipped"][0]["reason"]
     assert not (vault.parent / "escape.md").exists()
+
+
+TABLE_LOG = """---
+okf_type: Reference
+description: d
+---
+# Skill
+
+Body.
+
+## Change log
+
+| Date | Change |
+|---|---|
+| 2026-10-16 | Phase 0: weekly mode, see [refs](references/x.md). |
+| **2026-10-19** | Review fixes \\| word boundaries. |
+
+## After
+
+kept
+"""
+
+
+def test_table_history_rows_become_clean_milestones(vault):
+    (vault / "r/billing.md").write_text(TABLE_LOG, encoding="utf-8")
+    (prop,) = hm.find(vault, "r")
+    got = [(m["date"][:10], m["summary"]) for m in prop.milestones]
+    assert got[0] == ("2026-10-16", "Phase 0: weekly mode, see refs.")
+    assert got[1] == ("2026-10-19", "Review fixes | word boundaries.")
+    assert len(got) == 2  # no header or separator rows
+    assert "## Change log" not in prop.proposed and "## After\n\nkept" in prop.proposed
+
+
+def test_list_item_leading_date_moves_to_date(vault):
+    text = TABLE_LOG.replace(
+        "| Date | Change |\n|---|---|\n| 2026-10-16 | Phase 0: weekly mode, see [refs](references/x.md). |\n"
+        "| **2026-10-19** | Review fixes \\| word boundaries. |\n",
+        "- **2026-11-02** — moved the cron to 06:00.\n- 2026-11-03: added a retry.\n")
+    (vault / "r/billing.md").write_text(text, encoding="utf-8")
+    (prop,) = hm.find(vault, "r")
+    assert [(m["date"][:10], m["summary"]) for m in prop.milestones] == [
+        ("2026-11-02", "moved the cron to 06:00."), ("2026-11-03", "added a retry.")]
+
+
+def test_struck_ids_and_whole_cells_stay_as_status_markers(vault):
+    text = CLEAN.replace("The owner is Avery.", (
+        "Requests: ~~R-2240~~ and R-2250.\n\n"
+        "| Item | Status |\n|---|---|\n| ~~Close the gap~~ | done |\n| Vendor | ~~Northwind~~ Contoso |\n"))
+    (vault / "r/clean.md").write_text(text, encoding="utf-8")
+    props = {p.path: p for p in hm.find(vault, "r")}
+    prop = props["r/clean.md"]
+    assert [m["summary"] for m in prop.milestones] == ["was: Northwind"]
+    assert "~~R-2240~~" in prop.proposed and "~~Close the gap~~" in prop.proposed
+    assert "| Vendor | Contoso |" in prop.proposed
+    assert any("status markers" in f for f in prop.flags)

@@ -42,6 +42,23 @@ _HISTORY_TITLE_RE = re.compile(r"^\**(?:history|changes|change ?log|revision his
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _CORRECTION_RE = re.compile(r"\*\*Correction (\d{4}-\d{2}-\d{2})(?::\*\*|\*\*:?)[ \t]*")
 _STRIKE_RE = re.compile(r"~~([^~\n]+?)~~[ \t]?")
+_ID_RE = re.compile(r"[A-Z][A-Z0-9]{0,9}-\d+")
+
+
+def _is_status_marker(line: str, m: re.Match) -> bool:
+    """A struck bare ID (``~~R-2240~~``) or a struck whole table cell marks something done.
+
+    Only a struck value with a replacement beside it is history; these stay in the body.
+    """
+    if _ID_RE.fullmatch(m.group(1).strip().strip("[]*_`")):
+        return True
+    if line.lstrip().startswith("|"):
+        before = line[: m.start()].rsplit("|", 1)[-1]
+        after = line[m.end():].split("|", 1)[0]
+        return not before.strip() and not after.strip()
+    return False
+
+
 _HINT_RE = re.compile(r"\b(previously|formerly|used to|as of (?:\d{4}|[A-Z][a-z]+ \d{4}))\b", re.I)
 _DECISION_RE = re.compile(r"\b(decided|decision|agreed|approved)\b", re.I)
 _DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
@@ -65,8 +82,14 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_LEAD_DATE_RE = re.compile(r"^(?:\*\*|__)?(\d{4}-\d{2}-\d{2})(?:\*\*|__)?\s*(?:[:—–-]\s*)?")
+_TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+
+
 def _clean(text: str) -> str:
     t = _ITEM_RE.sub("", text.strip())
+    t = _LINK_RE.sub(r"\1", t)
     t = re.sub(r"\*\*|__|`", "", t).strip()
     return t if len(t) <= hs.SUMMARY_MAX else t[: hs.SUMMARY_MAX - 1] + "…"
 
@@ -99,19 +122,63 @@ def _frontmatter_end(lines: list[str]) -> int:
     return 0
 
 
-def _history_entries(section: list[str]) -> list[str]:
-    """List items (with their continuation lines) or paragraphs of a history section."""
-    entries: list[list[str]] = []
-    for ln in section:
-        if not ln.strip():
-            if entries and entries[-1]:
-                entries.append([])
+def _cells(line: str) -> list[str]:
+    inner = line.strip()
+    inner = inner[1:] if inner.startswith("|") else inner
+    inner = inner[:-1] if inner.endswith("|") and not inner.endswith("\\|") else inner
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", inner)]
+
+
+def _dated(text: str) -> tuple[str, str | None]:
+    """(summary without a leading date, the date): the date lives in the milestone's ``date``."""
+    t = _ITEM_RE.sub("", text.strip())
+    m = _LEAD_DATE_RE.match(t)
+    if m:
+        return t[m.end():].strip(), m.group(1)
+    d = _DATE_RE.search(t)
+    return t, d.group(1) if d else None
+
+
+def _history_entries(section: list[str]) -> list[tuple[str, str | None]]:
+    """(summary, date) per entry of a history section.
+
+    Table rows: one entry each; the header row (the row above the ``---`` separator)
+    and the separator are skipped; the first cell that is a date becomes the date and
+    the other cells join with ``; ``. List items (with continuation lines) and
+    paragraphs: one entry each, with a leading date moved out of the summary.
+    """
+    out: list[tuple[str, str | None]] = []
+    para: list[str] = []
+
+    def flush() -> None:
+        if para:
+            out.append(_dated(" ".join(para)))
+            para.clear()
+
+    for i, ln in enumerate(section):
+        if ln.lstrip().startswith("|"):
+            flush()
+            if _TABLE_SEP_RE.match(ln):
+                continue
+            nxt = section[i + 1] if i + 1 < len(section) else ""
+            if _TABLE_SEP_RE.match(nxt):
+                continue  # header row
+            cells = [c for c in _cells(ln) if c]
+            date = next((c for c in cells if _DATE_RE.fullmatch(c.strip("*_"))), None)
+            rest = [c for c in cells if c is not date]
+            out.append(("; ".join(rest), date.strip("*_") if date else None) if date
+                       else _dated("; ".join(cells)))
             continue
-        if _ITEM_RE.match(ln) or not entries or not entries[-1]:
-            entries.append([ln])
+        if not ln.strip():
+            flush()
+            continue
+        if _ITEM_RE.match(ln):
+            flush()
+            para.append(ln)
         else:
-            entries[-1].append(ln.strip())
-    return [" ".join(e) for e in entries if e]
+            para.append(ln.strip())
+    flush()
+    return out
 
 
 def propose(root: Path, rel: str, text: str) -> Proposal | None:
@@ -126,9 +193,8 @@ def propose(root: Path, rel: str, text: str) -> Proposal | None:
     section: list[str] = []
 
     def close_section() -> None:
-        for entry in _history_entries(section):
-            m = _DATE_RE.search(entry)
-            found.append((_clean(entry), m.group(1) if m else None))
+        for summary, date in _history_entries(section):
+            found.append((_clean(summary), date))
         section.clear()
 
     for i in range(start, len(lines)):
@@ -157,9 +223,19 @@ def propose(root: Path, rel: str, text: str) -> Proposal | None:
             rest = _CORRECTION_RE.sub("", ln[m.start():]).strip()
             found.append((_clean(f"correction: {rest}"), m.group(1)))
         new = _CORRECTION_RE.sub("", new)
-        for m in _STRIKE_RE.finditer(new):
+        markers = 0
+
+        def _strike(m: re.Match) -> str:
+            nonlocal markers
+            if _is_status_marker(new, m):
+                markers += 1
+                return m.group(0)  # a done/closed marker, not a replaced value: keep it
             found.append((_clean(f"was: {m.group(1)}"), None))
-        new = _STRIKE_RE.sub("", new)
+            return ""
+
+        new = _STRIKE_RE.sub(_strike, new)
+        if markers:
+            flags.append(f"line {i + 1}: {markers} struck ID(s) or whole cell(s) kept as status markers")
         if _HINT_RE.search(new):
             flags.append(f"line {i + 1}: {_HINT_RE.search(new).group(1)!r}; edit to the current fact by hand")
         out.append(new)
