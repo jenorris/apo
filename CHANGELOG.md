@@ -10,6 +10,10 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **`apo-engine history migrate`** (history-sidecar plan, S2b). A dry run writes a
+  review bundle for one folder (proposed note, proposed sidecar and diff per living
+  note with body history, plus a flagged manifest) outside the vault; `--apply`
+  writes the reviewed bundle and skips notes changed since the dry run.
 - **`history(path)` returns a note's milestones** (history-sidecar plan, S1c). When
   the note has a `<stem>.history.yaml`, the reply adds `milestones` (newest `limit`,
   oldest first) beside `commits` or the mtime metadata, and `milestones_total` when
