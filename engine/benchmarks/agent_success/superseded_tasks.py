@@ -126,7 +126,13 @@ def _norm(s: str) -> str:
 
 def _split(text: str) -> tuple[dict, str]:
     m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
-    return ((yaml.safe_load(m.group(1)) or {}), m.group(2)) if m else ({}, text)
+    if not m:
+        return {}, text
+    try:
+        fm = yaml.safe_load(m.group(1))
+    except yaml.YAMLError:
+        fm = None
+    return (fm if isinstance(fm, dict) else {"_broken": True}), m.group(2)
 
 
 def check_lookup(f: Fact):
@@ -152,6 +158,8 @@ def check_edit(f: Fact):
         side = v / f.sidecar
         stamped = side.exists() and _norm(f.third) in _norm(side.read_text(encoding="utf-8"))
         tags = f"stamped={stamped}"
+        if fm.get("_broken"):
+            return False, f"frontmatter no longer parses; {tags}"
         if _norm(f.third) not in _norm(body) and str(fm.get(f.attr)) != f.third:
             return False, f"new value missing; {tags}"
         if _norm(f.new) in _norm(body) or str(fm.get(f.attr)) == f.new:

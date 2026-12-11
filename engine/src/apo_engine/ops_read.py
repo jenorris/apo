@@ -608,7 +608,7 @@ def read_note(
             f"note is {file_bytes} bytes — read_note(path, mode=toc) for a lean outline, "
             "then read_note(chunk_hash=) a section",
         )
-    hint = _history_hint(root, path_s)
+    hint = _history_hint(root, path_s, vault=b.name)
     if hint:
         out["history_hint"] = hint
 
@@ -1193,7 +1193,7 @@ def _parse_history_bound(
         )
 
 
-def _history_hint(root: Path, rel: str) -> str | None:
+def _history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
     """One line when the note has a history sidecar, so an agent can find past values.
 
     B2 (docs/plans/1.0-history-sidecar.md §5): with the core toolset, agents that read a
@@ -1209,11 +1209,20 @@ def _history_hint(root: Path, rel: str) -> str | None:
         return None
     try:
         n = len(hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"])
-    except (OSError, hs.SidecarError):
+    except (OSError, ValueError):  # SidecarError, bad UTF-8 and YAML limits are ValueErrors
         return None
     if not n:
         return None
-    return f"{n} past change(s) to this note are recorded: history(path=\"{rel}\") returns them with earlier values"
+    target = rel
+    if vault:
+        try:
+            from . import vaults
+
+            if vault != vaults.load_bindings()[0]:
+                target = f"{vault}:{rel}"
+        except Exception:  # noqa: BLE001 - the hint is best effort
+            pass
+    return f"{n} past change(s) to this note are recorded: history(path=\"{target}\") returns them with earlier values"
 
 
 def _sidecar_milestones(root: Path, rel: str, limit: int) -> dict[str, Any]:

@@ -126,16 +126,22 @@ _Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # libyaml when built wi
 
 
 _FAST_KEY_RE = re.compile(r"^(  - |    )?([a-z_]+): (.*)$")
+_YAML_UNSAFE_RE = re.compile("[\x7f-\x9f\u2028\u2029\ufffe\uffff\ud800-\udfff]")
+_INT_RE = re.compile(r"-?(?:0|[1-9][0-9]*)")
+# Plain words YAML 1.1 reads as booleans or null when they are mapping keys.
+_YAML_WORD_KEYS = frozenset({"y", "n", "yes", "no", "on", "off", "true", "false", "null"})
 
 
 def _fast_value(raw: str) -> Any:
     if raw.startswith('"'):
+        if _YAML_UNSAFE_RE.search(raw):
+            raise ValueError(raw)  # YAML reads these differently: let it decide
         return json.loads(raw)  # dump() writes every string as a JSON string
     if raw == "null":
         return None
     if raw in ("true", "false"):
         return raw == "true"
-    if raw.lstrip("-").isdigit():
+    if _INT_RE.fullmatch(raw):
         return int(raw)
     raise ValueError(raw)
 
@@ -160,6 +166,8 @@ def _fast_load(text: str) -> dict[str, Any] | None:
             if not m:
                 return None
             lead, key, raw = m.groups()
+            if key in _YAML_WORD_KEYS:
+                return None
             if raw == "[]" and lead is None and key == "milestones":
                 data["milestones"] = []
                 continue
@@ -178,6 +186,8 @@ def _fast_load(text: str) -> dict[str, Any] | None:
                 ms[-1][key] = val
     except ValueError:
         return None
+    if not data or (ms is not None and not ms):
+        return None  # empty text or a bare "milestones:" is YAML null, not empty history
     return data
 
 
@@ -213,7 +223,10 @@ def _scalar(v: Any) -> str:
         return str(v)
     if isinstance(v, datetime):
         v = v.isoformat()
-    return json.dumps(str(v), ensure_ascii=False)  # a JSON string is a YAML double-quoted scalar
+    # A JSON string is a YAML double-quoted scalar, except for characters YAML folds or
+    # rejects raw (NEL, line/paragraph separators, DEL, C1 controls, non-characters,
+    # surrogates): escape those so YAML and _fast_load read the same value.
+    return _YAML_UNSAFE_RE.sub(lambda m: f"\\u{ord(m.group()):04x}", json.dumps(str(v), ensure_ascii=False))
 
 
 def dump(doc: dict[str, Any]) -> str:

@@ -196,3 +196,32 @@ def test_fast_load_declines_hand_written_yaml():
     hand = "history_version: '0.1'\ndocument: a/b.md\nmilestones:\n- id: x\n  source: apo\n  version: 1\n"
     assert hs._fast_load(hand) is None
     assert hs.load(hand, document="a/b.md")["milestones"][0]["id"] == "x"
+
+
+@pytest.mark.parametrize("text", [
+    "", "\n\n",
+    'history_version: "0.1"\ndocument: "a/b.md"\nmilestones:\n',          # truncated after milestones:
+    'history_version: "0.1"\ndocument: "a/b.md"\nmilestones:\n  - id: "x"\n    version: 010\n',
+    'history_version: "0.1"\ndocument: "a/b.md"\nmilestones:\n  - id: "x"\n    version: 09\n',
+    'history_version: "0.1"\ndocument: "a/b.md"\nmilestones:\n  - id: "x"\n    on: 1\n',
+    'history_version: "0.1"\ndocument: "a/b.md"\nmilestones:\n  - id: "a\x85b"\n',
+])
+def test_fast_load_defers_to_yaml(text):
+    assert hs._fast_load(text) is None
+
+
+def test_load_refuses_empty_or_truncated_sidecar():
+    for text in ("", 'history_version: "0.1"\ndocument: "a/b.md"\nmilestones:\n'):
+        with pytest.raises(hs.SidecarError):
+            hs.load(text, document="a/b.md")
+
+
+def test_dump_escapes_characters_yaml_reads_differently():
+    import yaml as _yaml
+
+    doc = hs.empty("a/b.md")
+    doc["milestones"].append({"id": "apo-1", "source": "apo", "version": 1, "date": "d", "author": "cli",
+                              "reviewer": "", "summary": "a\x85b c\x7fd￾", "git_anchor": None})
+    text = hs.dump(doc)
+    assert hs._fast_load(text) == _yaml.safe_load(text)
+    assert hs.load(text, document="a/b.md")["milestones"][0]["summary"] == "a\x85b c\x7fd￾"

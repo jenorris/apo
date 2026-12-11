@@ -9,8 +9,8 @@ Replays the same seeded stream of fact changes on two arms of a synthetic vault:
 
 Both arms write through ``ops.patch_note``. Each simulated week: stale-snippet rate
 and contradiction rate on the changed facts (B1's metrics), ``history.in_body`` lint
-warnings, recoverability (share of each note's end-of-day values that a milestone names;
-same-day changes fold into one milestone by design) and
+warnings, recoverability (share of note-days whose value changed with a milestone dated that
+day whose summary names the end-of-day value; same-day changes fold into one milestone) and
 milestones per note. Days are simulated by patching the stamper's clock, so same-day
 changes coalesce as they would live.
 
@@ -90,8 +90,16 @@ def _apply(arm: str, i: int, cur: str, new: str, day: datetime, corrected: bool)
     ])
 
 
+def _utc_day(raw: Any) -> str:
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).astimezone(timezone.utc).date().isoformat()
+    except ValueError:
+        return ""
+
+
 def _week(root: Path, arm: str, priors: dict[int, set[str]], current: dict[int, str],
-          changes: list[tuple[int, str]], k: int) -> dict[str, Any]:
+          changes: list[tuple[int, str, str]], k: int) -> dict[str, Any]:
+    """``changes``: (note, UTC day, end-of-day value) for days that changed the value."""
     from apo_engine import core, history_sidecar as hs, note_lint, ops
 
     core.index_vault(verbose=False)
@@ -117,9 +125,11 @@ def _week(root: Path, arm: str, priors: dict[int, set[str]], current: dict[int, 
         if side.exists():
             milestones += len(hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"])
     found = 0
-    for i, new in changes:
+    for i, day, new in changes:
         side = root / hs.sidecar_for(f"r/system-{i}.md")
-        if side.exists() and new in side.read_text(encoding="utf-8"):
+        doc = hs.load(side.read_text(encoding="utf-8"), document=f"r/system-{i}.md") if side.exists() else None
+        if doc and any(_utc_day(m.get("date")) == day and f"\u2192 {new}" in str(m.get("summary") or "")
+                       for m in doc["milestones"]):
             found += 1
     return {
         "stale_snippet_rate": round(stale / snips, 4) if snips else 0.0,
@@ -156,7 +166,7 @@ def run_arm(tmp: Path, arm: str, *, notes: int, threads: int, weeks: int, per_da
         vaults.invalidate_bindings_cache()
         core.index_vault(rebuild=True, verbose=False)
         changes = stream(notes, weeks, per_day, seed + 1)
-        recorded: dict[tuple[int, int], str] = {}  # (note, day) -> last value that day
+        recorded: dict[tuple[int, int], list[str]] = {}  # (note, day) -> [start value, end value]
         for w in range(weeks):
             for d, i, new in [c for c in changes if c[0] // 7 == w]:
                 if new == current[i]:
@@ -166,10 +176,13 @@ def run_arm(tmp: Path, arm: str, *, notes: int, threads: int, weeks: int, per_da
                     out = _apply(arm, i, current[i], new, day, i in priors)
                 if not out.get("ok"):
                     raise RuntimeError(f"{arm} write failed: {out}")
+                priors_value = current[i]
                 priors.setdefault(i, set()).add(current[i])
                 current[i] = new
-                recorded[(i, d)] = new
-            weeks_out.append({"week": w + 1, **_week(root, arm, priors, current, [(i, v) for (i, _d), v in recorded.items()], k)})
+                recorded.setdefault((i, d), [priors_value, new])[1] = new
+            weeks_out.append({"week": w + 1, **_week(root, arm, priors, current,
+                                [(i, (start + timedelta(days=d)).date().isoformat(), se[1])
+                                 for (i, d), se in recorded.items() if se[0] != se[1]], k)})
         core.writer_close()
         core.reader_close()
         okf.clear_contract_cache()

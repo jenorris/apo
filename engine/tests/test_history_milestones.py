@@ -129,3 +129,9 @@ def test_read_note_hints_at_history(vault):
     assert 'history(path="r/n.md")' in out["history_hint"]
     (vault / "r/n.history.yaml").write_text("milestones: [", encoding="utf-8")
     assert "history_hint" not in ops.read_note("r/n.md")
+
+
+def test_history_hint_survives_undecodable_sidecar(vault):
+    (vault / "r/n.history.yaml").write_bytes(b"history_version: \"0.1\"\n\xff\xfe\n")
+    out = ops.read_note("r/n.md")
+    assert out["ok"] and "history_hint" not in out

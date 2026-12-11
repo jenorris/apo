@@ -105,7 +105,7 @@ def churn(root: Path, *, days: int = 30, ops_per_day: int = 70, living: int = 30
             new = (root / rel).read_text() if (root / rel).exists() else ""
             if new == old:
                 continue
-            added = sum(len(ln) for ln in difflib.unified_diff(old.splitlines(True), new.splitlines(True))
+            added = sum(len(ln.encode("utf-8")) for ln in difflib.unified_diff(old.splitlines(True), new.splitlines(True))
                         if ln.startswith("+") and not ln.startswith("+++"))
             total_bytes += added
             if rel.endswith(".history.yaml"):
@@ -114,7 +114,7 @@ def churn(root: Path, *, days: int = 30, ops_per_day: int = 70, living: int = 30
             rel = hs.note_for(side.relative_to(root).as_posix())
             doc = hs.load(side.read_text(), document=rel)
             for m in doc["milestones"]:
-                if str(m["date"]).startswith(day.strftime("%Y-%m-%d")):
+                if datetime.fromisoformat(str(m["date"])).astimezone(timezone.utc).date() == day.date():
                     per_day[(rel, m["author"], d)] += 1
     worst = max(per_day.values(), default=0)
     share = side_bytes / total_bytes if total_bytes else 0.0

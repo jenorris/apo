@@ -49,11 +49,13 @@ def main() -> int:
                     line = next((ln for ln in reversed(p.stdout.splitlines()) if ln.startswith("{")), "")
                     row = json.loads(line) if line else {"task": tid, "arm": arm, "passed": False,
                                                          "detail": "worker failed: " + p.stderr.strip()[-300:]}
+                    if style:
+                        row.setdefault("style", style)
                     row["rep"] = rep
                     rows.append(row)
                     if out:
                         out.write(json.dumps(row) + "\n"); out.flush()
-                    print(f"{tid:18} {arm:6} {'PASS' if row['passed'] else 'FAIL'}  calls={row.get('turns', '-'):>2} "
+                    print(f"{tid:18} {arm + ('/' + style if style else ''):15} {'PASS' if row['passed'] else 'FAIL'}  calls={row.get('turns', '-'):>2} "
                           f"err={row.get('tool_errors', '-')} tok={sum((row.get('usage') or {}).values())} "
                           f"{row.get('seconds', '-')}s  {row['detail'][:70]}", flush=True)
 

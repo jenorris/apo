@@ -54,3 +54,11 @@ def test_edit_checker_debt_and_stamp(tmp_path):
     note.write_text(text.replace(f"is {f.new}.", f"was {f.new}; now {f.third}."), encoding="utf-8")
     ok, detail = S.check_edit(f)(tmp_path, "")
     assert not ok and detail.startswith("debt")
+
+
+def test_edit_checker_reports_broken_frontmatter(tmp_path):
+    S.build(tmp_path, "current")
+    f = S.FACTS[9]
+    (tmp_path / f.path).write_text("---\nbad: [\n---\nbody\n", encoding="utf-8")
+    ok, detail = S.check_edit(f)(tmp_path, "")
+    assert not ok and detail.startswith("frontmatter no longer parses")
