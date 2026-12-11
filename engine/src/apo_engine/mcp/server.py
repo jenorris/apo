@@ -679,7 +679,7 @@ async def move_note(
 @mcp.tool(annotations=_MUTATE)
 async def delete_note(
     path: str,
-    expected_modified: Annotated[float | None, Field(description="mtime from your last read.")] = None,
+    expected_modified: Annotated[float | None, Field(description="modified from your last read.")] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Delete a note."""

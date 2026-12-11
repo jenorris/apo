@@ -31,7 +31,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 # Tools that take a top-level ``vault=`` (and maybe ``vaults=``/prefixed paths).
 VAULT_ARG_TOOLS = frozenset({
     "write_note", "append_note", "patch_note", "patch_table", "read_note",
-    "search_notes", "graph_neighbors", "filter_notes", "backlinks", "history",
+    "search_notes", "graph_neighbors", "filter_notes", "history",
 })
 # ``vault`` tool actions whose request takes ``vaults=[...]`` rather than one vault.
 MULTI_VAULT_ACTIONS = frozenset({"list", "merge", "project"})

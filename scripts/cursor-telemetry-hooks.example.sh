@@ -16,7 +16,7 @@ from pathlib import Path
 
 APO_MCP_TOOLS = {
     "search_notes", "read_note", "filter_notes", "write_note", "append_note",
-    "patch_note", "patch_table", "move_note", "delete_note", "backlinks",
+    "patch_note", "patch_table", "move_note", "delete_note",
     "graph_neighbors", "history", "vault", "apo_admin", "more_tools", "call_more",
 }
 

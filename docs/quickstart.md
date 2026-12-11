@@ -141,4 +141,4 @@ curl -sf http://127.0.0.1:8099/health >/dev/null && \
 
 ## What Apo is (one paragraph)
 
-Agents search and update **your markdown files**. The index is disposable. Prefer surgical writes (`append_note` / `patch_note`) over full-file rewrites. Folders and frontmatter schemas are **yours**; Apo stays path + YAML agnostic. See [patch-note-ops.md](patch-note-ops.md) for `target` vs `scope` roles (aliases only — no new ops).
+Agents search and update **your markdown files**. The index is disposable. Prefer surgical writes (`append_note` / `patch_note`) over full-file rewrites. Folders and frontmatter schemas are **yours**; Apo stays path + YAML agnostic. See [patch-note-ops.md](patch-note-ops.md) for the `heading` and `scope` roles.

@@ -145,6 +145,15 @@ def _print_diff(path: str, before: str, after: str) -> None:
         print(text, file=sys.stderr, end="" if text.endswith("\n") else "\n")
 
 
+def _when(v) -> str:
+    """A reply's float ``modified`` as local time for human output."""
+    if isinstance(v, (int, float)):
+        from datetime import datetime
+
+        return datetime.fromtimestamp(v).isoformat(timespec="seconds")
+    return str(v or "")
+
+
 def _snippet(text: str, n: int = 280) -> str:
     flat = " ".join((text or "").split())
     return flat[:n] + ("…" if len(flat) > n else "")
@@ -163,13 +172,13 @@ def _render(cmd: str, result: dict[str, Any], args: argparse.Namespace) -> None:
         rows = result.get("results", [])
         if oneline:
             for r in rows:
-                print(f"{r.get('score', 0):.3f}\t{r.get('source', '')}\t{r.get('heading') or ''}")
+                print(f"{r.get('score', 0):.3f}\t{r.get('path', '')}\t{r.get('heading') or ''}")
         else:
             if not rows:
                 print("(no results)")
             for i, r in enumerate(rows, 1):
                 crumb = f"  ⟩ {r['heading']}" if r.get("heading") else ""
-                print(f"\n{i}. [{r.get('score', 0):.3f}] {r.get('source', '')}{crumb}")
+                print(f"\n{i}. [{r.get('score', 0):.3f}] {r.get('path', '')}{crumb}")
                 print(f"   {_snippet(r.get('content') or '')}")
             if result.get("has_more"):
                 print("\n(more results — pass --offset)")
@@ -178,12 +187,12 @@ def _render(cmd: str, result: dict[str, Any], args: argparse.Namespace) -> None:
         notes = result.get("notes", [])
         if oneline:
             for n in notes:
-                print(f"{n.get('path', '')}\t{n.get('modified', '')}")
+                print(f"{n.get('path', '')}\t{_when(n.get('modified'))}")
         else:
             if not notes:
                 print("(no notes)")
             for n in notes:
-                print(f"{n.get('path', '')}  ({n.get('modified', '')})")
+                print(f"{n.get('path', '')}  ({_when(n.get('modified'))})")
                 for k, v in (n.get("frontmatter") or {}).items():
                     print(f"    {k}: {v}")
             if result.get("has_more"):
@@ -222,12 +231,12 @@ def _render(cmd: str, result: dict[str, Any], args: argparse.Namespace) -> None:
             notes = result.get("notes") or []
             if oneline:
                 for n in notes:
-                    print(f"{n.get('path', '')}\t{n.get('modified', '')}")
+                    print(f"{n.get('path', '')}\t{_when(n.get('modified'))}")
             else:
                 if not notes:
                     print("(no notes)")
                 for n in notes:
-                    print(f"{n.get('path', '')}  ({n.get('modified', '')})")
+                    print(f"{n.get('path', '')}  ({_when(n.get('modified'))})")
 
     elif cmd == "read":
         content = result.get("content")

@@ -57,7 +57,7 @@ Fill `remote` / `host` for *this* vault. Keep `never_commit` aligned with the va
 | **Source** | Exported git ref (branch, bookmark → `refs/heads/*`, or commit OID) |
 | **Not source** | Dirty working tree / uncommitted jj workspace files |
 | **`filter_notes`** | Builds/caches `ref_files` by `tree_oid` (LRU 8); `sort=modified` = git last-touch, not the file's modified time |
-| **`read_note`** | Blob via `git cat-file`; `mode=toc` from ATX headings (no `chunk_hash`); no worktree `modified` / region hashes (uses `git_tip_mtime` for display only); does not poison WT write CAS |
+| **`read_note`** | Blob via `git cat-file`; `mode=toc` from ATX headings (no `chunk_hash`); no worktree `modified` / region hashes (uses `git_tip_modified` for display only); does not poison WT write CAS |
 | **`search_notes`** | FTS5 over note bodies at the tip (`ref_fts`, same LRU as catalog); no embeddings / hybrid / `chunk_hash`. Follow up with `read_note(path, ref=)` |
 | **Default when omitted** | Indexed **working tree** at the registry root (primary checkout) |
 

@@ -149,7 +149,7 @@ class TestHistory(unittest.TestCase):
     def test_file_mtime_fallback_without_git_contract(self):
         out = ops.history(path="note.md", limit=5)
         self.assertTrue(out["ok"])
-        self.assertEqual(out["mode"], "mtime")
+        self.assertEqual(out["mode"], "modified")
         self.assertEqual(out["path"], "note.md")
         self.assertIn("modified", out)
         self.assertNotIn("commits", out)

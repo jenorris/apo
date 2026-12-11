@@ -99,7 +99,10 @@ def format_types(rep: dict) -> str:
     return "\n".join(out)
 
 
-_MCP_URL = os.environ.get("APO_MCP_URL") or os.environ.get("APO_SERVER_URL") or "http://127.0.0.1:8878/mcp"
+for _old, _new in (("APO_SERVER_URL", "APO_MCP_URL"), ("APO_TOKEN", "APO_MCP_TOKEN")):
+    if (os.environ.get(_old) or "").strip():
+        raise SystemExit(f"{_old} was renamed {_new} in Apo 1.0; rename it in your environment")
+_MCP_URL = os.environ.get("APO_MCP_URL") or "http://127.0.0.1:8878/mcp"
 _http_session: dict = {}
 
 
@@ -108,7 +111,7 @@ def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | N
     import urllib.request
 
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-    token = os.environ.get("APO_MCP_TOKEN") or os.environ.get("APO_TOKEN")
+    token = os.environ.get("APO_MCP_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
     if session:

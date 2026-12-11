@@ -74,6 +74,17 @@ func TestSplitFlagsRefusesOldEnvironmentNames(t *testing.T) {
 	}
 }
 
+func TestSplitFlagsRefusesOldTokenName(t *testing.T) {
+	t.Setenv("APO_MCP_URL", "")
+	t.Setenv("APO_SERVER_URL", "")
+	t.Setenv("APO_MCP_TOKEN", "")
+	t.Setenv("APO_TOKEN", "secret")
+	_, _, err := splitFlags(nil)
+	if err == nil || !strings.Contains(err.Error(), "APO_TOKEN was renamed APO_MCP_TOKEN") {
+		t.Fatalf("err = %v, want APO_TOKEN rename refusal", err)
+	}
+}
+
 func TestPartitionRejectsMissingOrMalformedValues(t *testing.T) {
 	for _, args := range [][]string{
 		{"query", "--limit"},

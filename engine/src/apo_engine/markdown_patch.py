@@ -418,7 +418,7 @@ def _strip_leading_anchor_heading(insert_lines: list[str], section_title: str) -
     """Drop a leading markdown heading that repeats the section anchor.
 
     MCP clients often pass ``heading="## Session log"`` *and* put the same
-    heading at the start of ``text``. Without this, append/prepend writes a
+    heading at the start of ``text``. Without this, append_note writes a
     duplicate ``## Session log`` into the section body.
     """
     if not insert_lines or not section_title:
@@ -457,8 +457,8 @@ def apply_append(
         section = find_section(lines, heading)
 
     if section is None:
-        # Bare prepend (position=start, no heading) → document body start after FM.
-        # Bare append / append_eof keep EOF. Headed prepend uses section.body_start below.
+        # Bare position=start (no heading) → document body start after FM.
+        # Bare position=end keeps EOF. Headed position=start uses section.body_start below.
         if position == "start":
             bounds = _frontmatter_bounds(lines)
             at = (bounds[1] + 1) if bounds else 0

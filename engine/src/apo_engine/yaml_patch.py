@@ -1,7 +1,7 @@
 """Patch ops for standalone YAML catalog notes.
 
 Supports ``set_field`` / ``delete_field`` with dotted paths (nested maps,
-list indices, and ``[id=…]`` selectors). Heading / section / append ops raise
+list indices, and ``[id=…]`` selectors). Heading / section ops raise
 ``unsupported_format``.
 """
 

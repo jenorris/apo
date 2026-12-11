@@ -3,7 +3,7 @@
 Discriminated union on `op`. Files are source of truth; this document is the
 wire contract for MCP clients.
 
-**Alias freeze:** keep existing aliases. Op keys: `target`≡`heading`, top-level
+**Alias freeze:** keep existing aliases. Op keys: top-level
 `heading`≡`scope.heading`. Tool params (`arg_coercion._RENAMES`): `limit` ←
 `k`/`max_results`/`num_results` on `search_notes` and `filter_notes`; `ops` ←
 `operations`/`edits`/`updates` on `patch_note`; `content` ← `body`/`text` on

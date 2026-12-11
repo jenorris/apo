@@ -20,8 +20,9 @@ What changes for each caller, and what to do about it. Release notes are in
    Every deprecated call then behaves as 1.0 will (refused, or strict).
 2. Watch `vault(request={action: "stats"})` → `deprecations`. When it shows zero
    for a week across MCP and CLI, you are ready.
-3. Deploy the 0.45 vault CLI (`cli/apo.py`) to every machine first: it reads
-   both the 0.45 and 1.0 reply shapes.
+3. Deploy the 1.0 vault CLI (`cli/apo.py`) together with the 1.0 engine. The
+   0.45 CLI reads `mtime`, which a 1.0 engine no longer sends, so its writes
+   would go out without a write guard (D11).
 
 ### Landed on `develop` (1.0.0.devN)
 
@@ -30,8 +31,9 @@ What changes for each caller, and what to do about it. Release notes are in
   (`apo-local patch --no-strict`) keeps best-effort; `patch_note.partial_default`
   is gone.
 - **D2** `write_note` over an existing note (Markdown or JSON) without
-  `expected_mtime`, a region hash or `overwrite=true` is refused:
-  `error: "overwrite_unconfirmed"` with `actual_mtime` and the file's hashes, so
+  `expected_modified` (`expected_mtime` before D11), a region hash or
+  `overwrite=true` is refused: `error: "overwrite_unconfirmed"` with
+  `actual_modified` and the file's hashes, so
   a deliberate retry needs no extra read. `write_note.blind_overwrite` is gone.
 - **D3** `patch_note` has no `place` op: it is out of the published schema, and
   a call that sends one gets `error: "place_removed"`. Move with `move_note`;
@@ -137,9 +139,9 @@ What changes for each caller, and what to do about it. Release notes are in
 
 | Old | New (available in 0.45) |
 |---|---|
-| `patch_note(ops=[{op: place, src, dst}])` (in-vault move) | `move_note(src, dst, overwrite?, expected_mtime?)` |
+| `patch_note(ops=[{op: place, src, dst}])` (in-vault move) | `move_note(src, dst, overwrite?, expected_modified?)` |
 | `place` with a host file or another vault | `apo_admin invoke import_note` (`confirm=true`) |
-| `apo_admin invoke delete_note` | `delete_note(path, expected_mtime?)` |
+| `apo_admin invoke delete_note` | `delete_note(path, expected_modified?)` |
 | `vault(action=lint, fix=true, confirm=true)` | `apo_admin invoke lint_fix` (`confirm=true`) |
 | `vault(action=clone)` | `apo_admin invoke vault_clone` |
 | `apo_admin invoke memory_status` | `apo_admin invoke status` |
@@ -155,12 +157,14 @@ MCP `isError` flag.
 | Reply | 0.45 key | 1.0 key |
 |---|---|---|
 | `search_notes` hit (also `ref=` hits) | `source` | `path` |
-| `backlinks` (the queried note) | `target` | `path` |
 | `append_note` | `anchor` | `heading` |
-| `read_note` (also `ref=`) | `size` | `file_bytes` |
+| `read_note` (also `ref=`), `search_notes` hits | `size`, `file_bytes` | `bytes` |
+| every read, write and hit; `filter_notes` and `history` rows | `mtime` (float), `modified` (ISO) | `modified` (float) |
+| `read_note(ref=)` | `git_tip_mtime` | `git_tip_modified` |
+| `history(path=)` without git | `mode: "mtime"` | `mode: "modified"` |
 | `vault lint`, `apo_admin lint_fix` | `total_flaws` | `flaws_total` |
 
-No reply carries both names. The 0.45 vault CLI reads either. Omitted
+No reply carries both names. Use the 1.0 vault CLI with a 1.0 engine (see step 3). Omitted
 default-valued keys: D6b above.
 
 ### Host configuration

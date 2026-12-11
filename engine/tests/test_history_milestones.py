@@ -68,7 +68,7 @@ def _milestones(root: Path, n: int) -> None:
 def test_stamped_note_returns_milestones_in_mtime_mode(vault):
     assert ops.patch_note("r/n.md", [{"op": "set_field", "field": "owner", "value": "v1"}])["ok"]
     out = ops.history(path="r/n.md")
-    assert out["ok"] and out["mode"] == "mtime"
+    assert out["ok"] and out["mode"] == "modified"
     (m,) = out["milestones"]
     assert m["summary"] == "owner: v0 → v1" and m["source"] == "apo" and m["version"] == 1
     assert "reviewer" not in m and "git_anchor" not in m   # empty fields dropped from the reply

@@ -756,7 +756,7 @@ def _read_note_at_ref(
         "ref": resolved.ref,
         "tree_oid": resolved.tree_oid,
         # Tip commit unix time for display only — not a worktree FS mtime / CAS token.
-        "git_tip_mtime": resolved.tip_mtime,
+        "git_tip_modified": resolved.tip_mtime,
     }
     try:
         shaped = shape_note_read(
@@ -1269,7 +1269,7 @@ def history(
     - No ``path``: index-backed recent notes by mtime (optional since/until,
       preview=first|last, heading=, exclude=, fields=).
     - With ``path`` + active git contract: ``mode=git`` + commit list.
-    - With ``path`` but no git contract / no ``.git``: ``mode=mtime`` metadata only.
+    - With ``path`` but no git contract / no ``.git``: ``mode=modified`` metadata only.
     - With ``path`` and a history sidecar: ``milestones`` too (the note's claim changes,
       newest ``limit``, oldest first).
     - ``path`` with a browse-only param is refused (``bad_request``).
@@ -1371,7 +1371,7 @@ def history(
         out_mtime: dict[str, Any] = {
             "ok": True,
             "path": rel_path,
-            "mode": "mtime",
+            "mode": "modified",
             "modified": modified,
             "first_line": preview_text,
             **milestones,

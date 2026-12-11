@@ -144,7 +144,7 @@ class GitCatalogOpsTest(unittest.TestCase):
         self.assertEqual(out.get("source"), "git_ref")
         self.assertIn("feature body", out["content"])
         self.assertNotIn("mtime", out)
-        self.assertIn("git_tip_mtime", out)
+        self.assertIn("git_tip_modified", out)
         self.assertNotIn("frontmatter_hash", out)
         self.assertNotIn("body_hash", out)
         self.assertNotIn("content_hash", out)

@@ -94,6 +94,15 @@ class ChunkHashAnchorTest(unittest.TestCase):
         body = (self.vault / "areas" / "note.md").read_text(encoding="utf-8")
         self.assertIn("- stale ok", body)
 
+    def test_patch_replace_section_stale_hash_falls_back_to_heading(self):
+        out = ops.patch_note(
+            "areas/note.md",
+            [{"op": "replace_section", "chunk_hash": "deadbeef" * 4, "heading": "## Log", "text": "- replaced\n"}],
+        )
+        self.assertTrue(out["ok"], out)
+        self.assertIn(STALE_HASH_TIP.split(";")[0].strip(), out.get("tip", ""))
+        self.assertIn("- replaced", (self.vault / "areas" / "note.md").read_text(encoding="utf-8"))
+
     def test_append_stale_hash_without_heading_fails(self):
         out = ops.append_note(
             "areas/note.md",
