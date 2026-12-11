@@ -74,6 +74,11 @@ class ToolsetArgsTest(unittest.TestCase):
             if old is not None:
                 os.environ["APO_MCP_TOOLSET"] = old
 
+    def test_more_tools_names_backlinks(self):
+        # Agents ask "which notes link to X". Without the word, core agents never
+        # call more_tools and read files instead (agent-success backlinks 0/3).
+        self.assertIn("graph_neighbors (backlinks", toolset.MORE_DESC)
+
 
 class ToolsetServerTest(unittest.TestCase):
     def setUp(self):
