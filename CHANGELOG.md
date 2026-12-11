@@ -10,6 +10,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **`search_eval` scores superseded facts** (history-sidecar plan, S2a). A query
+  with `stale: [old values]` (optional `current:`) adds a `superseded` block:
+  `stale_snippet_rate` (expect-note snippets still holding an old value) and
+  `contradiction_rate` (expect notes holding the old value, and the new one when
+  `current` is set). Fixtures without `stale:` report nothing new.
 - **`history(path)` returns a note's milestones** (history-sidecar plan, S1c). When
   the note has a `<stem>.history.yaml`, the reply adds `milestones` (newest `limit`,
   oldest first) beside `commits` or the mtime metadata, and `milestones_total` when
