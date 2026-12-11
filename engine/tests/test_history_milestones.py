@@ -135,3 +135,36 @@ def test_history_hint_survives_undecodable_sidecar(vault):
     (vault / "r/n.history.yaml").write_bytes(b"history_version: \"0.1\"\n\xff\xfe\n")
     out = ops.read_note("r/n.md")
     assert out["ok"] and "history_hint" not in out
+
+
+def test_git_mode_pairs_each_milestone_with_the_next_commit(vault):
+    def git(*a, date=None):
+        import os
+
+        env = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date) if date else None
+        subprocess.run(["git", "-C", str(vault), *a], check=True, capture_output=True, text=True, env=env)
+
+    git("init")
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("add", "-A")
+    git("commit", "-m", "init", date="2026-12-01T09:00:00+00:00")
+    (vault / "r/n.md").write_text(NOTE.replace("v0", "v1"), encoding="utf-8")
+    git("commit", "-am", "sync 1", date="2026-12-02T12:00:00+00:00")
+    (vault / "r/n.md").write_text(NOTE.replace("v0", "v2"), encoding="utf-8")
+    git("commit", "-am", "sync 2", date="2026-12-03T12:00:00+00:00")
+    cfg = vault / "system" / "config"
+    cfg.mkdir(parents=True)
+    (cfg / "git-contract.schema.yaml").write_text(
+        "git_contract_version: '0.1'\nremote: 'https://example.com/r.git'\nhost: local\n", encoding="utf-8")
+    _milestones(vault, 4)  # dated 2026-12-01..04 at 10:00-05:00 (15:00Z)
+    out = ops.history(path="r/n.md", limit=2)
+    assert len(out["commits"]) == 2
+    hashes = {c["subject"]: c["hash"] for c in ops.history(path="r/n.md", limit=10)["commits"]}
+    got = [m.get("commit_after") for m in out["milestones"]]
+    # 12-03 15:00Z -> no later commit; 12-04 -> none
+    assert got == [None, None]
+    full = ops.history(path="r/n.md", limit=10)
+    pairs = [m.get("commit_after") for m in full["milestones"]]
+    assert pairs[:2] == [hashes["sync 1"], hashes["sync 2"]]   # 12-01 15:00Z -> 12-02; 12-02 -> 12-03
+    assert pairs[2:] == [None, None]

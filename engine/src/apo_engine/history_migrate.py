@@ -42,6 +42,23 @@ _HISTORY_TITLE_RE = re.compile(r"^\**(?:history|changes|change ?log|revision his
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 _CORRECTION_RE = re.compile(r"\*\*Correction (\d{4}-\d{2}-\d{2})(?::\*\*|\*\*:?)[ \t]*")
 _STRIKE_RE = re.compile(r"~~([^~\n]+?)~~[ \t]?")
+_ID_RE = re.compile(r"[A-Z][A-Z0-9]{0,9}-\d+")
+
+
+def _is_status_marker(line: str, m: re.Match) -> bool:
+    """A struck bare ID (``~~R-2240~~``) or a struck whole table cell marks something done.
+
+    Only a struck value with a replacement beside it is history; these stay in the body.
+    """
+    if _ID_RE.fullmatch(m.group(1).strip().strip("[]*_`")):
+        return True
+    if line.lstrip().startswith("|"):
+        before = line[: m.start()].rsplit("|", 1)[-1]
+        after = line[m.end():].split("|", 1)[0]
+        return not before.strip() and not after.strip()
+    return False
+
+
 _HINT_RE = re.compile(r"\b(previously|formerly|used to|as of (?:\d{4}|[A-Z][a-z]+ \d{4}))\b", re.I)
 _DECISION_RE = re.compile(r"\b(decided|decision|agreed|approved)\b", re.I)
 _DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
@@ -65,8 +82,14 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_LEAD_DATE_RE = re.compile(r"^(?:\*\*|__)?(\d{4}-\d{2}-\d{2})(?:\*\*|__)?\s*(?:[:—–-]\s*)?")
+_TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
+
+
 def _clean(text: str) -> str:
     t = _ITEM_RE.sub("", text.strip())
+    t = _LINK_RE.sub(r"\1", t)
     t = re.sub(r"\*\*|__|`", "", t).strip()
     return t if len(t) <= hs.SUMMARY_MAX else t[: hs.SUMMARY_MAX - 1] + "…"
 
@@ -84,6 +107,28 @@ def _fallback_date(root: Path, rel: str) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+def _added_in(root: Path, rel: str, probe: str) -> tuple[str | None, str | None]:
+    """(commit, author date) of the first commit that added ``probe`` to ``rel``; (None, None) without git.
+
+    ``git log -S`` (pickaxe) over the note's history, oldest first. The import's
+    ``git_anchor``: where that line of hand-written history entered the vault.
+    """
+    probe = probe.strip()[:160]
+    if not probe:
+        return None, None
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(root), "log", "--reverse", "--format=%H%x00%aI", "-S", probe, "--", rel],
+            capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    first = (out.stdout or "").strip().split("\n", 1)[0] if out.returncode == 0 else ""
+    if "\x00" not in first:
+        return None, None
+    commit, when = first.split("\x00", 1)
+    return commit, when
+
+
 def _milestone(rel: str, summary: str, date: str | None, fallback: str) -> dict[str, Any]:
     d = f"{date}T00:00:00Z" if date else fallback
     mid = hashlib.sha1(f"{rel}\n{d}\n{summary}".encode("utf-8")).hexdigest()[:12]
@@ -99,19 +144,64 @@ def _frontmatter_end(lines: list[str]) -> int:
     return 0
 
 
-def _history_entries(section: list[str]) -> list[str]:
-    """List items (with their continuation lines) or paragraphs of a history section."""
-    entries: list[list[str]] = []
-    for ln in section:
-        if not ln.strip():
-            if entries and entries[-1]:
-                entries.append([])
+def _cells(line: str) -> list[str]:
+    inner = line.strip()
+    inner = inner[1:] if inner.startswith("|") else inner
+    inner = inner[:-1] if inner.endswith("|") and not inner.endswith("\\|") else inner
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", inner)]
+
+
+def _dated(text: str) -> tuple[str, str | None]:
+    """(summary without a leading date, the date): the date lives in the milestone's ``date``."""
+    t = _ITEM_RE.sub("", text.strip())
+    m = _LEAD_DATE_RE.match(t)
+    if m:
+        return t[m.end():].strip(), m.group(1)
+    d = _DATE_RE.search(t)
+    return t, d.group(1) if d else None
+
+
+def _history_entries(section: list[str]) -> list[tuple[str, str | None, str]]:
+    """(summary, date) per entry of a history section.
+
+    Table rows: one entry each; the header row (the row above the ``---`` separator)
+    and the separator are skipped; the first cell that is a date becomes the date and
+    the other cells join with ``; ``. List items (with continuation lines) and
+    paragraphs: one entry each, with a leading date moved out of the summary. The third
+    item is the entry's first source line, to find the commit that added it.
+    """
+    out: list[tuple[str, str | None, str]] = []
+    para: list[str] = []
+
+    def flush() -> None:
+        if para:
+            out.append((*_dated(" ".join(para)), para[0].strip()))
+            para.clear()
+
+    for i, ln in enumerate(section):
+        if ln.lstrip().startswith("|"):
+            flush()
+            if _TABLE_SEP_RE.match(ln):
+                continue
+            nxt = section[i + 1] if i + 1 < len(section) else ""
+            if _TABLE_SEP_RE.match(nxt):
+                continue  # header row
+            cells = [c for c in _cells(ln) if c]
+            date = next((c for c in cells if _DATE_RE.fullmatch(c.strip("*_"))), None)
+            rest = [c for c in cells if c is not date]
+            out.append((*(("; ".join(rest), date.strip("*_")) if date else _dated("; ".join(cells))),
+                        ln.strip()))
             continue
-        if _ITEM_RE.match(ln) or not entries or not entries[-1]:
-            entries.append([ln])
+        if not ln.strip():
+            flush()
+            continue
+        if _ITEM_RE.match(ln):
+            flush()
+            para.append(ln)
         else:
-            entries[-1].append(ln.strip())
-    return [" ".join(e) for e in entries if e]
+            para.append(ln.strip())
+    flush()
+    return out
 
 
 def propose(root: Path, rel: str, text: str) -> Proposal | None:
@@ -119,16 +209,15 @@ def propose(root: Path, rel: str, text: str) -> Proposal | None:
     lines = text.split("\n")
     start = _frontmatter_end(lines)
     out = lines[:start]
-    found: list[tuple[str, str | None]] = []  # (summary, prose date)
+    found: list[tuple[str, str | None, str]] = []  # (summary, prose date, source text)
     flags: list[str] = []
     fence: str | None = None
     skip_level = 0  # inside a removed history section of this heading level
     section: list[str] = []
 
     def close_section() -> None:
-        for entry in _history_entries(section):
-            m = _DATE_RE.search(entry)
-            found.append((_clean(entry), m.group(1) if m else None))
+        for summary, date, probe in _history_entries(section):
+            found.append((_clean(summary), date, probe))
         section.clear()
 
     for i in range(start, len(lines)):
@@ -155,11 +244,21 @@ def propose(root: Path, rel: str, text: str) -> Proposal | None:
         new = ln
         for m in _CORRECTION_RE.finditer(ln):
             rest = _CORRECTION_RE.sub("", ln[m.start():]).strip()
-            found.append((_clean(f"correction: {rest}"), m.group(1)))
+            found.append((_clean(f"correction: {rest}"), m.group(1), ln.strip()))
         new = _CORRECTION_RE.sub("", new)
-        for m in _STRIKE_RE.finditer(new):
-            found.append((_clean(f"was: {m.group(1)}"), None))
-        new = _STRIKE_RE.sub("", new)
+        markers = 0
+
+        def _strike(m: re.Match) -> str:
+            nonlocal markers
+            if _is_status_marker(new, m):
+                markers += 1
+                return m.group(0)  # a done/closed marker, not a replaced value: keep it
+            found.append((_clean(f"was: {m.group(1)}"), None, m.group(0).strip()))
+            return ""
+
+        new = _STRIKE_RE.sub(_strike, new)
+        if markers:
+            flags.append(f"line {i + 1}: {markers} struck ID(s) or whole cell(s) kept as status markers")
         if _HINT_RE.search(new):
             flags.append(f"line {i + 1}: {_HINT_RE.search(new).group(1)!r}; edit to the current fact by hand")
         out.append(new)
@@ -174,8 +273,15 @@ def propose(root: Path, rel: str, text: str) -> Proposal | None:
     if text.endswith("\n") and not proposed.endswith("\n"):
         proposed += "\n"
     fallback = _fallback_date(root, rel)
-    ms = [_milestone(rel, s, d, fallback) for s, d in found if s]
-    for s, _ in found:
+    ms = []
+    for summ, date, probe in found:
+        if not summ:
+            continue
+        anchor, added = _added_in(root, rel, probe)
+        m = _milestone(rel, summ, date, added or fallback)
+        m["git_anchor"] = anchor
+        ms.append(m)
+    for s, _, _ in found:
         if _DECISION_RE.search(s):
             flags.append(f"dated decision {s[:60]!r}: may belong in a Decision note, not the sidecar")
     ms.sort(key=lambda m: str(m["date"]))  # stable: same-date entries keep body order

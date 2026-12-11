@@ -35,6 +35,12 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **History milestones link to git.** In git mode `history(path)` adds
+  `commit_after` to each milestone: the note's first commit at or after its date,
+  for `read_note(path, ref=…)`. `history migrate` sets `git_anchor` on imported
+  milestones to the commit that added the line, and dates undated lines from it.
+  It also parses table history one row per milestone, moves leading dates into
+  `date`, and keeps struck IDs and struck whole cells as status markers.
 - **Search ranks a log's newer dated sections first.** In an append-only
   thread, a fact is restated as it changes ("retention set to 90 days" …
   "changed from 90 to 400 days"). Hybrid search scored those sections alike and
