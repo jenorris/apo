@@ -31,7 +31,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-APO_READ_TOOLS = {"search_notes", "read_note", "filter_notes", "backlinks", "graph_neighbors", "history", "vault"}
+APO_READ_TOOLS = {"search_notes", "read_note", "filter_notes", "graph_neighbors", "history", "vault"}
 APO_CORE_READ_TOOLS = {"search_notes", "read_note", "filter_notes", "more_tools", "call_more"}
 NATIVE_READ_TOOLS = {"read_file", "grep", "glob", "list_dir"}
 PROMPT = ("Find the note in this notes vault that best matches this request: \"{q}\". "

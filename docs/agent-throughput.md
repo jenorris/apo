@@ -114,7 +114,7 @@ Targets (rolling 7d, primary collection):
 |--------|--------|
 | `folder_set` / `search_notes` calls | ≥ 80% |
 | `filter_notes` calls vs `search_notes` | rising share for status/catalog work |
-| `expected_mtime_set` / write calls | rising; dual-writes should thread mtime |
+| `expected_mtime_set` / write calls | rising; dual-writes should thread `modified` |
 | `patch_note` ValidationError rate | near zero |
 | `read_note(chunk_hash=)` / search | > 0 when search→section is common |
 

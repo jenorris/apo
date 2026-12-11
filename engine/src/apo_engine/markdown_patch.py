@@ -468,7 +468,8 @@ def apply_append(
         if lines and lines[-1] != "":
             insert_lines = (["\n"] if lines[-1].strip() else []) + insert_lines
         merged, n = _insert_text_lines(lines, insert_lines, at)
-        return merged, f"appended {n} line(s) at EOF"
+        opened = _opened_heading(insert_lines, 0)
+        return merged, (f"added section {opened} at EOF ({n} line(s))" if opened else f"appended {n} line(s) at EOF")
 
     block = _trim_blank_edges(_strip_leading_anchor_heading(insert_lines, section.title))
     label = f"{'#' * section.level} {section.title}" if section.title else "EOF"
@@ -497,7 +498,21 @@ def apply_append(
             at -= 1
 
     merged = _splice_block(lines, block, at)
+    # Text that opens its own sibling or parent heading is not "under" the anchor: say where it landed.
+    opened = _opened_heading(block, section.level)
+    if opened:
+        if position == "end":
+            return merged, f"added section {opened} after {label} ({len(block)} line(s))"
+        return merged, (f"added section {opened} right below the heading {label}; "
+                        f"the old body of {label} now sits under {opened} ({len(block)} line(s))")
     return merged, f"appended {len(block)} line(s) under {label} ({position})"
+
+
+def _opened_heading(block: list[str], level: int) -> str:
+    """First non-blank line of ``block`` if it is an ATX heading at ``level`` or above (0 = any)."""
+    first = next((ln.strip() for ln in block if ln.strip()), "")
+    m = re.match(r"^(#{1,6})\s+\S", first)
+    return first if m and (level == 0 or len(m.group(1)) <= level) else ""
 
 
 def _frontmatter_line_count(lines: list[str]) -> int:

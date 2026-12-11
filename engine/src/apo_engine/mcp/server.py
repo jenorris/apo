@@ -509,7 +509,7 @@ _VAULT_ARG_DESC = "Vault id; omit when the path carries vault_id: or for the def
 
 _READ_NOTE_PATH_DESC = _VAULT_REL_PATH_DESC + " XOR with chunk_hash."
 _READ_NOTE_CHUNK_HASH_DESC = "Section anchor from search_notes hits (XOR with path)."
-_READ_NOTE_FORCE_DESC = "chunk_hash mode: return full section above preview threshold."
+_READ_NOTE_FORCE_DESC = "Return the full body or section past the preview threshold."
 _READ_NOTE_FIELDS_DESC = "Optional frontmatter projection; [] omits frontmatter key."
 _READ_NOTE_REF_DESC = (
     "Path mode only: read a git blob at this ref (branch/bookmark/OID) "

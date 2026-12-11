@@ -369,6 +369,34 @@ class TestStub(unittest.TestCase):
         self.assertTrue(stub.startswith("---"))
 
 
+class TestAppendNewHeadingDetail(unittest.TestCase):
+    """Text that opens its own heading is reported where it landed, not "under" the anchor."""
+
+    LOG = ["# Log", "", "## 2026-12-05", "", "- old entry", ""]
+
+    def test_sibling_heading_after_anchor(self):
+        merged, detail = apply_append(list(self.LOG), "## 2026-12-08\n\n- new entry", heading="## 2026-12-05")
+        self.assertEqual(detail, "added section ## 2026-12-08 after ## 2026-12-05 (3 line(s))")
+        self.assertLess(merged.index("- old entry"), merged.index("## 2026-12-08"))
+        self.assertLess(merged.index("## 2026-12-08"), merged.index("- new entry"))
+
+    def test_eof_append_with_heading(self):
+        _, detail = apply_append(list(self.LOG), "## 2026-12-08\n\n- new entry\n")
+        self.assertTrue(detail.startswith("added section ## 2026-12-08 at EOF"), detail)
+
+    def test_subheading_is_still_under(self):
+        _, detail = apply_append(list(self.LOG), "### Detail\n\n- more", heading="## 2026-12-05")
+        self.assertTrue(detail.startswith("appended 3 line(s) under ## 2026-12-05"), detail)
+
+    def test_plain_text_unchanged(self):
+        _, detail = apply_append(list(self.LOG), "- another entry", heading="## 2026-12-05")
+        self.assertEqual(detail, "appended 1 line(s) under ## 2026-12-05 (end)")
+
+    def test_start_position_names_the_split(self):
+        _, detail = apply_append(list(self.LOG), "## 2026-12-06\n\n- x", heading="## 2026-12-05", position="start")
+        self.assertIn("right below the heading ## 2026-12-05", detail)
+
+
 if __name__ == "__main__":
     unittest.main()
 

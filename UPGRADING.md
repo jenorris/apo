@@ -73,6 +73,25 @@ What changes for each caller, and what to do about it. Release notes are in
   `APO_YAML_MAX_CHARS`, `APO_OVERLAP` → `APO_YAML_OVERLAP`. `WATCH_INTERVAL` and
   `WATCH_RECONCILE_INTERVAL` are ignored (use `APO_WATCH_*`). `apo_admin status`
   drops `deprecated_env`.
+- **Large notes are previewed.** `read_note(path)` on a note over 32 KB
+  (`APO_FILE_PREVIEW_BYTES`) whose body has repeated section headings returns
+  the intro plus the newest sections that fit about 8 KB. That is the last ones,
+  or the first ones when the titles are dates in descending order. The reply
+  carries `preview_truncated: true`, `sections_shown`, `sections_total` and a
+  `tip`. It has **no `mtime` or region hashes** and does not count as a read for
+  write proofs, so a partial read cannot back a `write_note` that replaces the
+  note. Pass `force=true` for the whole body (as before, with `mtime` and hashes).
+  `heading=`, `chunk_hash=`, `mode=toc`, line ranges, `max_chars`, `raw` and
+  `lint=true` reads are unchanged. Do now: callers that read a large note in full
+  to rewrite it pass `force=true`.
+- **Newer dated sections rank first.** When a search query names no date
+  (`YYYY-MM-DD`, `YYYY-MM` or a year), hits from one note whose section titles
+  start with a date, and whose score is within 80% of that note's best dated hit,
+  are put newest first in the slots they already hold. Each slot keeps its score.
+  Other hits keep their places. A query with a date ranks as before. The search
+  fetches `k` extra candidates for this. No reply keys change; only the order
+  can. Do now: nothing, unless a caller relies on the oldest dated section coming
+  first. Add the date to the query then.
 - **Long outlines are paged.** `read_note(mode=toc)` on a note with more than
   60 headings (`APO_TOC_MAX_ENTRIES`; never fewer than 30) returns the first 10
   and last 20 entries in `toc`, plus `toc_total`, a `tip`, and `toc_groups`. Each

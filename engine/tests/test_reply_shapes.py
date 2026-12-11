@@ -162,6 +162,9 @@ class ReplyShapesTest(unittest.TestCase):
         core.index_vault(verbose=False)
         out["read_note.toc_long"] = ops.read_note("areas/log.md", mode="toc")
         out["read_note.toc_page"] = ops.read_note("areas/log.md", mode="toc", start_line=1, end_line=40)
+        big = "# Big\n" + "".join(f"\n## 2026-01-{1 + i % 28:02d} e{i}\n\n- " + "word " * 120 + "\n" for i in range(80))
+        ops.write_note("areas/big.md", big)
+        out["read_note.big_preview"] = ops.read_note("areas/big.md")
 
         # History sidecars (docs/contracts/history-sidecar.md): a note with milestones.
         from apo_engine import history_sidecar as hs
