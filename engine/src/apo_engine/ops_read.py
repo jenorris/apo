@@ -324,7 +324,7 @@ def _read_from_chunk(
     if format in ("json", "row", "node"):
         _attach_structured_table(out_sec, chunk, rel, file_text, format)
 
-    return _stamp_qualified(out_sec, vault=b.name, path=rel)
+    return _stamp_qualified(_hints_first(out_sec), vault=b.name, path=rel)
 
 
 def _attach_structured_table(
@@ -421,6 +421,28 @@ def _attach_structured_table(
         return
     out_sec["format"] = "json"
     out_sec["table"] = {"headers": table.headers, "rows": table.rows}
+
+
+# Size hints an agent needs before it reads ``content``. Hosts cap tool output
+# (often at a few thousand characters), so a hint emitted after a long body is cut
+# off with the body's tail.
+_HINT_KEYS = ("tip", "preview_truncated", "truncated", "section_bytes", "file_bytes", "size")
+
+
+def _hints_first(out: dict[str, Any]) -> dict[str, Any]:
+    """Return ``out`` with the size hints moved ahead of ``content`` (same keys)."""
+    if "content" not in out:
+        return out
+    hints = {k: out[k] for k in _HINT_KEYS if k in out}
+    if not hints:
+        return out
+    reordered: dict[str, Any] = {}
+    for k, v in out.items():
+        if k == "content":
+            reordered.update(hints)
+        if k not in hints:
+            reordered[k] = v
+    return reordered
 
 
 def read_note(
@@ -640,7 +662,7 @@ def read_note(
             auto_fix=False,
         )
         out = _attach_flaws(out, lint_flaws)
-    return _stamp_qualified(out, vault=b.name, path=path_s)
+    return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
 
 
 def _read_note_at_ref(
@@ -786,7 +808,7 @@ def _read_note_at_ref(
             auto_fix=False,
         )
         out = _attach_flaws(out, lint_flaws)
-    return _stamp_qualified(out, vault=b.name, path=path_s)
+    return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
 
 
 def graph_export(

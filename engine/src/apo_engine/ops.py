@@ -178,6 +178,7 @@ from apo_engine.ops_read import (
     _build_toc,
     _read_from_chunk,
     _attach_structured_table,
+    _hints_first,
     read_note,
     _read_note_at_ref,
     graph_export,
