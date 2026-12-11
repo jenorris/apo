@@ -1,6 +1,6 @@
 # History sidecars: current state in the body, history beside it
 
-**Status:** shipped for 1.0 (plan S0–S1). The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
+**Status:** shipped for 1.0 (plan S0–S1, S2a, S2b). The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
 
 One rule for notes that change over time: the **body says what is true now**, and the history of how it got there lives in `<stem>.history.yaml` next to the note. Search and `read_note` then see one current value instead of a body full of "previously", "Correction:" and "as of" prose.
 
@@ -69,6 +69,40 @@ The note is written first. A stamp that fails (a sidecar that does not parse, a 
 `history(path=<note>)` adds `milestones` (the newest `limit`, oldest first; empty fields dropped) next to `commits` (git contract) or the `mtime` metadata, plus `milestones_total` when `limit` cut some off. A sidecar that does not parse gives `milestones_error` and the call still succeeds. `history(path=<x>.history.yaml)` is refused with the note's path as a suggestion. `read_note` does not include history.
 
 "What was X before?" is a `history` question; search only sees current facts.
+
+## Migrating body history
+
+`apo-engine history migrate` moves history out of living notes' bodies, one folder at
+a time, through a review bundle. It never changes a note without review.
+
+```bash
+apo-engine history migrate --vault-path <vault> --folder <folder> --bundle <dir outside the vault>
+# review and edit <dir>/notes/…, read <dir>/manifest.yaml flags, then:
+apo-engine history migrate --vault-path <vault> --bundle <dir> --apply
+```
+
+| Body text | Proposal |
+|---|---|
+| `## History` / `Changes` / `Change log` / `Revision history` section | each item becomes a milestone; the section is removed |
+| `**Correction YYYY-MM-DD:**` | the line becomes a milestone; the marker is removed, the text stays |
+| `~~struck~~` text | a `was: …` milestone; the struck text is removed |
+| "previously", "formerly", "used to", "as of <year>" | flagged for a hand edit, not changed |
+
+Imported milestones have `id: apo-import-<hash>`, `author: import`, and the date in the
+line, else the note's last git commit date, else its mtime. They go before any
+existing milestones, and versions are renumbered from 1. The manifest flags dated
+decisions, which may belong in a Decision note rather than the sidecar.
+
+`--apply` writes the bundle's note and sidecar files as reviewed. It skips a note that
+changed on disk since the dry run, and a sidecar that fails the shape check. Remove a
+note's files from the bundle to skip it. Rollback: revert the folder's commit in the
+vault's git.
+
+## Measuring stale facts
+
+`search_eval` takes `stale:` / `current:` per query and reports `stale_snippet_rate`
+and `contradiction_rate` ([search-quality.md](../search-quality.md)). Use it on a
+vault copy before and after moving body history into sidecars.
 
 ## Lint
 

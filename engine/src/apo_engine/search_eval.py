@@ -11,6 +11,8 @@ queries:
     expect: ["areas/planning/quarterly.md"]   # exact path, or folder prefix ending in /
     folder: ""       # optional folder= scope for this query
     exclude: []      # optional exclude globs for this query
+    stale: ["Postgres 14"]     # optional: superseded values of the asked fact
+    current: ["Postgres 16"]   # optional: the value that replaced them
 ```
 
 A result counts as a hit when its path equals an ``expect`` entry, or — for
@@ -31,6 +33,14 @@ Two things ``hit@k``/``MRR`` alone miss, both handled here:
   near-duplicate siblings of the one already found (e.g. several rows from the
   same table). ``run_eval`` also reports ``composition``: mean distinct paths,
   mean max-same-path, and a ``chunk_kind`` breakdown, all at the eval's ``k``.
+
+- **Superseded facts.** A query with ``stale: [old values]`` also scores
+  ``stale_snippet_rate`` (share of top-k results from an ``expect`` note whose
+  snippet still holds an old value) and ``contradiction_rate`` (share of
+  exact-path ``expect`` notes whose file still holds an old value — and, when
+  ``current:`` is set, the new value too). Matching is case-insensitive
+  substring. Fixtures without ``stale:`` report nothing new. See
+  ``docs/contracts/history-sidecar.md`` (bench B1).
 
 ``check_eval_file``/``discover_eval_files`` back the ``check-evals`` CLI
 command (``just check-evals``): run every fixture found under
@@ -198,6 +208,53 @@ def check_stale_expects(spec: dict[str, Any], *, vault: str = "") -> dict[str, A
     }
 
 
+def _values(raw: Any) -> list[str]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raw = [raw]
+    return [str(v).strip() for v in raw if str(v).strip()]
+
+
+def _holds_any(text: str, values: list[str]) -> bool:
+    low = text.lower()
+    return any(v.lower() in low for v in values)
+
+
+def _superseded_for(
+    results: list[dict[str, Any]],
+    *,
+    expect: list[str],
+    stale: list[str],
+    current: list[str],
+    root: Path | None,
+    cut: int,
+) -> dict[str, Any]:
+    """Stale snippets among the top-``cut`` expect hits, and self-contradicting expect notes.
+
+    Only results from an ``expect`` note count: other notes (records, threads) may
+    quote an old value legitimately. ``notes_read`` is 0 when the vault root is not
+    resolvable in this process.
+    """
+    own = [r for r in results[:cut] if _is_hit(str(r.get("path") or ""), expect)]
+    stale_snips = sum(
+        1 for r in own if _holds_any(str(r.get("content") or r.get("text") or r.get("snippet") or ""), stale)
+    )
+    read = contradicted = 0
+    if root is not None:
+        for e in expect:
+            if e.endswith("/") or not (root / e).is_file():
+                continue
+            try:
+                text = (root / e).read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            read += 1
+            if _holds_any(text, stale) and (not current or _holds_any(text, current)):
+                contradicted += 1
+    return {"snippets": len(own), "stale_snippets": stale_snips, "notes_read": read, "contradictions": contradicted}
+
+
 def _composition_for(results: list[dict[str, Any]], *, cut: int) -> dict[str, Any]:
     """Result-composition snapshot for one query's top-``cut`` results.
 
@@ -243,6 +300,8 @@ def run_eval(
     global_exclude = exclude if exclude is not None else spec.get("exclude") or []
 
     stale = check_stale_expects(spec, vault=vault_name)
+    root = _resolve_vault_root(vault_name) if stale["resolved"] else None
+    sup = {"queries": 0, "snippets": 0, "stale_snippets": 0, "notes_read": 0, "contradictions": 0}
     stale_by_query: dict[str, list[str]] = {}
     for s in stale["stale_expect"]:
         stale_by_query.setdefault(s["query"], []).append(s["expect"])
@@ -265,7 +324,9 @@ def run_eval(
             continue
         q_exclude = list(global_exclude) + list(q.get("exclude") or [])
         expect_entity = str(q.get("expect_entity") or "").strip()
-        snippet = 1 if not expect_entity else 512
+        stale_values = _values(q.get("stale"))
+        current_values = _values(q.get("current"))
+        snippet = 512 if (expect_entity or stale_values) else 1
         out = ops.search(
             query,
             limit=cut,
@@ -322,6 +383,15 @@ def run_eval(
         kind_totals.update(comp["kind_counts"])
         kind_total_n += comp["n"]
 
+        if stale_values:
+            sq = _superseded_for(results, expect=expect, stale=stale_values,
+                                 current=current_values, root=root, cut=cut)
+            row_detail["stale_snippets"] = sq["stale_snippets"]
+            row_detail["contradiction"] = sq["contradictions"] > 0
+            sup["queries"] += 1
+            for key in ("snippets", "stale_snippets", "notes_read", "contradictions"):
+                sup[key] += sq[key]
+
         rows.append(row_detail)
 
     n = len(rows)
@@ -354,6 +424,11 @@ def run_eval(
         "stale_entity": stale["stale_entity"],
         "stale_entity_count": stale["stale_entity_count"],
         "composition": composition,
+        **({"superseded": {
+            **sup,
+            "stale_snippet_rate": round(sup["stale_snippets"] / sup["snippets"], 4) if sup["snippets"] else 0.0,
+            "contradiction_rate": round(sup["contradictions"] / sup["notes_read"], 4) if sup["notes_read"] else 0.0,
+        }} if sup["queries"] else {}),
         "rows": rows,
     }
 
@@ -391,6 +466,13 @@ def format_report(report: dict[str, Any], *, verbose: bool = False) -> str:
             f"composition@{comp['k']}: mean distinct_paths={comp['mean_distinct_paths_at_k']:.2f} "
             f"mean max_same_path={comp['mean_max_same_path_at_k']:.2f}"
             + (f"  kinds: {kind_share}" if kind_share else "")
+        )
+    sup = report.get("superseded")
+    if sup:
+        lines.append(
+            f"superseded ({sup['queries']} queries): stale_snippet_rate={sup['stale_snippet_rate']:.2%} "
+            f"({sup['stale_snippets']}/{sup['snippets']}) contradiction_rate={sup['contradiction_rate']:.2%} "
+            f"({sup['contradictions']}/{sup['notes_read']})"
         )
     for r in report["rows"]:
         if "error" in r:
