@@ -165,6 +165,16 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Fixed
 
+- **`append_note` said a new section went "under" the old one.** Appending
+  text that opens its own heading (`## 2026-12-08 …`) after the last section,
+  by `chunk_hash` or `heading`, put it in the right place but replied
+  `appended 3 line(s) under ## 2026-12-05`. On the long-notes benchmark, agents
+  read that as a nested section and appended again, then tried to clean up the
+  duplicate (append passed 4 of 6, using up to 355k prompt tokens). The detail
+  now says `added section ## 2026-12-08 after ## 2026-12-05 (3 line(s))`, or
+  `… at EOF`. With `position=start` it names the split. Text without a heading
+  at the anchor's level reads as before.
+
 - **`read_note` size hints came after the body.** On a note over 8 KB, the
   `tip` pointing to `mode=toc` was the last key, after `content`. Hosts cap tool
   output, so an agent reading a 200 KB thread never saw it: on the long-notes
