@@ -27,6 +27,26 @@ The eval file lives **outside the repo** (it names your vault's paths). Label
 20–30 queries you actually ask, phrased how you'd ask them — not title copies.
 Metrics: **hit@k** (any expected path in top k) and **MRR@k**.
 
+**Superseded facts (history sidecars).** Give a query `stale: [old values]` (and
+optionally `current: [new value]`) to also score:
+
+- **stale_snippet_rate**: share of top-k results from an `expect` note whose
+  snippet still holds an old value. Other notes (records, threads) may quote old
+  values legitimately and are not counted.
+- **contradiction_rate**: share of exact-path `expect` notes whose file still holds
+  an old value, and the `current` value too when it is set.
+
+Matching is case-insensitive substring. Fixtures without `stale:` report nothing
+new. This is bench B1 of [the history-sidecar plan](plans/1.0-history-sidecar.md):
+run it on a vault copy before and after migrating living notes.
+
+```yaml
+  - query: "billing service database"
+    expect: ["resources/billing.md"]
+    stale: ["Postgres 14"]
+    current: ["Postgres 16"]
+```
+
 ## Measured results (reference desk, 2026-08-03)
 
 25 paraphrased queries over a ~1,900-note PARA vault (Ollama `bge-m3`, k=5):

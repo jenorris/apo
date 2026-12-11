@@ -1,6 +1,6 @@
 # History sidecars: current state in the body, history beside it
 
-**Status:** shipped for 1.0 (plan S0–S1, S2b). The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
+**Status:** shipped for 1.0 (plan S0–S1, S2a, S2b). The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
 
 One rule for notes that change over time: the **body says what is true now**, and the history of how it got there lives in `<stem>.history.yaml` next to the note. Search and `read_note` then see one current value instead of a body full of "previously", "Correction:" and "as of" prose.
 
@@ -97,6 +97,12 @@ decisions, which may belong in a Decision note rather than the sidecar.
 changed on disk since the dry run, and a sidecar that fails the shape check. Remove a
 note's files from the bundle to skip it. Rollback: revert the folder's commit in the
 vault's git.
+
+## Measuring stale facts
+
+`search_eval` takes `stale:` / `current:` per query and reports `stale_snippet_rate`
+and `contradiction_rate` ([search-quality.md](../search-quality.md)). Use it on a
+vault copy before and after moving body history into sidecars.
 
 ## Lint
 
