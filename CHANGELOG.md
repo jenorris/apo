@@ -6,6 +6,15 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ### Fixed
 
+- **`read_note` size hints came after the body.** On a note over 8 KB, the
+  `tip` pointing to `mode=toc` was the last key, after `content`. Hosts cap tool
+  output, so an agent reading a 200 KB thread never saw it: on the long-notes
+  benchmark, 266 of 272 whole-note reads of threads of 25 KB or more were cut,
+  and the hint with them. `tip`, `truncated`, `preview_truncated`,
+  `section_bytes` and the byte count (`size` / `file_bytes`) now come before
+  `content` in path, `heading=`, `ref=` and `chunk_hash` reads. Same keys and
+  values; only the order changed.
+
 - **`patch_table` row edits accept a prior `read_note` as proof.** An agent that
   read the note and then sent `update_cell` (or `update_row`, `delete_row`) without
   a hash or `expected_mtime` was refused with `precondition_required` and had to
