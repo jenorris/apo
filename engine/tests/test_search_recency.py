@@ -11,7 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops
-from apo_engine.search_recency import newest_dated_first, query_names_date
+from apo_engine.index_models import Hit
+from apo_engine.search_recency import admit_newest_capped, newest_dated_first, query_names_date
 
 _DIM = 16
 
@@ -53,6 +54,54 @@ class NewestDatedFirstUnitTest(unittest.TestCase):
     def test_other_notes_not_mixed(self):
         rows = [_row("a.md", "2025-01-02", 1.0), _row("b.md", "2026-03-04", 0.99)]
         self.assertEqual(newest_dated_first(rows, "retention"), rows)
+
+
+def _hit(path, title, score):
+    return Hit(path=path, heading=title, text=title, score=score, chunk_hash=f"{path}:{title}",
+               heading_level=2, start_line=1, end_line=1, source=path)
+
+
+class AdmitNewestCappedUnitTest(unittest.TestCase):
+    """The diversity cap must not hide a capped note's newest dated section."""
+
+    def _run(self, hits, overflow, query="audit log retention"):
+        texts, otexts = [h.heading for h in hits], [h.heading for h in overflow]
+        admit_newest_capped(hits, texts, overflow, otexts, query)
+        self.assertEqual(texts, [h.heading for h in hits])  # stays aligned
+        return [(h.path, h.heading) for h in hits], [h.heading for h in overflow]
+
+    def test_newest_overflow_section_joins_after_best_held(self):
+        hits = [_hit("a.md", "2025-01-02", 1.0), _hit("a.md", "Thread", 0.99), _hit("b.md", "Other", 0.8)]
+        overflow = [_hit("a.md", "2025-06-01", 0.95), _hit("a.md", "2026-03-04", 0.9)]
+        got, left = self._run(hits, overflow)
+        self.assertEqual(got, [("a.md", "2025-01-02"), ("a.md", "2026-03-04"), ("a.md", "Thread"), ("b.md", "Other")])
+        self.assertEqual(left, ["2025-06-01"])
+
+    def test_query_with_date_admits_nothing(self):
+        hits, overflow = [_hit("a.md", "2025-01-02", 1.0)], [_hit("a.md", "2026-03-04", 0.95)]
+        got, left = self._run(hits, overflow, "retention on 2025-01-02")
+        self.assertEqual(len(got), 1)
+        self.assertEqual(left, ["2026-03-04"])
+
+    def test_out_of_band_or_older_stays_in_overflow(self):
+        hits = [_hit("a.md", "2025-06-01", 1.0)]
+        overflow = [_hit("a.md", "2026-03-04", 0.5), _hit("a.md", "2025-01-02", 0.99)]
+        got, left = self._run(hits, overflow)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(left, ["2026-03-04", "2025-01-02"])
+
+    def test_note_without_held_dated_hit_is_untouched(self):
+        hits = [_hit("a.md", "Thread", 1.0), _hit("b.md", "2025-01-02", 0.9)]
+        overflow = [_hit("a.md", "2026-03-04", 0.95)]
+        got, _ = self._run(hits, overflow)
+        self.assertEqual(got, [("a.md", "Thread"), ("b.md", "2025-01-02")])
+
+    def test_two_notes_each_admit_one(self):
+        hits = [_hit("a.md", "2025-01-02", 1.0), _hit("b.md", "2025-02-02", 0.98), _hit("c.md", "Other", 0.5)]
+        overflow = [_hit("b.md", "2026-01-01", 0.97), _hit("a.md", "2026-03-04", 0.96)]
+        got, left = self._run(hits, overflow)
+        self.assertEqual([h for _, h in got], ["2025-01-02", "2026-03-04", "2025-02-02", "2026-01-01", "Other"])
+        self.assertEqual(left, [])
 
 
 class SupersededFactSearchTest(unittest.TestCase):

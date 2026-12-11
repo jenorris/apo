@@ -21,6 +21,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Fixed
 
+- **Search keeps a short thread's newest restatement in view.** The per-note
+  diversity cap could fill a thread's slots with older dated sections, so the
+  section that changed a fact never reached the newest-first order (long-notes
+  bench: 5 KB `superseded` 0/6, now 6/6). A capped note now also admits its newest
+  in-band dated section when the query names no date. See UPGRADING.
 - **Holistic review (2026-12-11).** Only Markdown notes own a history sidecar:
   `move_note`, `delete_note` and `history(path)` on `x.yaml` / `x.json` no longer
   touch `x.md`'s sidecar. An undecodable sidecar no longer breaks `move_note` or
