@@ -10,13 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from apo_engine.tool_aliases import canonical_tool
 
 
 _OPS_HINT = (
     'Each ops[] item needs "op". '
     "Ops: set_field(field,value); replace_text(find,replace,scope.heading|heading); "
-    "replace_section(heading,text); append(heading,text); add_item(heading,item); "
+    "replace_section(heading,text); add_item(heading,item); "
     "insert_after(after,text) (prose add → append_note; list item → add_item)."
 )
 
@@ -90,7 +89,7 @@ _TOOL_PARAM_HINTS: dict[str, dict[str, str]] = _unique(
         "operations": "patch_note uses ops=[…] (not operations=).",
         "edits": "patch_note uses ops=[…] (not edits=).",
         "updates": "patch_note uses ops=[…] (not updates=).",
-        "text": "patch_note mutates via ops[] — put text on an op (append/replace_section), not top-level.",
+        "text": "patch_note mutates via ops[] — put text on an op (replace_section/insert_after), or add prose with append_note.",
         "content": "patch_note has no content — use write_note for full overwrite, or ops with replace_section/replace_text.",
         "find": "find belongs inside an op: {\"op\":\"replace_text\",\"find\":\"…\",\"replace\":\"…\"}.",
         "path": (
@@ -103,13 +102,8 @@ _TOOL_PARAM_HINTS: dict[str, dict[str, str]] = _unique(
         "new_text": "replace_text uses find= and replace= (aliases old_text/new_text accepted).",
         "key": _OPS_HINT,
         "index": "patch_note has no index= — writes always enqueue for apo-engine watch.",
-        "src": (
-            "move/copy uses place op: patch_note(ops=[{op:place, src, dst, overwrite?, fields?}]). "
-            "Not top-level src=."
-        ),
-        "dst": (
-            "move/copy uses place op: patch_note(ops=[{op:place, src, dst, overwrite?, fields?}])."
-        ),
+        "src": "Move a note with move_note(src, dst); patch_note edits one path.",
+        "dst": "Move a note with move_note(src, dst); patch_note edits one path.",
     },
     search_notes={
         "path": (
@@ -142,7 +136,7 @@ _TOOL_PARAM_HINTS: dict[str, dict[str, str]] = _unique(
         "filters": "filter_notes uses where= (not filters=).",
         "fields_only": "filter_notes uses fields=[\"key\", ...] to project frontmatter keys.",
         "select": "filter_notes uses fields=[\"key\", ...] to project frontmatter keys.",
-        "order_by": "filter_notes uses sort= (mtime or FM key) and order=asc|desc, not order_by.",
+        "order_by": "filter_notes uses sort= (modified or FM key) and order=asc|desc, not order_by.",
         "branch": (
             "filter_notes uses ref= for a git branch/bookmark tip catalog "
             "(frontmatter only; read-only)."
@@ -246,7 +240,7 @@ def format_tool_validation_error(
     ``valid_params`` (the tool's parameter names, when the caller knows them)
     feeds the unknown-argument fallback.
     """
-    name = canonical_tool((tool_name or "").strip()) or "tool"
+    name = (tool_name or "").strip() or "tool"
     errors = _pydantic_errors(exc)
     hints: list[str] = []
 
@@ -290,7 +284,9 @@ def format_tool_validation_error(
                 valid = [k for k in _op_models()[op_name].model_fields if k != "op"]
                 hints.append(
                     f"{name} ops[{idx}] ({op_name}): unknown key {loc_tail!r}; "
-                    f"valid keys: {', '.join(valid)}.{_nearest(loc_tail, valid)}"
+                    f"valid keys: {', '.join(valid)}."
+                    + (" Did you mean 'heading'? (the target alias was removed in 1.0)"
+                       if loc_tail == "target" and "heading" in valid else _nearest(loc_tail, valid))
                 )
                 continue
             tool_map = _TOOL_PARAM_HINTS.get(name, {})
@@ -400,7 +396,7 @@ def format_tool_validation_error(
             if name == "patch_note" and loc_tail in ("field", "find", "text"):
                 hints.append(
                     f"patch_note op missing {loc_tail!r}. "
-                    "set_field→field; replace_text→find; append/replace_section→text/heading."
+                    "set_field→field; replace_text→find; replace_section→text/heading."
                 )
                 continue
 
@@ -410,13 +406,6 @@ def format_tool_validation_error(
             where = ""
             if ops_loc is not None:
                 where = f"ops[{ops_loc[0]}]" + (f" ({ops_loc[1]})" if ops_loc[1] else "")
-            if "conflicting target and heading" in clean_msg:
-                hints.append(
-                    (f"{where}: " if where else "")
-                    + "target= is an alias for heading= (pass only one). "
-                    "replace_section keeps the existing heading; to rename a heading use replace_text."
-                )
-                continue
             if clean_msg:
                 hints.append(f"{name} {where}: {clean_msg}." if where else f"{name}: {clean_msg}.")
                 continue

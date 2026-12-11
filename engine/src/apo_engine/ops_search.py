@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from apo_engine import config, core, git_catalog, search_contract, vaults
+from apo_engine import config, core, git_catalog, search_contract, search_recency, vaults
 from apo_engine.agent_args import project_frontmatter, resolve_top_k, resolve_where
 from apo_engine.mcp_backend import shape_search_hits
 from apo_engine.path_ref import (
@@ -41,7 +41,7 @@ def _attach_search_size_tips(out: dict[str, Any]) -> dict[str, Any]:
     if not results:
         return out
     tips: list[str] = []
-    if any(int(r.get("file_bytes") or 0) > config.FILE_TIP_BYTES for r in results):
+    if any(int(r.get("bytes") or 0) > config.FILE_TIP_BYTES for r in results):
         tips.append(
             "large note(s) in results — use read_note(chunk_hash=), not full read_note"
         )
@@ -50,7 +50,7 @@ def _attach_search_size_tips(out: dict[str, Any]) -> dict[str, Any]:
             "large section(s) in results — check section_bytes before expand; add subheadings if recurring"
         )
     if any(
-        int(r.get("heading_level") or 0) == 0
+        not r.get("heading")
         and int(r.get("section_bytes") or 0) > config.PREAMBLE_WARN_BYTES
         for r in results
     ):
@@ -174,7 +174,7 @@ def _search_one_vault(
     if stamp_vault:
         for row in results:
             row["vault"] = b.name
-            src = str(row.get("source") or "")
+            src = str(row.get("path") or "")
             if src:
                 row["qualified_path"] = _qualified_path(b.name, src)
     reranked = False
@@ -297,13 +297,10 @@ def _search_at_ref(
         path = str(hit.get("path") or "")
         mtime = float(hit.get("mtime") or 0.0)
         row = {
-            "source": path,
+            "path": path,
             "content": hit.get("content") or "",
             "score": round(float(hit.get("score") or 0.0), 4),
-            "mtime": mtime,
-            "modified": datetime.fromtimestamp(mtime).isoformat(timespec="seconds")
-            if mtime
-            else None,
+            "modified": mtime,
             "qualified_path": _qualified_path(b.name, path),
         }
         results.append(row)
@@ -423,8 +420,9 @@ def search(
         return _err(error="bad_request", message=err)
     if offset < 0:
         return _err(error="bad_request", message="offset must be >= 0")
-    # Over-fetch one past the page so has_more is exact without an extra count query.
-    fetch_k = k + offset + 1
+    # Over-fetch one past the page so has_more is exact without an extra count query;
+    # without a date in the query, k more so a newer dated section can move up.
+    fetch_k = k + offset + 1 + (0 if search_recency.query_names_date(query) else k)
     if folder.strip() and folders:
         return _err(
             error="bad_request",
@@ -513,6 +511,7 @@ def search(
     if total_attempts > 1:
         all_rows.sort(key=lambda r: float(r.get("score") or 0.0), reverse=True)
 
+    all_rows = search_recency.newest_dated_first(all_rows, query)
     # Page the fused/ranked rows: offset window + exact has_more from the over-fetch.
     has_more = len(all_rows) > offset + k
     all_rows = all_rows[offset : offset + k]
@@ -553,7 +552,7 @@ def filter_notes(
     vault: str = "",
     filters: dict | None = None,
     fields: list[str] | None = None,
-    sort: str = "mtime",
+    sort: str = "modified",
     order: str = "desc",
     ref: str = "",
 ) -> dict[str, Any]:
@@ -615,7 +614,7 @@ def filter_notes(
             {
                 "path": path,
                 "qualified_path": _qualified_path(b.name, path),
-                "modified": datetime.fromtimestamp(mt).isoformat(timespec="seconds"),
+                "modified": float(mt),
                 "frontmatter": project_frontmatter(fm, fields),
             }
             for mt, path, fm in matches
@@ -653,7 +652,7 @@ def filter_notes(
         {
             "path": path,
             "qualified_path": _qualified_path(b.name, path),
-            "modified": datetime.fromtimestamp(mt).isoformat(timespec="seconds"),
+            "modified": float(mt),
             "frontmatter": project_frontmatter(fm, fields),
         }
         for mt, path, fm in matches

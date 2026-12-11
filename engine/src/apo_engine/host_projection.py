@@ -35,14 +35,14 @@ from apo_engine.vault_project import (
 _NO_DIRECT_FS_MUTATE_LINE = (
     "- **Never mutate vault files directly** (host FS write/edit/shell under any Apo vault "
     "root) — go through `write_note` / `append_note` / `patch_note` / `patch_table`. Direct "
-    "writes bypass the write guard, contract checks, `expected_mtime`, and telemetry."
+    "writes bypass the write guard, contract checks, `expected_modified`, and telemetry."
 )
 
 
 # Deterministic lines for usage-contract ``write_habits`` ids (projected into apo-desk).
 _WRITE_HABIT_LINES: dict[str, str] = {
     "prefer_append_patch": (
-        "- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `patch_note` place op."
+        "- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `move_note`."
     ),
     "folder_on_search": (
         "- **Hard gate:** first `search_notes` in a turn **must** include `folder=` when PARA "
@@ -50,8 +50,8 @@ _WRITE_HABIT_LINES: dict[str, str] = {
         "Target ≥80% `folder_set/search_notes` in 7d rollups (`vault(request={action: \"stats\"})`)."
     ),
     "expected_mtime_on_followup": (
-        "- On **second+** write to the same path in one session, pass `expected_mtime` from the "
-        "prior hit's float `mtime`; on `stale_write`, re-read and reapply."
+        "- On **second+** write to the same path in one session, pass `expected_modified` from the "
+        "prior reply's float `modified`; on `stale_write`, re-read and reapply."
     ),
     "filter_okf_type": (
         "- When a vault has an OKF contract: stamp `okf_type` / `description` / `timestamp` on "
@@ -105,7 +105,7 @@ _WRITE_HABIT_LINES: dict[str, str] = {
         "`filter_notes(where={\"memory_type\": \"…\"}, folder=…)`."
     ),
     "mutator_note_types_only": (
-        "- Mutators (`write_note` / `patch_note` / `append_note` / `delete_note` / place copy) "
+        "- Mutators (`write_note` / `patch_note` / `append_note` / `delete_note` / `move_note` / `import_note`) "
         "accept only note suffixes listed in Contribution `note_types` (engine floor "
         "`.md` / `.yaml` / `.yml` / `.mmd`). Scripts and config files → host filesystem, not Apo."
     ),
@@ -779,7 +779,7 @@ _MEMORY_VERB_MAP: list[tuple[str, str]] = [
     ("append fact", "`append_note`"),
     ("surgical edit", "`patch_note`"),
     ("new note", "`write_note`"),
-    ("inbound links", "`backlinks(path=…)`"),
+    ("inbound links", "`graph_neighbors(path=…, direction=\"in\")`"),
     ("link graph", "`graph_neighbors(path=…, depth=1..3)`"),
     ("registry / contracts", "`vault(request={action: project, vaults: [id]})`"),
 ]
@@ -823,7 +823,7 @@ def render_desk_index(merge: dict[str, Any]) -> str:
     lines.append("")
     lines.append(
         "Full policy / engine API: skill **`mcp-apo`**. Habit check: "
-        '`vault(request={"action": "stats", "days": 7})` (folder scoping, expected_mtime). '
+        '`vault(request={"action": "stats", "days": 7})` (folder scoping, expected_modified). '
         "Return-only — re-run after `~/.apo/desk.yaml` or vault `system/contracts/` changes."
     )
     lines.append("")
@@ -855,7 +855,7 @@ def render_desk_index(merge: dict[str, Any]) -> str:
         "per-vault globs via the tool call above."
     )
     lines.append(
-        "- `delete_note` via `apo_admin(action=invoke, name=delete_note, confirm=true)` only."
+        "- `delete_note` is irreversible: pass `expected_modified`; never auto-allow it."
     )
     lines.append("")
 
@@ -1081,7 +1081,7 @@ def render_desk_body(merge: dict[str, Any]) -> str:
     )
     lines.append(
         "4. On any follow-up edit to a note you already read this session, pass "
-        "`expected_mtime` from the last read/write response to avoid clobbering "
+        "`expected_modified` from the last read/write response to avoid clobbering "
         "concurrent changes."
     )
     lines.append("")
@@ -1198,7 +1198,7 @@ def render_desk_body(merge: dict[str, Any]) -> str:
                 "violation, not a wrap-up step skipped for later."
             )
         if habits.get("prefer_append_patch", True):
-            lines.append("- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `patch_note` place op.")
+            lines.append("- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `move_note`.")
         if habits.get("filter_okf_type", True):
             lines.append(
                 "- When a vault has an OKF contract: stamp `okf_type` / `description` / `timestamp` on concept writes; prefer `filter_notes(where={\"okf_type\": \"…\"}, folder=…)`."
@@ -1279,7 +1279,7 @@ def render_desk_body(merge: dict[str, Any]) -> str:
 
     lines.append("## Safety")
     lines.append("")
-    lines.append("- `delete_note` via `apo_admin(action=invoke, name=delete_note, confirm=true)` only.")
+    lines.append("- `delete_note` is irreversible: pass `expected_modified`; never auto-allow it.")
     lines.append("- Do not substitute Apo for repo Grep/Glob or hosted Confluence/Jira/Slack/Gmail/Calendar.")
     lines.append("")
 

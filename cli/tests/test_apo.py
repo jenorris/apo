@@ -52,11 +52,11 @@ class FakeEngine:
             return {"contracts": {"okf-contract": {"data": self.contract}}}
         if tool == "read_note":
             if args.get("raw"):
-                return {"content": self.note, "mtime": self.mtime}
+                return {"content": self.note, "modified": self.mtime}
             return {"frontmatter": self.fields(), "content": A.strip_frontmatter(self.note)}
         if tool == "filter_notes":
             return {"notes": self.notes, "has_more": False}
-        if args.get("expected_mtime") not in (None, self.mtime):
+        if args.get("expected_modified") not in (None, self.mtime):
             raise A.ApoError("stale_write")
         flaws = []
         if tool == "write_note":
@@ -229,7 +229,7 @@ class InsertTest(unittest.TestCase):
             if tool == "read_note":
                 if p not in self.notes:
                     raise A.ApoError("note not found")
-                return {"content": self.notes[p], "mtime": 1.0}
+                return {"content": self.notes[p], "modified": 1.0}
             if tool == "write_note":
                 self.notes[p] = args["content"]
             elif tool == "append_note":
@@ -274,7 +274,7 @@ class ReplaceFrontmatterTest(unittest.TestCase):
             self.calls.append((tool, args))
             if tool == "read_note":
                 if args.get("raw"):
-                    return {"content": self.note, "mtime": 1.0}
+                    return {"content": self.note, "modified": 1.0}
                 return {"content": A.strip_frontmatter(self.note)}
             if tool == "write_note":
                 self.note = args["content"]
@@ -302,7 +302,7 @@ class ReplaceFrontmatterTest(unittest.TestCase):
         self.assertTrue(args["ops"][0]["body_only"])
         self.assertEqual(args["ops"][0]["count"], "all")
         self.assertTrue(args["strict"])
-        self.assertEqual(args["expected_mtime"], 1.0)
+        self.assertEqual(args["expected_modified"], 1.0)
 
     def test_text_only_in_body_uses_engine_replace(self):
         self.ops.replace_text("n.md", "# Rain", "# Storm")

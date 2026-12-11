@@ -65,15 +65,6 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
             "fields": "frontmatter fields to merge (host copies)",
         },
     },
-    "memory_status": {
-        "description": (
-            "Deprecated alias of status (removed in 1.0)."
-        ),
-        "read_only": True,
-        "destructive": False,
-        "confirm_policy": None,
-        "parameters": {},
-    },
     "index_health": {
         "description": (
             "Per-vault index diagnostics: db/WAL file sizes on disk, row counts across "
@@ -106,20 +97,6 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
             "vault": "vault name (empty = all vaults for flush only)",
             "wait": "bool — rebuild only; block until a watcher-signaled rebuild completes (default false)",
             "timeout": "seconds — max time to wait when wait=true (default 30)",
-        },
-    },
-    "delete_note": {
-        "description": (
-            "Irreversible delete + index purge. Prefer patch_note place op to archives/. "
-            "Always requires confirm=true."
-        ),
-        "read_only": False,
-        "destructive": True,
-        "confirm_policy": "always",
-        "parameters": {
-            "path": "vault-relative note path (required)",
-            "expected_mtime": "mtime from the prior read/write; stale_write if the file changed since",
-            "vault": "vault name (default registry default)",
         },
     },
     "git_sync": {
@@ -170,7 +147,7 @@ def _capability_summary(name: str, meta: dict[str, Any]) -> dict[str, Any]:
 
 
 def _needs_confirm(name: str, parameters: dict[str, Any]) -> bool:
-    if name in ("delete_note", "lint_fix", "import_note"):
+    if name in ("lint_fix", "import_note"):
         return True
     if name == "vault_clone":
         return not bool(parameters.get("dry_run"))
@@ -198,7 +175,7 @@ def resolve_action(
 
     A nullable MCP default distinguishes omission from an explicit action.
     A caller that supplies ``name`` plus ``parameters`` and/or ``confirm``
-    (e.g. ``name="delete_note", parameters={...}, confirm=true``) clearly
+    (e.g. ``name="lint_fix", parameters={...}, confirm=true``) clearly
     intends to invoke that capability, not list the catalog — so that
     combination infers ``invoke``. An explicit ``action`` always wins, and
     every other omitted-action shape (including no arguments at all) keeps

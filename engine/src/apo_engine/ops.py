@@ -11,7 +11,7 @@ role modules, and every old name is re-exported here so ``ops.write_note``,
 - ``ops_admin``   watcher/index status, reindex, stats, index health, git sync
 - ``ops_guard``   mtime CAS checks, touch tracking, index enqueue, write finalization
 - ``ops_search``  search fan-out, filter_notes
-- ``ops_read``    read_note, expand_chunk, backlinks, graph, history
+- ``ops_read``    read_note, expand_chunk, graph, history
 - ``ops_mutate``  write_note, append_note, patch_note/patch_entry/patch_notes, table ops
 - ``ops_place``   place_note, move_note, send_note, delete_note
 - ``ops_vault``   vault_op and its lint sweep cache
@@ -109,6 +109,9 @@ from apo_engine.ops_common import (
     _load_bindings,
     _resolve_binding_and_rel,
     _stamp_qualified,
+    _multi_vault,
+    _drop_defaults,
+    _DEFAULT_REPLY_VALUES,
     _safe_resolve,
     _require_note_path,
     _mtime,
@@ -176,6 +179,7 @@ from apo_engine.ops_read import (
     _resolve_sibling,
     _table_from_file,
     _build_toc,
+    _compact_toc,
     _read_from_chunk,
     _attach_structured_table,
     _hints_first,
@@ -185,19 +189,17 @@ from apo_engine.ops_read import (
     _str_or_none,
     expand_chunk,
     _note_by_name,
-    backlinks,
     _unresolved_node,
-    _foreign_bindings,
-    _resolve_foreign,
-    _inbound_keys,
-    _foreign_inbound,
     graph_neighbors,
     _parse_history_bound,
+    _sidecar_milestones,
+    _link_commits,
+    _parse_when,
+    _history_hint,
     history,
 )
 from apo_engine.ops_mutate import (
     _blind_overwrite_refusal,
-    _mark_place,
     _join_warning,
     _write_atomic,
     _assemble_structured_note,
@@ -219,9 +221,8 @@ from apo_engine.ops_mutate import (
     patch_note,
     _PATCH_NOTES_MAX_ITEMS,
     _op_to_dict,
-    _all_place_ops,
-    _patch_entry,
-    _dispatch_place_op,
+    _has_place_op,
+    _place_removed,
     patch_entry,
     patch_notes,
 )

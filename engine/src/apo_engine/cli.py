@@ -432,6 +432,21 @@ def _cmd_contracts(args) -> int:
     return 0 if out.get("ok") else 1
 
 
+def _cmd_history(args) -> int:
+    """Move body history from living notes into sidecars: dry-run bundle, then --apply."""
+    from pathlib import Path as _P
+
+    from apo_engine import history_migrate
+
+    root = _P(args.vault_path).expanduser()
+    if args.apply:
+        out = history_migrate.apply_bundle(root, _P(args.bundle))
+    else:
+        out = history_migrate.write_bundle(root, args.folder, _P(args.bundle))
+    print(json.dumps(out, indent=2))
+    return 0 if out.get("ok") else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args_in = sys.argv[1:] if argv is None else list(argv)
     if args_in and args_in[0] in REMOTE_VERBS:
@@ -562,7 +577,7 @@ def main(argv: list[str] | None = None) -> int:
     pdoc.set_defaults(func=_cmd_doctor)
 
     pw = sub.add_parser("watch", help="watch vault + consume deferred queues (sole index writer)")
-    pw.add_argument("--interval", type=float, default=None, help="poll interval seconds (default from WATCH_INTERVAL)")
+    pw.add_argument("--interval", type=float, default=None, help="poll interval seconds (default from APO_WATCH_INTERVAL)")
     pw.add_argument("--poll-only", action="store_true", help="disable fsevents; poll on interval only")
     pw.set_defaults(func=_cmd_watch)
 
@@ -595,6 +610,15 @@ def main(argv: list[str] | None = None) -> int:
     pc.add_argument("--vault-path", required=True, help="vault root")
     pc.add_argument("--apply", action="store_true", help="rename (default: dry run)")
     pc.set_defaults(func=_cmd_contracts)
+
+    ph = sub.add_parser("history", help="history sidecars: migrate body history (review bundle, then --apply)")
+    ph.add_argument("action", choices=["migrate"])
+    ph.add_argument("--vault-path", required=True, help="vault root")
+    ph.add_argument("--folder", default="", help="vault-relative folder to scan (dry run)")
+    ph.add_argument("--bundle", required=True, help="review bundle directory, outside the vault")
+    ph.add_argument("--apply", action="store_true",
+                    help="write the reviewed bundle (default: dry run that writes the bundle)")
+    ph.set_defaults(func=_cmd_history)
 
     from . import okf_cli
 

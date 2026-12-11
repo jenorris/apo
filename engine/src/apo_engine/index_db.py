@@ -513,7 +513,7 @@ def _insert_pending_chunks(
     without a per-row lastrowid round-trip.
     """
     # Call-time import: retrieval imports this module at load time.
-    from .retrieval import _index_text_for_embedding
+    from .chunking import index_text
 
     valid = [(row, vec) for row, vec in zip(pending, vectors) if vec is not None]
     if not valid:
@@ -572,7 +572,7 @@ def _insert_pending_chunks(
         kind = (meta or {}).get("chunk_kind") or "section"
         # Window rows are vector-only: the parent section's FTS row already holds the
         # full text, so indexing it again would double-count keyword hits.
-        fts_rows.append((rid, "" if kind == "section_part" else _index_text_for_embedding(ctext, kind)))
+        fts_rows.append((rid, "" if kind == "section_part" else index_text(ctext, kind)))
     db.executemany(
         """INSERT INTO chunks(id, path, ord, heading, text, start_line, end_line, heading_level,
                                chunk_hash, content_hash, embedding, section_bytes,
@@ -1045,9 +1045,9 @@ def note_chunk_order(rel: str) -> list[dict]:
     """
     db = reader_connect()
     out: list[dict] = []
-    for heading, chash, hlevel, kind, sbytes, row_key in db.execute(
+    for heading, chash, hlevel, kind, sbytes, row_key, start_line in db.execute(
         """SELECT heading, chunk_hash, heading_level, COALESCE(chunk_kind,'section'),
-                  COALESCE(section_bytes, LENGTH(text)), COALESCE(row_key,'')
+                  COALESCE(section_bytes, LENGTH(text)), COALESCE(row_key,''), start_line
            FROM chunks WHERE path=? ORDER BY ord""",
         (rel,),
     ):
@@ -1059,6 +1059,7 @@ def note_chunk_order(rel: str) -> list[dict]:
                 "chunk_kind": kind or "section",
                 "section_bytes": int(sbytes or 0),
                 "row_key": row_key or "",
+                "start_line": int(start_line or 1),
             }
         )
     return out

@@ -21,13 +21,10 @@ from apo_engine import apo_admin as apo_admin_ops
 from apo_engine import config as apo_config
 from apo_engine import deferred as index_deferred
 from apo_engine import core as apo_core
-from apo_engine import deprecations
-from apo_engine import forward_compat as fc
 from apo_engine import ops as apo_ops
 from apo_engine import vaults as apo_vaults
 from apo_engine.mcp_auth import build_auth_provider_from_env
-from apo_engine.tool_aliases import ALIAS_TAG, TOOL_ALIASES
-from apo_engine.tool_aliases_middleware import AliasListingMiddleware
+from apo_engine.tool_aliases import RetiredToolMiddleware
 from apo_engine.mcp_instructions import MCP_INSTRUCTIONS as _MCP_INSTRUCTIONS
 from apo_engine.mcp_action_schemas import (
     VAULT_ACTION_FIELD_DESC,
@@ -99,7 +96,7 @@ def _runtime_config_path() -> Path:
         return Path(explicit).expanduser()
     # Per-collection override file so multiple server instances (one per vault
     # registration) never clobber each other through a shared runtime file.
-    coll = apo_config.env_alias("APO_RUNTIME_COLLECTION", "APO_COLLECTION")
+    coll = apo_config.env_renamed("APO_RUNTIME_COLLECTION", "APO_COLLECTION")
     base = Path.home() / ".apo"
     return base / (f"mcp-runtime.{coll}.json" if coll else "mcp-runtime.json")
 
@@ -126,22 +123,17 @@ def _pick(overrides: dict, key: str, default: str | None = None) -> str | None:
     return default
 
 
-def _pick_alias(
+def _pick_renamed(
     overrides: dict,
     canonical: str,
-    deprecated: str,
+    old: str,
     default: str | None = None,
 ) -> str | None:
-    """Resolve a canonical/deprecated runtime override pair."""
+    """Read ``canonical`` from runtime overrides, then the environment (``old``: pre-1.0 name)."""
+    if str(overrides.get(old) or "").strip():
+        raise VaultError(f"runtime config: {old} was renamed {canonical} in Apo 1.0")
     new = str(overrides.get(canonical) or "").strip()
-    old = str(overrides.get(deprecated) or "").strip()
-    if new and old and new != old:
-        raise VaultError(
-            f"runtime config conflict: {canonical} and deprecated {deprecated} differ"
-        )
-    if new or old:
-        return new or old
-    return apo_config.env_alias(canonical, deprecated, default or "") or default
+    return new or apo_config.env_renamed(canonical, old, default or "") or default
 
 
 def _load_deferred(collection: str) -> set[str]:
@@ -171,7 +163,7 @@ def _load_vaults() -> None:
     for name, b in bindings.items():
         coll = b.collection
         if name == default_name:
-            coll = _pick_alias(
+            coll = _pick_renamed(
                 overrides,
                 "APO_RUNTIME_COLLECTION",
                 "APO_COLLECTION",
@@ -247,6 +239,10 @@ from apo_engine.agent_validation import AgentValidationMiddleware  # noqa: E402
 import sys as _sys
 
 _sys.argv[:] = apo_vaults.apply_discovery_argv(_sys.argv)
+# --toolset core|full (else APO_MCP_TOOLSET); applied after every tool is registered.
+from apo_engine.toolset import apply_toolset, toolset_from_argv  # noqa: E402
+
+_TOOLSET_ARG, _sys.argv[:] = toolset_from_argv(_sys.argv)
 
 _load_vaults()
 
@@ -280,7 +276,7 @@ def _metrics_vault_for_args(args: dict[str, Any]) -> tuple[str, Path | None, str
         if dv is not None:
             return dv.name, dv.root, dv.collection
     root_s = os.environ.get("APO_NOTES_ROOT", "").strip()
-    coll = apo_config.env_alias("APO_RUNTIME_COLLECTION", "APO_COLLECTION") or key or "default"
+    coll = apo_config.env_renamed("APO_RUNTIME_COLLECTION", "APO_COLLECTION") or key or "default"
     return key, Path(root_s).expanduser() if root_s else None, coll
 
 
@@ -292,7 +288,7 @@ mcp.add_middleware(
     ToolMetricsMiddleware(vault_resolver=_metrics_vault_for_args)
 )
 # Between metrics and validation: metrics records the arguments the agent sent
-# (so alias use is counted); validation sees the coerced ones.
+# (so coercions are counted); validation sees the coerced ones.
 from apo_engine.arg_coercion_middleware import ArgCoercionMiddleware  # noqa: E402
 
 mcp.add_middleware(ArgCoercionMiddleware())
@@ -349,12 +345,12 @@ def _reload_config_sync() -> dict:
 
 
 def _delete_note_sync(
-    path: str, vault: str = "", expected_mtime: float | None = None
+    path: str, vault: str = "", expected_modified: float | None = None
 ) -> dict:
-    return apo_ops.delete_note(path, vault=vault, expected_mtime=expected_mtime)
+    return apo_ops.delete_note(path, vault=vault, expected_modified=expected_modified)
 
 
-def _memory_status_sync() -> dict:
+def _status_sync() -> dict:
     vaults: dict[str, Any] = {}
     for name, v in VAULTS.items():
         info: dict[str, Any] = {
@@ -374,10 +370,7 @@ def _memory_status_sync() -> dict:
             info["index"] = f"error: {e}"
         vaults[name] = info
 
-    from apo_engine import deprecations
-
     return {
-        "deprecated_env": dict(deprecations.DEPRECATED_ENV),
         "ok": True,
         "version": apo_version,
         "default_vault": DEFAULT_VAULT,
@@ -401,26 +394,10 @@ def _list_refs_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     return apo_ops.list_refs_op(vault=v, kind=kind)
 
 
-def _delete_note_admin(params: dict[str, Any], *, vault: str = "") -> dict:
-    path = params.get("path")
-    if not isinstance(path, str) or not path.strip():
-        return _err(error="bad_request", message="parameters.path string required")
-    v = vault or str(params.get("vault") or "")
-    expected = params.get("expected_mtime")
-    if expected is not None and (
-        isinstance(expected, bool) or not isinstance(expected, (int, float))
-    ):
-        return _err(error="bad_request", message="parameters.expected_mtime must be a number")
-    out = _delete_note_sync(path.strip(), vault=v, expected_mtime=expected)
-    from apo_engine import deprecations
-
-    return deprecations.mark(out, "apo_admin.delete_note", tool="apo_admin") if isinstance(out, dict) else out
-
-
 def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     """Delegates the actual mechanic to ``ops.reindex`` (shared with ``apo-engine index``);
     this wrapper only keeps the server's per-process ``VAULTS[...].deferred`` bookkeeping
-    (used by ``memory_status``) in sync with whichever queue got signaled/drained."""
+    (used by ``status``) in sync with whichever queue got signaled/drained."""
     mode = str(params.get("mode") or "flush").strip().lower()
     v_name = vault or str(params.get("vault") or "")
     if mode not in ("flush", "rebuild"):
@@ -451,16 +428,9 @@ def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     return out
 
 
-def _memory_status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
-    del vault
-    from apo_engine import deprecations
-
-    return deprecations.mark(_memory_status_sync(), "apo_admin.memory_status", tool="apo_admin")
-
-
 def _status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
     del vault
-    return _memory_status_sync()
+    return _status_sync()
 
 
 def _lint_fix_admin(params: dict[str, Any], *, vault: str = "") -> dict:
@@ -507,14 +477,12 @@ def _reload_config_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
 
 _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
     "reload_config": _reload_config_admin,
-    "memory_status": _memory_status_admin,
     "status": _status_admin,
     "lint_fix": _lint_fix_admin,
     "vault_clone": _vault_clone_admin,
     "import_note": _import_note_admin,
     "index_health": _index_health_admin,
     "reindex": _reindex_admin,
-    "delete_note": _delete_note_admin,
     "git_sync": _git_sync_admin,
     "list_refs": _list_refs_admin,
 }
@@ -526,13 +494,12 @@ _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
 
 
 _FM_HASH_DESC = (
-    "frontmatter_hash from a read: a frontmatter-only write proceeds when mtime is stale but this still matches."
+    "frontmatter_hash from a read: a frontmatter-only write proceeds when modified is stale but this still matches."
 )
 _BODY_HASH_DESC = "body_hash from a read: same, for body ops."
 _CONTENT_HASH_DESC = "content_hash from read_note(heading= or chunk_hash=): same, for that one section."
 
-_EXPECTED_MODIFIED_DESC = "modified (mtime) from your last read/write of this path. Stale → stale_write; re-read, retry."
-_EXPECTED_MTIME_DESC = "0.45 name of expected_modified (refused in 1.0)."
+_EXPECTED_MTIME_DESC = "modified from your last read/write of this path. Stale → stale_write; re-read, retry."
 
 _VAULT_REL_PATH_DESC = "Vault-relative path, or vault_id:rel (work:areas/x.md)."
 
@@ -542,7 +509,7 @@ _VAULT_ARG_DESC = "Vault id; omit when the path carries vault_id: or for the def
 
 _READ_NOTE_PATH_DESC = _VAULT_REL_PATH_DESC + " XOR with chunk_hash."
 _READ_NOTE_CHUNK_HASH_DESC = "Section anchor from search_notes hits (XOR with path)."
-_READ_NOTE_FORCE_DESC = "chunk_hash mode: return full section above preview threshold."
+_READ_NOTE_FORCE_DESC = "Return the full body or section past the preview threshold."
 _READ_NOTE_FIELDS_DESC = "Optional frontmatter projection; [] omits frontmatter key."
 _READ_NOTE_REF_DESC = (
     "Path mode only: read a git blob at this ref (branch/bookmark/OID) "
@@ -572,13 +539,9 @@ async def write_note(
         dict | None,
         Field(description="Properties as an object, e.g. {title, status, tags}. Use with content=; Apo writes the YAML fence."),
     ] = None,
-    expected_mtime: Annotated[
-        float | None,
-        Field(description=_EXPECTED_MTIME_DESC),
-    ] = None,
     expected_modified: Annotated[
         float | None,
-        Field(description=_EXPECTED_MODIFIED_DESC),
+        Field(description=_EXPECTED_MTIME_DESC),
     ] = None,
     expected_frontmatter_hash: Annotated[
         str | None,
@@ -592,27 +555,23 @@ async def write_note(
         str | None,
         Field(description=_CONTENT_HASH_DESC),
     ] = None,
-    overwrite: Annotated[bool, Field(description="Replace an existing note without expected_modified (1.0 requires one of the two).")] = False,
+    overwrite: Annotated[bool, Field(description="Replace an existing note without expected_modified (one of the two is required).")] = False,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Create or overwrite a note: frontmatter={...} for properties, content= for the markdown body. Prefer append_note / patch_note for edits."""
-    guard, refused, old_guard = fc.resolve_guard(expected_mtime, expected_modified)
-    if refused is not None:
-        return refused
-    out = await asyncio.to_thread(
+    return await asyncio.to_thread(
         apo_ops.write_note,
         path,
         content,
         sections=sections,
         frontmatter=frontmatter,
-        expected_mtime=guard,
+        expected_modified=expected_modified,
         expected_frontmatter_hash=expected_frontmatter_hash,
         expected_body_hash=expected_body_hash,
         expected_content_hash=expected_content_hash,
         vault=vault,
         overwrite=overwrite,
     )
-    return fc.finish_write(out, tool="write_note", used_old_guard=old_guard)
 
 
 @mcp.tool(annotations=_WRITE)
@@ -626,13 +585,9 @@ async def append_note(
     chunk_hash: str | None = None,
     position: Literal["end", "start"] = "end",
     create: bool = False,
-    expected_mtime: Annotated[
-        float | None,
-        Field(description=_EXPECTED_MTIME_DESC),
-    ] = None,
     expected_modified: Annotated[
         float | None,
-        Field(description=_EXPECTED_MODIFIED_DESC),
+        Field(description=_EXPECTED_MTIME_DESC),
     ] = None,
     expected_frontmatter_hash: Annotated[
         str | None,
@@ -649,10 +604,7 @@ async def append_note(
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Preferred add for prose. Use text=. Anchor: chunk_hash → heading → EOF. List/log item → patch_note add_item."""
-    guard, refused, old_guard = fc.resolve_guard(expected_mtime, expected_modified)
-    if refused is not None:
-        return refused
-    out = await asyncio.to_thread(
+    return await asyncio.to_thread(
         apo_ops.append_note,
         path,
         text,
@@ -660,35 +612,24 @@ async def append_note(
         chunk_hash=chunk_hash,
         position=position,
         create=create,
-        expected_mtime=guard,
+        expected_modified=expected_modified,
         expected_frontmatter_hash=expected_frontmatter_hash,
         expected_body_hash=expected_body_hash,
         expected_content_hash=expected_content_hash,
         vault=vault,
     )
-    return fc.finish_write(out, tool="append_note", used_old_guard=old_guard)
 
 
 @mcp.tool(annotations=_MUTATE)
 async def patch_note(
-    path: Annotated[
-        str,
-        Field(description=_VAULT_REL_PATH_DESC + " Omit for place-only ops."),
-    ] = "",
-    ops: Annotated[
-        list[PatchNoteOp] | None,
-        Field(description=OPS_FIELD_DESC),
-    ] = None,
-    strict: Annotated[bool | None, Field(description="All ops or none. Default: best-effort now, strict in 1.0.")] = None,
+    path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
+    ops: Annotated[list[PatchNoteOp], Field(description=OPS_FIELD_DESC)],
+    strict: Annotated[bool, Field(description="All ops or none (default). false: apply the ops that succeed.")] = True,
     dry_run: bool = False,
     verbose: bool = False,
-    expected_mtime: Annotated[
-        float | None,
-        Field(description=_EXPECTED_MTIME_DESC),
-    ] = None,
     expected_modified: Annotated[
         float | None,
-        Field(description=_EXPECTED_MODIFIED_DESC),
+        Field(description=_EXPECTED_MTIME_DESC),
     ] = None,
     expected_frontmatter_hash: Annotated[
         str | None,
@@ -704,11 +645,8 @@ async def patch_note(
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
-    """Mutate frontmatter/sections or place (ops place). path+ops or place-only ops."""
-    guard, refused, old_guard = fc.resolve_guard(expected_mtime, expected_modified)
-    if refused is not None:
-        return refused
-    out = await asyncio.to_thread(
+    """Edit one note's frontmatter, sections or text (ops). Move a note: move_note."""
+    return await asyncio.to_thread(
         apo_ops.patch_entry,
         path=path,
         ops=ops,
@@ -716,13 +654,12 @@ async def patch_note(
         strict=strict,
         dry_run=dry_run,
         verbose=verbose,
-        expected_mtime=guard,
+        expected_modified=expected_modified,
         expected_frontmatter_hash=expected_frontmatter_hash,
         expected_body_hash=expected_body_hash,
         expected_content_hash=expected_content_hash,
         vault=vault,
     )
-    return fc.finish_write(out, tool="patch_note", used_old_guard=old_guard)
 
 
 @mcp.tool(annotations=_WRITE)
@@ -730,72 +667,54 @@ async def move_note(
     src: str,
     dst: Annotated[str, Field(description="New path, same vault.")],
     overwrite: Annotated[bool, Field(description="Replace a note at dst.")] = False,
-    expected_mtime: Annotated[float | None, Field(description=_EXPECTED_MTIME_DESC)] = None,
-    expected_modified: Annotated[float | None, Field(description="src modified (mtime) from your last read.")] = None,
+    expected_modified: Annotated[float | None, Field(description="src modified from your last read.")] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Move or rename a note inside its vault (backlinks are not rewritten)."""
-    guard, refused, old_guard = fc.resolve_guard(expected_mtime, expected_modified)
-    if refused is not None:
-        return refused
-    out = await asyncio.to_thread(
-        apo_ops.move_note, src, dst, overwrite=overwrite, expected_mtime=guard, vault=vault
+    return await asyncio.to_thread(
+        apo_ops.move_note, src, dst, overwrite=overwrite, expected_modified=expected_modified, vault=vault
     )
-    return fc.finish_write(out, tool="move_note", used_old_guard=old_guard)
 
 
 @mcp.tool(annotations=_MUTATE)
 async def delete_note(
     path: str,
-    expected_mtime: Annotated[float | None, Field(description=_EXPECTED_MTIME_DESC)] = None,
-    expected_modified: Annotated[float | None, Field(description="modified (mtime) from your last read.")] = None,
+    expected_modified: Annotated[float | None, Field(description="modified from your last read.")] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Delete a note."""
-    guard, refused, old_guard = fc.resolve_guard(expected_mtime, expected_modified)
-    if refused is not None:
-        return refused
-    out = await asyncio.to_thread(_delete_note_sync, path, vault=vault, expected_mtime=guard)
-    return fc.finish_write(out, tool="delete_note", used_old_guard=old_guard)
+    return await asyncio.to_thread(_delete_note_sync, path, vault=vault, expected_modified=expected_modified)
 
 
 @mcp.tool(annotations=_MUTATE)
 async def patch_table(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     ops: Annotated[list[TablePatchOp], Field(description=TABLE_OPS_FIELD_DESC)],
-    strict: bool = False,
+    strict: bool = True,
     dry_run: bool = False,
     verbose: bool = False,
-    expected_mtime: Annotated[
+    expected_modified: Annotated[
         float | None,
         Field(description=_EXPECTED_MTIME_DESC),
     ] = None,
-    expected_modified: Annotated[
-        float | None,
-        Field(description=_EXPECTED_MODIFIED_DESC),
-    ] = None,
     expected_content_hash: Annotated[
         str | None,
-        Field(description="content_hash from read_note; a whole-note hash (or fresh expected_mtime) covers row ops."),
+        Field(description="content_hash from read_note; a whole-note hash (or fresh expected_modified) covers row ops."),
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """GFM table row/cell mutators. Anchor from search table_row hits or read_note(format=row)."""
-    guard, refused, old_guard = fc.resolve_guard(expected_mtime, expected_modified)
-    if refused is not None:
-        return refused
-    out = await asyncio.to_thread(
+    return await asyncio.to_thread(
         apo_ops.patch_note,
         path,
         ops,
         strict=strict,
         dry_run=dry_run,
         verbose=verbose,
-        expected_mtime=guard,
+        expected_modified=expected_modified,
         expected_content_hash=expected_content_hash,
         vault=vault,
     )
-    return fc.finish_write(out, tool="patch_table", used_old_guard=old_guard)
 
 
 ###############################################################################
@@ -825,7 +744,7 @@ async def read_note(
         Field(
             description=(
                 "Path mode: byte-exact file text (or line slice). "
-                "Default returns body only with frontmatter sidecar."
+                "Default returns the body, with frontmatter as a separate key."
             ),
         ),
     ] = False,
@@ -867,7 +786,7 @@ async def read_note(
     ref: Annotated[str, Field(description=_READ_NOTE_REF_DESC)] = "",
 ) -> dict:
     """Read by path or search hit chunk_hash. Search → read_note(chunk_hash=)."""
-    return fc.add_reply_twins(await asyncio.to_thread(
+    return await asyncio.to_thread(
         apo_ops.read_note,
         path,
         chunk_hash=chunk_hash,
@@ -885,7 +804,7 @@ async def read_note(
         siblings=siblings,
         lint=lint,
         ref=ref,
-    ))
+    )
 
 
 @mcp.tool(annotations=_RO)
@@ -1039,7 +958,7 @@ async def filter_notes(
         str,
         Field(
             description=(
-                "Catalog sort key. Default modified (file mtime; \"mtime\" is its 0.45 name). Pass a safe frontmatter key "
+                "Catalog sort key. Default modified. Pass a safe frontmatter key "
                 "(e.g. last_activity) for oldest/newest-by-field sweeps. "
                 "Missing values sort last. Response includes has_more."
             ),
@@ -1062,10 +981,7 @@ async def filter_notes(
     ] = "",
 ) -> dict:
     """Frontmatter catalog (no embeddings). Prefer where=; omit where or pass {} to list."""
-    old_sort = sort == "mtime"
-    if old_sort and deprecations.strict_mode():
-        return deprecations.refusal("filter_notes.sort_mtime")
-    out = await asyncio.to_thread(
+    return await asyncio.to_thread(
         apo_ops.filter_notes,
         where,
         folder=folder,
@@ -1073,28 +989,10 @@ async def filter_notes(
         vault=vault,
         offset=offset,
         fields=fields,
-        # 1.0 name of the file-mtime catalog column (as on develop).
-        sort="mtime" if sort == "modified" else sort,
+        sort=sort,
         order=order,
         ref=ref,
     )
-    if old_sort and isinstance(out, dict):
-        deprecations.mark(out, "filter_notes.sort_mtime", tool="filter_notes")
-    return out
-
-
-@mcp.tool(annotations=_RO)
-async def backlinks(
-    path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
-    limit: int = 100,
-    offset: int = 0,
-    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
-) -> dict:
-    """Inbound [[wiki-links]] to this path/stem/title. Removed in 1.0: use graph_neighbors(direction="in")."""
-    if deprecations.strict_mode():
-        return deprecations.refusal("mcp.backlinks")
-    out = await asyncio.to_thread(apo_ops.backlinks, path, limit=limit, offset=offset, vault=vault)
-    return deprecations.mark(out, "mcp.backlinks", tool="backlinks") if isinstance(out, dict) else out
 
 
 @mcp.tool(annotations=_RO)
@@ -1111,18 +1009,19 @@ async def history(
             description=(
                 _VAULT_REL_PATH_DESC
                 + " When set and the vault has an active git contract + .git, returns commits. "
-                "Empty → browse newest notes by mtime (optional folder=/since=/until=/preview=)."
+                "Also milestones: past values of a living note's facts. "
+                "Empty → browse newest notes by modified time (optional folder=/since=/until=/preview=)."
             ),
         ),
     ] = "",
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
     since: Annotated[
         str,
-        Field(description="Browse only: mtime lower bound (YYYY-MM-DD or ISO datetime, local time for date-only)."),
+        Field(description="Browse only: modified lower bound (YYYY-MM-DD or ISO datetime, local time for date-only)."),
     ] = "",
     until: Annotated[
         str,
-        Field(description="Browse only: mtime upper bound (YYYY-MM-DD = end of that local day, or ISO datetime)."),
+        Field(description="Browse only: modified upper bound (YYYY-MM-DD = end of that local day, or ISO datetime)."),
     ] = "",
     preview: Annotated[
         Literal["first", "last"],
@@ -1156,7 +1055,7 @@ async def history(
         ),
     ] = None,
 ) -> dict:
-    """Browse newest notes by mtime (digest filters), or file-level git history when path= is set."""
+    """Browse newest notes by modified time (digest filters), or file-level git history when path= is set."""
     return await asyncio.to_thread(
         apo_ops.history,
         limit=limit,
@@ -1175,7 +1074,7 @@ async def history(
 
 @mcp.tool(
     annotations={
-        "readOnlyHint": False,
+        "readOnlyHint": True,
         "destructiveHint": False,
         "idempotentHint": True,
         "openWorldHint": False,
@@ -1184,7 +1083,7 @@ async def history(
 async def vault(
     request: Annotated[VaultAction, Field(description=VAULT_ACTION_FIELD_DESC)],
 ) -> dict:
-    """Vault registry, contracts, desk projection, KPIs, corpus lint, system/ clone, link-graph export."""
+    """Vault registry, contracts, desk projection, KPIs, corpus lint, link-graph export. Read-only."""
     kwargs = request.model_dump(mode="python", exclude={"action"})
     return await asyncio.to_thread(apo_ops.vault_op, request.action, **kwargs)
 
@@ -1216,8 +1115,8 @@ async def apo_admin(
         bool,
         Field(
             description=(
-                "invoke: true for delete_note, reindex(mode=rebuild or force), "
-                "git_sync(run|pull|rebase)."
+                "invoke: true for lint_fix, import_note, vault_clone (not dry_run), "
+                "reindex(mode=rebuild or force), git_sync(run|pull|rebase)."
             ),
         ),
     ] = False,
@@ -1246,41 +1145,22 @@ async def apo_admin(
             handlers=_ADMIN_HANDLERS,
         )
     return _err(
-        error="bad_action",
+        error="bad_request",
         message="action must be list|describe|invoke",
     )
 
 
-###############################################################################
-# CLI-shaped aliases — same function object as the canonical ``*_note`` tool.
-###############################################################################
-
-_ALIAS_ANNOTATIONS = {
-    "write_note": _MUTATE,
-    "append_note": _WRITE,
-    "patch_note": _MUTATE,
-    "read_note": _RO,
-    "search_notes": _RO,
-    "filter_notes": _RO,
-}
-assert set(_ALIAS_ANNOTATIONS) == set(TOOL_ALIASES.values())
-
-for _alias, _canonical in TOOL_ALIASES.items():
-    _fn = globals()[_canonical]
-    mcp.tool(
-        _fn,
-        name=_alias,
-        description=f"{(_fn.__doc__ or '').strip()} Alias of {_canonical}.",
-        tags={ALIAS_TAG},
-        annotations=_ALIAS_ANNOTATIONS[_canonical],
-    )
-del _alias, _canonical, _fn
-
-mcp.add_middleware(AliasListingMiddleware())
+mcp.add_middleware(RetiredToolMiddleware())
 # Lean published schemas (nullable optionals collapse); validation is unchanged.
 from apo_engine.schema_slim import SchemaSlimMiddleware  # noqa: E402
 
 mcp.add_middleware(SchemaSlimMiddleware())
+# {ok: false} replies also set the MCP isError flag (1.0).
+from apo_engine.refusal_flag import RefusalFlagMiddleware  # noqa: E402
+
+mcp.add_middleware(RefusalFlagMiddleware())
+# Innermost list middleware (sees pre-slim schemas): published toolset, full by default.
+APO_MCP_TOOLSET = apply_toolset(mcp, _TOOLSET_ARG)
 
 
 ###############################################################################
@@ -1303,9 +1183,8 @@ def note_resource(vault: str, path: str) -> str:
 
 
 @mcp.resource("apo://vaults", mime_type="application/json")
-@mcp.resource("memory://vaults", mime_type="application/json")  # deprecated name; removed in 1.0
 def vaults_resource() -> dict:
-    """Registered vaults (roots, collections, top-level dirs) via memory://vaults."""
+    """Registered vaults (roots, collections, top-level dirs)."""
     return {
         "default_vault": DEFAULT_VAULT,
         "vaults": {

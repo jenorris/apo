@@ -176,7 +176,8 @@ def vault_op(
 ) -> dict[str, Any]:
     """Vault management: list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | clone | export | grammar.
 
-    Read-only except ``stats`` (habit KPI rollups) and ``clone`` (file copy). ``project`` returns
+    Read-only on the ``vault`` tool; ``clone`` and ``lint`` with ``fix`` run only through
+    ``apo_admin`` (``vault_clone``, ``lint_fix``). ``project`` returns
     desk ``body`` + ``guidance``; ``mode="full"`` (default) is the complete body, ``mode="index"``
     is a compact always-loaded pointer surface that tells the agent to call ``project`` again
     scoped to one vault (``vaults=[<id>]``) for that vault's full detail — see
@@ -224,8 +225,15 @@ def vault_op(
         "grammar",
     ):
         return _err(
-            error="bad_action",
+            error="bad_request",
             message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|types|clone|export|grammar",
+        )
+
+    if _route == "vault" and (act == "clone" or (act == "lint" and fix)):
+        what = "vault_clone" if act == "clone" else "lint_fix"
+        return _err(
+            error="moved_to_admin",
+            message=f"vault is read-only: use apo_admin(action=invoke, name={what}, confirm=true)",
         )
 
     if act == "export":
@@ -341,8 +349,7 @@ def vault_op(
             "action": "lint",
             "flaws": sliced,
             "counts_by_code": counts,
-            "total_flaws": len(merged_flaws),
-            "flaws_total": len(merged_flaws),  # same key as vault types; total_flaws kept for callers
+            "flaws_total": len(merged_flaws),
             "has_more": (off + len(sliced)) < len(merged_flaws),
             "offset": off,
             "limit": lim,
@@ -363,10 +370,6 @@ def vault_op(
             out["warning"] = "; ".join(warnings)
         if tips:
             out["tip"] = "; ".join(dict.fromkeys(tips))
-        if fix and _route == "vault":
-            from apo_engine import deprecations
-
-            deprecations.mark(out, "vault.lint_fix", tool="vault")
         return out
 
     if act == "grammar":
@@ -476,10 +479,6 @@ def vault_op(
             "copied": copied,
             "skipped_existing": skipped,
         }
-        if _route == "vault":
-            from apo_engine import deprecations
-
-            deprecations.mark(out, "vault.clone", tool="vault")
         return out
 
     try:

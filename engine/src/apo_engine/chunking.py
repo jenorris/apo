@@ -19,7 +19,7 @@ from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from functools import cmp_to_key
+from functools import cmp_to_key, lru_cache
 from itertools import islice
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -93,6 +93,31 @@ def _note_title(text: str, rel: str) -> str:
     return stem.replace("-", " ").replace("_", " ").strip()
 
 
+# A long note's H1 section holds the whole note, and one reindex cleans that text
+# twice (oversize check here, FTS row in _insert_pending_chunks): ~4 ms per 200 KB
+# each. Cache large inputs only, so short sections never pay the hash.
+_CLEAN_CACHE_MIN_CHARS = 16_384
+_index_text_cached = lru_cache(maxsize=4)(_index_text_for_embedding)
+
+
+def index_text(ctext: str, chunk_kind: str) -> str:
+    """``_index_text_for_embedding`` with a small cache for long inputs."""
+    if len(ctext) >= _CLEAN_CACHE_MIN_CHARS:
+        return _index_text_cached(ctext, chunk_kind)
+    return _index_text_for_embedding(ctext, chunk_kind)
+
+
+def _fits_uncleaned(ctext: str, budget: int) -> bool:
+    """True when ``ctext`` is within ``budget`` before and so after embed cleaning.
+
+    ``_index_text_for_embedding`` only deletes markdown syntax, except that a table
+    collapses to a marker that can be longer than a tiny table. No pipe means no
+    table, so a raw section within budget cannot clean to over budget. Lets
+    ``plan_section`` skip the regex pass for every short section of a long note.
+    """
+    return len(ctext) <= budget and "|" not in ctext
+
+
 def _markdown_chunk_rows(text: str, rel: str) -> list[tuple]:
     """Produce index rows for a markdown note: prose sections + table header/rows.
 
@@ -129,9 +154,9 @@ def _markdown_chunk_rows(text: str, rel: str) -> list[tuple]:
                 si,
                 config.EMBED_MAX_CHARS,
                 config.EMBED_WINDOW_OVERLAP,
-                lambda t: _index_text_for_embedding(t, "section"),
+                lambda t: index_text(t, "section"),
             )
-            if config.EMBED_MAX_CHARS > 0
+            if config.EMBED_MAX_CHARS > 0 and not _fits_uncleaned(ctext, config.EMBED_MAX_CHARS)
             else None
         )
         meta = {"embed_text": plan.embed_text} if plan else None
@@ -303,4 +328,4 @@ def compute_chunk_id(
     raw = f"markdown:{source}:{start_line}:{end_line}:{content_hash}:{model}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
-__owned__ = ['slice_lines', 'section_markdown', 'chunk_markdown', '_note_title', '_markdown_chunk_rows', '_mmd_chunk_rows', 'compute_chunk_id']
+__owned__ = ['_CLEAN_CACHE_MIN_CHARS', '_index_text_cached', 'index_text', '_fits_uncleaned', 'slice_lines', 'section_markdown', 'chunk_markdown', '_note_title', '_markdown_chunk_rows', '_mmd_chunk_rows', 'compute_chunk_id']

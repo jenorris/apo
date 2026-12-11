@@ -1,4 +1,4 @@
-"""Ops read surface: read_note, expand_chunk, backlinks, graph export/neighbors,
+"""Ops read surface: read_note, expand_chunk, graph export/neighbors,
 and history."""
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from apo_engine import (
     core,
     git_catalog,
     git_contract,
-    link_index,
     links,
     note_lint,
     search_contract,
@@ -40,6 +39,7 @@ from apo_engine.ops_common import (
     _stamp_qualified,
     OpsError,
 )
+from apo_engine import note_preview
 from apo_engine.ops_guard import _record_path_touch
 
 
@@ -59,11 +59,11 @@ def _build_toc_from_blob(text: str, file_bytes: int) -> dict[str, Any]:
                 "level": h.level,
                 "title": h.title,
                 "chunk_hash": None,
-                "chunk_kind": "section",
                 "section_bytes": len(section_text.encode("utf-8")),
+                "_line": h.line + 1,
             }
         )
-    return {"toc": toc, "file_bytes": file_bytes}
+    return {"toc": toc, "bytes": file_bytes}
 
 
 def _apply_read_frontmatter(
@@ -145,16 +145,47 @@ def _build_toc(rel: str, file_bytes: int) -> dict[str, Any]:
     for c in core.note_chunk_order(rel):
         if c["chunk_kind"] not in ("section", "table_header"):
             continue
-        toc.append(
-            {
-                "level": c["heading_level"],
-                "title": _short_title(c["heading"]) or c["heading"],
-                "chunk_hash": c["chunk_hash"],
-                "chunk_kind": c["chunk_kind"],
-                "section_bytes": c["section_bytes"],
-            }
-        )
-    return {"toc": toc, "file_bytes": file_bytes}
+        row = {
+            "level": c["heading_level"],
+            "title": _short_title(c["heading"]) or c["heading"],
+            "chunk_hash": c["chunk_hash"],
+            "section_bytes": c["section_bytes"],
+            "_line": c["start_line"],
+        }
+        if c["chunk_kind"] != "section":
+            row["chunk_kind"] = c["chunk_kind"]
+        toc.append(row)
+    return {"toc": toc, "bytes": file_bytes}
+
+
+_TOC_HEAD, _TOC_TAIL, _TOC_GROUP = 10, 20, 50
+
+
+def _compact_toc(out: dict[str, Any], start_line: int | None, end_line: int | None) -> dict[str, Any]:
+    """Page a long outline: keep the first and last entries, fold the middle into line-range groups.
+
+    A 655-heading thread log was a 56 KB outline, over a host's output cap. ``start_line`` /
+    ``end_line`` keep only headings in that line range (the next page, from ``toc_groups``).
+    """
+    lo, hi = start_line or 1, end_line or 10**9
+    entries = [e for e in out["toc"] if lo <= e["_line"] <= hi]
+    total = len(entries)
+    if total > max(config.TOC_MAX_ENTRIES, _TOC_HEAD + _TOC_TAIL):
+        middle = entries[_TOC_HEAD:-_TOC_TAIL]
+        groups = []
+        for i in range(0, len(middle), _TOC_GROUP):
+            block = middle[i : i + _TOC_GROUP]
+            nxt = middle[i + _TOC_GROUP] if i + _TOC_GROUP < len(middle) else entries[-_TOC_TAIL]
+            groups.append({"first": block[0]["title"], "last": block[-1]["title"], "count": len(block),
+                           "start_line": block[0]["_line"], "end_line": nxt["_line"] - 1})
+        out = {"tip": (f"{total} headings: showing the first {_TOC_HEAD} and last {_TOC_TAIL}. For the rest, "
+                       "read_note(path, mode=toc, start_line=, end_line=) with a toc_groups range"),
+               "toc_total": total, **out, "toc_groups": groups}
+        entries = entries[:_TOC_HEAD] + entries[-_TOC_TAIL:]
+    elif start_line is not None or end_line is not None:
+        out = {**out, "toc_total": total}
+    out["toc"] = [{k: v for k, v in e.items() if k != "_line"} for e in entries]
+    return out
 
 
 def _read_from_chunk(
@@ -284,7 +315,7 @@ def _read_from_chunk(
     if full.exists():
         file_text = full.read_text(encoding="utf-8")
         file_mtime = _mtime(full)
-        out_sec["mtime"] = file_mtime
+        out_sec["modified"] = file_mtime
         lines = normalize_lines(file_text)
         section = section_from_chunk(
             lines,
@@ -427,7 +458,7 @@ def _attach_structured_table(
 # Size hints an agent needs before it reads ``content``. Hosts cap tool output
 # (often at a few thousand characters), so a hint emitted after a long body is cut
 # off with the body's tail.
-_HINT_KEYS = ("tip", "preview_truncated", "truncated", "section_bytes", "file_bytes", "size")
+_HINT_KEYS = ("tip", "preview_truncated", "truncated", "section_bytes", "bytes", "size")
 
 
 def _hints_first(out: dict[str, Any]) -> dict[str, Any]:
@@ -553,19 +584,19 @@ def read_note(
     if mode == "toc" and heading is None:
         try:
             with vaults.bind(b):
-                toc_out = _build_toc(path_s, file_bytes)
+                toc_out = _compact_toc(_build_toc(path_s, file_bytes), start_line, end_line)
         except sqlite3.Error as e:
             if err := _sqlite_index_err(e):
                 return err
             raise
         toc_out.update({"ok": True, "path": path_s, "vault": b.name, "scope": "toc",
-                        "mtime": full.stat().st_mtime})
+                        "modified": full.stat().st_mtime})
         return _stamp_qualified(toc_out, vault=b.name, path=path_s)
     out: dict[str, Any] = {
         "ok": True,
         "path": path_s,
-        "mtime": full.stat().st_mtime,
-        "size": full.stat().st_size,
+        "modified": full.stat().st_mtime,
+        "bytes": full.stat().st_size,
         "vault": b.name,
     }
     try:
@@ -600,6 +631,7 @@ def read_note(
     out["end_line"] = shaped["end_line"]
     out["truncated"] = shaped["truncated"]
 
+    partial = False
     # Unified preview gate: a large heading-scoped section truncates like chunk mode
     # unless the caller passed force / max_chars / an explicit line range.
     if (
@@ -632,12 +664,32 @@ def read_note(
             f"note is {file_bytes} bytes — read_note(path, mode=toc) for a lean outline, "
             "then read_note(chunk_hash=) a section",
         )
+        if file_bytes > config.FILE_PREVIEW_BYTES and max_chars is None and not force and not lint:
+            preview = note_preview.build(out["content"], config.FILE_TIP_BYTES)
+            if preview is not None and preview.shown < preview.total:
+                end = "first" if preview.newest_first else "last"
+                out.update(content=preview.content, preview_truncated=True,
+                           sections_shown=preview.shown, sections_total=preview.total)
+                out["tip"] = (
+                    f"note is {file_bytes} bytes: showing the intro and the {end} {preview.shown} of "
+                    f"{preview.total} sections ({preview.titles[0]} … {preview.titles[-1]}). "
+                    "mode=toc for the outline, heading= or chunk_hash= for a section, force=true for "
+                    "the whole body (needed before write_note replaces it). append_note needs no read."
+                )
+                partial = True
+    hint = _history_hint(root, path_s, vault=b.name)
+    if hint:
+        out["tip"] = f"{out['tip']} | {hint}" if out.get("tip") else hint
 
+    if partial:
+        # A preview is no proof of the whole note: no modified, region hashes or read record.
+        out.pop("modified", None)
+        return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
     attach_region_hashes(out, text, heading=heading)
     _record_path_touch(
         b.name,
         path_s,
-        float(out["mtime"]),
+        float(out["modified"]),
         heading=heading,
         frontmatter_hash=out.get("frontmatter_hash"),
         body_hash=out.get("body_hash"),
@@ -700,7 +752,7 @@ def _read_note_at_ref(
 
     file_bytes = len(text.encode("utf-8"))
     if mode == "toc" and heading is None:
-        toc_out = _build_toc_from_blob(text, file_bytes)
+        toc_out = _compact_toc(_build_toc_from_blob(text, file_bytes), start_line, end_line)
         toc_out.update(
             {
                 "ok": True,
@@ -717,13 +769,13 @@ def _read_note_at_ref(
     out: dict[str, Any] = {
         "ok": True,
         "path": path_s,
-        "size": file_bytes,
+        "bytes": file_bytes,
         "vault": b.name,
         "source": "git_ref",
         "ref": resolved.ref,
         "tree_oid": resolved.tree_oid,
         # Tip commit unix time for display only — not a worktree FS mtime / CAS token.
-        "git_tip_mtime": resolved.tip_mtime,
+        "git_tip_modified": resolved.tip_mtime,
     }
     try:
         shaped = shape_note_read(
@@ -1008,151 +1060,14 @@ def _note_by_name(path: str, root: Path, full: Path) -> tuple[str, set[str], dic
     return found[0], keys, None
 
 
-def backlinks(path: str, *, limit: int = 100, offset: int = 0, vault: str = "") -> dict[str, Any]:
-    try:
-        b, path = _resolve_binding_and_rel(path, vault)
-        root = b.resolved().root
-        full = _safe_resolve(root, path)
-    except OpsError as e:
-        return _err(path=path, error=e.code, message=e.message)
-    except ValueError as e:
-        return _err(path=path, error="bad_path", message=str(e))
-    if offset < 0:
-        return _err(path=path, error="bad_request", message="offset must be >= 0")
-
-    with vaults.bind(b):
-        exclude_source, targets, refusal = _note_by_name(path, root, full)
-        if refusal:
-            return refusal
-        # Over-fetch one past the page for exact has_more.
-        rows = core.list_backlinks(
-            targets, exclude_source, limit + offset + 1, target_path=exclude_source or None
-        )
-        has_more = len(rows) > offset + limit
-        rows = rows[offset : offset + limit]
-        # Each linking note's title (index-cached frontmatter), so an agent can name the
-        # dependents without reading each one. Omitted when the note has no title.
-        titles: dict[str, str] = {}
-        for src in {r[0] for r in rows}:
-            t = core.frontmatter_field(src, "title")
-            if isinstance(t, str) and t.strip():
-                titles[src] = t.strip()
-    hits = [
-        {
-            "path": src,
-            "qualified_path": _qualified_path(b.name, src),
-            **({"title": titles[src]} if src in titles else {}),
-            "line": line,
-            "text": text,
-        }
-        for src, line, text in rows
-    ]
-    out_path = exclude_source or path  # the note a stem/title resolved to, when it did
-    out = {
-        "ok": True,
-        "target": out_path,
-        "total": len(hits),
-        "has_more": has_more,
-        "backlinks": hits,
-        "vault": b.name,
-    }
-    if offset:
-        out["offset"] = offset
-    return _stamp_qualified(out, vault=b.name, path=out_path)
-
-
 def _unresolved_node(row: dict[str, Any]) -> str:
     """Display id for a link target that is not an indexed note."""
     key = row["target_key"]
     if row["status"] == "external":
         return key
-    note = key if key.endswith(links.NOTE_SUFFIXES) else f"{key}.md"
     if row["status"] == "foreign" and row.get("target_vault"):
-        return f"{row['target_vault']}:{note}"
-    return note
-
-
-def _foreign_bindings(home: str) -> dict[str, vaults.VaultBinding]:
-    """Other registered vaults with an index on disk, by lowercase id (never creates an index)."""
-    try:
-        _default, bindings = vaults.load_bindings()
-    except (OSError, ValueError):
-        return {}
-    out: dict[str, vaults.VaultBinding] = {}
-    for name, ob in bindings.items():
-        if name == home:
-            continue
-        try:
-            if ob.resolved().index.is_file():
-                out[name.lower()] = ob
-        except OSError:
-            continue
-    return out
-
-
-def _resolve_foreign(ob: vaults.VaultBinding, key: str, cache: dict) -> tuple[str | None, str]:
-    """Resolve a foreign ``target_key`` in vault ``ob``: exact path, else unique stem/title."""
-    ck = (ob.name, key)
-    if ck in cache:
-        return cache[ck]
-    with vaults.bind(ob):
-        db = core.reader_connect()
-        if not core.links_ready(db):
-            res: tuple[str | None, str] = (None, "dangling")
-        else:
-            row = db.execute("SELECT MIN(path) FROM files WHERE link_key = ?", (key,)).fetchone()
-            if row and row[0]:
-                res = (row[0], "resolved")
-            elif "/" in key:
-                res = (None, "dangling")
-            else:
-                found = [r[0] for r in db.execute(
-                    "SELECT DISTINCT path FROM files WHERE link_stem = ? OR link_title = ? LIMIT 2",
-                    (key, key),
-                )]
-                res = (found[0], "resolved") if len(found) == 1 else (
-                    (None, "ambiguous") if found else (None, "dangling"))
-    cache[ck] = res
-    return res
-
-
-def _inbound_keys(node: str) -> list[str]:
-    """Keys another vault's foreign rows may use for ``node``: path, plus stem/title when unique here."""
-    key = links.link_key(node)
-    keys = {key}
-    db = core.reader_connect()
-    if not core.links_ready(db):
-        return sorted(keys)
-    names = {key.rsplit("/", 1)[-1]}
-    title = core.frontmatter_field(node, "title")
-    if isinstance(title, str) and title.strip():
-        names.add(title.strip().translate(links._ASCII_LOWER))
-    for name in names:
-        n = db.execute(
-            "SELECT COUNT(DISTINCT path) FROM files WHERE link_stem = ? OR link_title = ?", (name, name)
-        ).fetchone()[0]
-        if n == 1:
-            keys.add(name)
-    return sorted(keys)
-
-
-def _foreign_inbound(
-    ob: vaults.VaultBinding, home: str, keys: list[str], kinds: list[str], limit: int
-) -> list[dict[str, Any]]:
-    """Rows in vault ``ob`` that link into ``home`` with one of ``keys`` (read-only)."""
-    with vaults.bind(ob):
-        db = core.reader_connect()
-        if not core.links_ready(db) or not keys:
-            return []
-        params: list[Any] = [home.lower(), *keys]
-        sql = (
-            f"SELECT {link_index._LINK_COLS} FROM backlinks WHERE status = 'foreign' "
-            f"AND target_vault = ? AND target_key IN ({','.join('?' * len(keys))})"
-        )
-        sql += link_index._kinds_sql(kinds, params)
-        sql += " ORDER BY source, line LIMIT ?"
-        params.append(limit)
-        return [link_index._link_row(r) for r in db.execute(sql, params).fetchall()]
+        return f"{row['target_vault']}:{key}"
+    return key if key.endswith(links.NOTE_SUFFIXES) else f"{key}.md"
 
 
 def graph_neighbors(
@@ -1165,12 +1080,7 @@ def graph_neighbors(
     vault: str = "",
     kinds: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Index-backed link graph: inbound and/or outbound typed links (``kinds`` filters).
-
-    Cross-vault: ``foreign`` outlinks resolve in the target vault's index, and inbound
-    links from every other registered index fan in (read-only). Notes in another vault
-    are reported as ``vault:path`` and are not traversed further.
-    """
+    """Index-backed link graph: inbound and/or outbound typed links (``kinds`` filters)."""
     direction = (direction or "both").strip().lower()
     if direction not in {"in", "out", "both"}:
         return _err(error="bad_request", message="direction must be in|out|both")
@@ -1201,13 +1111,7 @@ def graph_neighbors(
     frontier: set[str] = {rel_md}
     visited: set[str] = set()
 
-    foreign = _foreign_bindings(b.name)
-    resolve_cache: dict = {}
-
-    def _edge(
-        src: str, dst: str, way: str, hop: int, row: dict[str, Any], *,
-        status: str | None = None, q_from: str | None = None, q_to: str | None = None,
-    ) -> None:
+    def _edge(src: str, dst: str, way: str, hop: int, row: dict[str, Any]) -> None:
         edges.append(
             {
                 "from": src,
@@ -1215,11 +1119,11 @@ def graph_neighbors(
                 "direction": way,
                 "hop": hop,
                 "kind": row["kind"],
-                "status": status or row["status"],
+                "status": row["status"],
                 "line": row["line"],
                 "text": row["text"],
-                "qualified_from": q_from or _qualified_path(b.name, src),
-                "qualified_to": q_to or _qualified_path(b.name, dst),
+                "qualified_from": _qualified_path(b.name, src),
+                "qualified_to": _qualified_path(b.name, dst),
             }
         )
 
@@ -1247,32 +1151,9 @@ def graph_neighbors(
                         seen_nodes.add(src)
                         if hop + 1 < depth:
                             next_frontier.add(src)
-                    if foreign:
-                        keys = _inbound_keys(node)
-                        for oname, ob in sorted(foreign.items()):
-                            for row in _foreign_inbound(ob, b.name, keys, kind_filter, limit * 2):
-                                src = f"{ob.name}:{row['source']}"
-                                edge_key = (src, "in", node, row["kind"])
-                                if edge_key in seen_edges:
-                                    continue
-                                seen_edges.add(edge_key)
-                                _edge(src, node, "in", hop + 1, row, status="resolved", q_from=src)
-                                seen_nodes.add(src)
 
                 if direction in {"out", "both"}:
                     for row in core.list_links(source=node, kinds=kind_filter, limit=limit * 2):
-                        ob = foreign.get((row.get("target_vault") or "").lower()) \
-                            if row["status"] == "foreign" else None
-                        if ob is not None:
-                            tpath, status = _resolve_foreign(ob, row["target_key"], resolve_cache)
-                            tgt = f"{ob.name}:{tpath}" if tpath else _unresolved_node(row)
-                            edge_key = (node, "out", tgt, row["kind"])
-                            if edge_key in seen_edges:
-                                continue
-                            seen_edges.add(edge_key)
-                            _edge(node, tgt, "out", hop + 1, row, status=status, q_to=tgt)
-                            seen_nodes.add(tgt)
-                            continue
                         tgt = row["target_path"] or _unresolved_node(row)
                         edge_key = (node, "out", tgt, row["kind"])
                         if edge_key in seen_edges:
@@ -1332,6 +1213,91 @@ def _parse_history_bound(
         )
 
 
+def _history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
+    """One line when the note has a history sidecar, so an agent can find past values.
+
+    B2 (docs/plans/1.0-history-sidecar.md §5): with the core toolset, agents that read a
+    current-state note did not look for ``history`` (it sits behind ``more_tools``).
+    The reply carries the hint; tool schemas stay unchanged.
+    """
+    from . import history_sidecar as hs
+
+    if not rel.lower().endswith(".md"):
+        return None
+    side = root / hs.sidecar_for(rel)
+    if not side.is_file():
+        return None
+    try:
+        n = len(hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"])
+    except (OSError, ValueError):  # SidecarError, bad UTF-8 and YAML limits are ValueErrors
+        return None
+    if not n:
+        return None
+    target = rel
+    if vault:
+        try:
+            from . import vaults
+
+            if vault != vaults.load_bindings()[0]:
+                target = f"{vault}:{rel}"
+        except Exception:  # noqa: BLE001 - the hint is best effort
+            pass
+    return f"{n} past change(s) to this note are recorded: history(path=\"{target}\") returns them with earlier values"
+
+
+def _parse_when(raw: Any) -> datetime | None:
+    try:
+        d = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.astimezone()
+
+
+def _link_commits(milestones: list[dict[str, Any]], commits: list[dict[str, str]]) -> None:
+    """Add ``commit_after``: the file's first commit at or after each milestone's date.
+
+    Read-time pairing, nothing stored: git-sync commits after the write, often in a
+    batch, so the first later commit is where the change landed. When the log window
+    (100 commits) starts after a milestone, that milestone gets nothing rather than a
+    wrong commit. ``read_note(path, ref=<commit_after>)`` reads the note as it was then.
+    """
+    dated = sorted(((d, c["hash"]) for c in commits if (d := _parse_when(c.get("date")))), key=lambda x: x[0])
+    if not dated:
+        return
+    window_full = len(commits) >= 100
+    for m in milestones:
+        when = _parse_when(m.get("date"))
+        if when is None or (window_full and when < dated[0][0]):
+            continue
+        nxt = next((h for d, h in dated if d >= when), None)
+        if nxt:
+            m["commit_after"] = nxt
+
+
+def _sidecar_milestones(root: Path, rel: str, limit: int) -> dict[str, Any]:
+    """``{"milestones": [...]}`` from ``<stem>.history.yaml`` (newest ``limit``, oldest first).
+
+    Empty dict when the note has no sidecar; ``milestones_error`` when it does not parse.
+    docs/contracts/history-sidecar.md.
+    """
+    from apo_engine import history_sidecar as _hs
+
+    if not _hs.has_sidecar(rel):
+        return {}
+    side = root / _hs.sidecar_for(rel)
+    if not side.is_file():
+        return {}
+    try:
+        ms = _hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"]
+    except (OSError, ValueError) as e:  # SidecarError or undecodable bytes
+        return {"milestones_error": f"{_hs.sidecar_for(rel)}: {e}"}
+    keep = ms[-limit:] if limit and limit > 0 else ms
+    out: dict[str, Any] = {"milestones": [{k: m[k] for k in m if m[k] not in (None, "")} for m in keep]}
+    if len(keep) < len(ms):
+        out["milestones_total"] = len(ms)
+    return out
+
+
 def history(
     *,
     limit: int = 10,
@@ -1350,19 +1316,21 @@ def history(
 
     - No ``path``: index-backed recent notes by mtime (optional since/until,
       preview=first|last, heading=, exclude=, fields=).
-    - With ``path`` + active git contract: ``source=git`` + commit list.
-    - With ``path`` but no git contract / no ``.git``: ``source=mtime`` metadata only.
+    - With ``path`` + active git contract: ``mode=git`` + commit list.
+    - With ``path`` but no git contract / no ``.git``: ``mode=modified`` metadata only.
+    - With ``path`` and a history sidecar: ``milestones`` too (the note's claim changes,
+      newest ``limit``, oldest first).
+    - ``path`` with a browse-only param is refused (``bad_request``).
     """
     folder_clean = ""
-    browse_only = bool(since or until or heading or exclude or fields or (preview or "first") != "first")
-
-    def _path_mode(out: dict[str, Any]) -> dict[str, Any]:
-        # With path= the browse-only params are ignored; say so (1.0 refuses them).
-        if browse_only and out.get("ok"):
-            from apo_engine import deprecations
-
-            deprecations.mark(out, "history.path_with_browse_params", tool="history")
-        return out
+    browse = [n for n, v in (("since", since), ("until", until), ("heading", heading), ("exclude", exclude),
+                             ("fields", fields), ("preview", (preview or "first") != "first")) if v]
+    if (path or "").strip() and browse:
+        return _err(
+            error="bad_request",
+            message=(f"history(path=) returns one note's git log and takes no {', '.join(browse)}; "
+                     "drop them, or browse without path"),
+        )
 
     try:
         if (path or "").strip():
@@ -1384,12 +1352,22 @@ def history(
             full = _safe_resolve(root, rel_path)
         except ValueError as e:
             return _err(path=rel_path, error="bad_path", message=str(e))
+        from apo_engine import history_sidecar as _hs
+
+        if _hs.is_sidecar(rel_path):
+            note = _hs.note_for(rel_path)
+            return _err(path=rel_path, error="bad_request", suggestions=[note],
+                        message=f"{rel_path} is a history sidecar; pass the note: history(path={note!r})")
         if not full.exists():
             return _err(path=rel_path, error="not_found", message=f"note not found: {rel_path}")
+        milestones = _sidecar_milestones(root, rel_path, limit)
 
         if git_contract.git_contract_active(root):
             try:
-                commits = git_contract.git_file_log(root, rel_path, limit=limit)
+                commits = git_contract.git_file_log(root, rel_path, limit=100)
+                if milestones.get("milestones"):
+                    _link_commits(milestones["milestones"], commits)
+                commits = commits[: max(1, min(int(limit or 10), 100))]
             except Exception as e:
                 return _err(
                     path=rel_path,
@@ -1397,12 +1375,13 @@ def history(
                     message=str(e),
                     vault=b.name,
                 )
-            return _path_mode(_stamp_qualified(
+            return (_stamp_qualified(
                 {
                     "ok": True,
                     "path": rel_path,
-                    "source": "git",
+                    "mode": "git",
                     "commits": commits,
+                    **milestones,
                     "vault": b.name,
                 },
                 vault=b.name,
@@ -1410,7 +1389,7 @@ def history(
             ))
 
         # No git contract: mtime + optional index first-line preview.
-        modified = datetime.fromtimestamp(full.stat().st_mtime).isoformat(timespec="seconds")
+        modified = full.stat().st_mtime
         preview_text = ""
         chunk_hash = ""
         chunk_heading = ""
@@ -1434,7 +1413,7 @@ def history(
                         (rel_path,),
                     ).fetchone()
                 if db_row:
-                    modified = datetime.fromtimestamp(db_row[0]).isoformat(timespec="seconds")
+                    modified = float(db_row[0])
                     preview_text = (db_row[1] or "").replace("\n", " ").strip()
                     chunk_hash = db_row[2] or ""
                     chunk_heading = db_row[3] or ""
@@ -1443,16 +1422,17 @@ def history(
         out_mtime: dict[str, Any] = {
             "ok": True,
             "path": rel_path,
-            "source": "mtime",
+            "mode": "modified",
             "modified": modified,
             "first_line": preview_text,
+            **milestones,
             "vault": b.name,
         }
         if chunk_hash:
             out_mtime["chunk_hash"] = chunk_hash
         if chunk_heading:
             out_mtime["heading"] = chunk_heading
-        return _path_mode(_stamp_qualified(out_mtime, vault=b.name, path=rel_path))
+        return (_stamp_qualified(out_mtime, vault=b.name, path=rel_path))
 
     # Browse mode
     since_ts, since_err = _parse_history_bound(since, end_of_day=False)
@@ -1512,7 +1492,7 @@ def history(
         note: dict[str, Any] = {
             "path": row["path"],
             "qualified_path": _qualified_path(b.name, row["path"]),
-            "modified": datetime.fromtimestamp(row["mtime"]).isoformat(timespec="seconds"),
+            "modified": float(row["mtime"]),
             "first_line": row.get("first_line") or "",
             "chunk_hash": row.get("chunk_hash") or "",
         }

@@ -118,7 +118,7 @@ def find_section(
         raise PatchError(
             "anchor_not_found",
             f"heading anchor required (got {heading!r}); "
-            "pass heading=\"Section title\" for section ops, or use append_eof / omit heading for EOF append",
+            "pass heading=\"Section title\" for section ops, or append_note without heading for EOF append",
         )
 
     if level is None:
@@ -418,7 +418,7 @@ def _strip_leading_anchor_heading(insert_lines: list[str], section_title: str) -
     """Drop a leading markdown heading that repeats the section anchor.
 
     MCP clients often pass ``heading="## Session log"`` *and* put the same
-    heading at the start of ``text``. Without this, append/prepend writes a
+    heading at the start of ``text``. Without this, append_note writes a
     duplicate ``## Session log`` into the section body.
     """
     if not insert_lines or not section_title:
@@ -457,8 +457,8 @@ def apply_append(
         section = find_section(lines, heading)
 
     if section is None:
-        # Bare prepend (position=start, no heading) → document body start after FM.
-        # Bare append / append_eof keep EOF. Headed prepend uses section.body_start below.
+        # Bare position=start (no heading) → document body start after FM.
+        # Bare position=end keeps EOF. Headed position=start uses section.body_start below.
         if position == "start":
             bounds = _frontmatter_bounds(lines)
             at = (bounds[1] + 1) if bounds else 0
@@ -532,13 +532,12 @@ def apply_replace_text(
     *,
     count: int | str = 1,
     scope_heading: str | None = None,
-    body_only: bool = False,
+    body_only: bool = True,
 ) -> tuple[list[str], str]:
     """Replace ``find`` exactly ``count`` times (``"all"``: every occurrence).
 
-    Scoped to a section with ``scope_heading``; otherwise the whole file, or only
-    the body with ``body_only``. An unscoped replace that changes frontmatter says
-    so in its detail (1.0 makes body-only the default).
+    Scoped to a section with ``scope_heading``; otherwise the note body, or the
+    whole file (frontmatter included) with ``body_only=False``.
     """
     if find == "":
         raise PatchError("invalid_op", "replace_text requires a non-empty find")
@@ -558,6 +557,9 @@ def apply_replace_text(
     segment = "\n".join(lines[lo:hi])
     occurrences = segment.count(find)
     if not occurrences:
+        if not scope_heading and body_only and find in "\n".join(lines[:lo]):
+            raise PatchError("match_not_found", f"text is only in the frontmatter (find={preview!r}): "
+                             "use set_field, or body_only=false to replace it there")
         hint = "read_note(path, heading=…)" if scope_heading else "read_note"
         raise PatchError("match_not_found", f"text not found in {where} (find={preview!r}); re-read with {hint} and retry")
     n = occurrences if count == "all" else count
@@ -566,12 +568,6 @@ def apply_replace_text(
     new_lines = segment.replace(find, replace, n).split("\n")
     merged = lines[:lo] + new_lines + lines[hi:]
     detail = f"replaced {n} occurrence(s)" + (f" in {scope_heading!r}" if scope_heading else "")
-    if not scope_heading and not body_only:
-        fm = _frontmatter_line_count(lines)
-        in_fm = "\n".join(lines[:fm]).count(find) if fm else 0
-        if in_fm and merged[:fm] != lines[:fm]:
-            detail += (f"; {min(in_fm, n)} in frontmatter (body_only=true leaves frontmatter alone; "
-                       "1.0 makes that the default)")
     return merged, detail
 
 
@@ -608,36 +604,13 @@ def _scope_heading_from_op(op: dict[str, Any]) -> str | None:
 
 
 def _target_heading_from_op(op: dict[str, Any]) -> str | None:
-    """Resolve section target from ``heading`` or ``target`` alias."""
+    """The section an op names (``heading``)."""
     heading = op.get("heading")
-    target = op.get("target")
-    if target is not None and heading is not None and str(target) != str(heading):
-        raise PatchError(
-            "invalid_op",
-            f"conflicting target and heading: {target!r} vs {heading!r}",
-        )
-    if heading is not None:
-        return str(heading)
-    if target is not None:
-        return str(target)
-    return None
+    return str(heading) if heading is not None else None
 
 
 def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
     kind = op.get("op")
-    if kind in ("append", "prepend"):
-        heading = _target_heading_from_op(op)
-        position = "start" if kind == "prepend" or op.get("position") == "start" else "end"
-        section = op.get("_section")
-        if section and isinstance(section, dict):
-            section = Section(**section)
-        return apply_append(
-            lines,
-            op.get("text", ""),
-            heading=heading,
-            section=section,
-            position=position,
-        )
     if kind == "set_field":
         field = op.get("field")
         if not field:
@@ -666,18 +639,16 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
             str(op.get("replace", "")),
             count=op.get("count", 1) if op.get("count", 1) == "all" else int(op.get("count", 1)),
             scope_heading=_scope_heading_from_op(op),
-            body_only=bool(op.get("body_only")),
+            body_only=op.get("body_only") is not False,
         )
     if kind == "replace_section":
         heading = _target_heading_from_op(op)
         if not heading:
             raise PatchError(
                 "invalid_op",
-                "replace_section requires heading or target (section title)",
+                "replace_section requires heading (section title)",
             )
         return apply_replace_section(lines, heading, str(op.get("text", "")))
-    if kind == "append_eof":
-        return apply_append(lines, op.get("text", ""), heading=None, section=None, position="end")
     if kind in ("add_item", "insert_after"):
         from .list_items import ListItemError, apply_add_item, apply_insert_after
 
@@ -700,13 +671,13 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
     raise PatchError(
         "invalid_op",
         f"unknown op {kind!r}; allowed: set_field, delete_field, replace_text, "
-        "replace_section, append, prepend, append_eof, add_item, insert_after",
+        "replace_section, add_item, insert_after (add prose with append_note)",
     )
 
 
 def _inexact_resolution(lines: list[str], op: dict[str, Any]) -> str | None:
     """``'## Title'`` when an additive op's heading matched only by its words."""
-    if op.get("op") not in ("append", "prepend", "add_item") or op.get("_section"):
+    if op.get("op") != "add_item" or op.get("_section"):
         return None
     try:
         heading = _target_heading_from_op(op)
@@ -717,6 +688,13 @@ def _inexact_resolution(lines: list[str], op: dict[str, Any]) -> str | None:
         return None  # apply_op raises the real error
     return None if sec.exact else f"{'#' * sec.level} {sec.title}"
 
+
+
+def _mark_rolled_back(results: list[dict[str, Any]]) -> None:
+    """Strict failure: ops that had applied were undone with the rest."""
+    for r in results:
+        if r.get("status") == "ok":
+            r["status"] = "rolled_back"
 
 def apply_patch(content: str, ops: list[dict[str, Any]], *, strict: bool = False) -> PatchResult:
     had_nl = content.endswith("\n")
@@ -733,18 +711,19 @@ def apply_patch(content: str, ops: list[dict[str, Any]], *, strict: bool = False
             resolved = _inexact_resolution(lines, op)
             lines, detail = apply_op(lines, op)
             added = max(0, len(lines) - before_len)
-            if op.get("op") in ("append", "prepend", "append_eof"):
+            if op.get("op") in ("add_item", "insert_after"):
                 lines_added += added
-            row: dict[str, Any] = {"op": i, "status": "ok", "detail": detail}
+            row: dict[str, Any] = {"op_index": i, "op": op.get("op"), "status": "ok", "detail": detail}
             if resolved:
                 row["resolved_heading"] = resolved
                 row["detail"] = f"{detail} (heading {_target_heading_from_op(op)!r} matched {resolved!r} by its words)"
             results.append(row)
             applied += 1
         except PatchError as e:
-            results.append({"op": i, "status": "error", "code": e.code, "message": e.message})
+            results.append({"op_index": i, "op": op.get("op"), "status": "error", "code": e.code, "message": e.message})
             all_suggestions.extend(e.suggestions)
             if strict:
+                _mark_rolled_back(results)
                 return PatchResult(
                     ok=False,
                     content=original,
@@ -760,7 +739,7 @@ def apply_patch(content: str, ops: list[dict[str, Any]], *, strict: bool = False
             content=original,
             applied=0,
             results=results,
-            error=next(({"op_index": r["op"], "code": r["code"], "message": r["message"]} for r in results if r["status"] == "error"), None),
+            error=next(({"op_index": r["op_index"], "code": r["code"], "message": r["message"]} for r in results if r["status"] == "error"), None),
             suggestions=all_suggestions,
         )
 
@@ -776,7 +755,7 @@ def apply_patch(content: str, ops: list[dict[str, Any]], *, strict: bool = False
         error=(
             next(
                 (
-                    {"op_index": r["op"], "code": r["code"], "message": r["message"]}
+                    {"op_index": r["op_index"], "code": r["code"], "message": r["message"]}
                     for r in results
                     if r["status"] == "error"
                 ),

@@ -4,9 +4,7 @@ Hosts that understand ``oneOf`` + ``discriminator`` get per-op required keys;
 others still see the Field description on the ``ops`` list.
 
 Role vocabulary (agent UX):
-- **target** — required identity of a section mutation (``replace_section``;
-  optional location for ``append`` / ``prepend``). Canonical wire key remains
-  ``heading``; ``target`` is an accepted alias.
+- **heading** — the section a section op acts on (``replace_section``).
 - **scope** — optional search bound for find/replace-style ops
   (``replace_text``). ``scope.heading`` is canonical; top-level ``heading``
   is an accepted alias (agent success rate).
@@ -69,8 +67,8 @@ class ReplaceTextOp(_OpBase):
     replace: str = ""
     count: int | Literal["all"] = 1
     scope: ReplaceTextScope | None = None
-    # Unscoped only: leave frontmatter alone (the 1.0 default).
-    body_only: bool = False
+    # Unscoped only. false: also replace inside frontmatter.
+    body_only: bool = True
     # Alias for scope.heading — agents often flatten "heading" to the top level.
     heading: str | None = None
     # Alias for scope.chunk_hash — search hit → scoped replace without re-read.
@@ -143,79 +141,15 @@ class ReplaceSectionOp(_OpBase):
     op: Literal["replace_section"]
     heading: str | None = None
     text: str = ""
-    # Alias for heading (target role).
-    target: str | None = None
     chunk_hash: str | None = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _alias_target_to_heading(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        target = data.get("target")
-        if target is None:
-            return data
-        heading = data.get("heading")
-        if heading is not None:
-            _conflict(str(target), str(heading), left="target", right="heading")
-        return {**data, "heading": target}
 
     @model_validator(mode="after")
     def _require_anchor(self) -> ReplaceSectionOp:
         if not (self.heading or self.chunk_hash):
             raise ValueError(
-                "replace_section requires heading|target or chunk_hash"
+                "replace_section requires heading or chunk_hash"
             )
         return self
-
-
-class AppendOp(_OpBase):
-    op: Literal["append"]
-    text: str
-    heading: str | None = None
-    target: str | None = None
-    chunk_hash: str | None = None
-    position: Literal["start", "end"] = "end"
-
-    @model_validator(mode="before")
-    @classmethod
-    def _alias_target_to_heading(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        target = data.get("target")
-        if target is None:
-            return data
-        heading = data.get("heading")
-        if heading is not None:
-            _conflict(str(target), str(heading), left="target", right="heading")
-        return {**data, "heading": target}
-
-
-class PrependOp(_OpBase):
-    op: Literal["prepend"]
-    text: str
-    heading: str | None = None
-    target: str | None = None
-    chunk_hash: str | None = None
-    position: Literal["start", "end"] = "start"
-
-    @model_validator(mode="before")
-    @classmethod
-    def _alias_target_to_heading(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        target = data.get("target")
-        if target is None:
-            return data
-        heading = data.get("heading")
-        if heading is not None:
-            _conflict(str(target), str(heading), left="target", right="heading")
-        return {**data, "heading": target}
-
-
-class AppendEofOp(_OpBase):
-    op: Literal["append_eof"]
-    text: str
 
 
 class AddItemOp(_OpBase):
@@ -233,15 +167,6 @@ class InsertAfterOp(_OpBase):
     op: Literal["insert_after"]
     after: str
     text: str
-
-
-class PlaceOp(_OpBase):
-    op: Literal["place"]
-    src: str
-    dst: str
-    overwrite: bool = False
-    fields: dict[str, Any] | None = None
-    allow_cross_vault: bool = False
 
 
 # --------------------------------------------------------------------------- #
@@ -304,12 +229,8 @@ PatchNoteOp = Annotated[
         DeleteFieldOp,
         ReplaceTextOp,
         ReplaceSectionOp,
-        AppendOp,
-        PrependOp,
-        AppendEofOp,
         AddItemOp,
         InsertAfterOp,
-        PlaceOp,
     ],
     Field(discriminator="op"),
 ]
@@ -332,12 +253,8 @@ PatchOp = Annotated[
         DeleteFieldOp,
         ReplaceTextOp,
         ReplaceSectionOp,
-        AppendOp,
-        PrependOp,
-        AppendEofOp,
         AddItemOp,
         InsertAfterOp,
-        PlaceOp,
         UpdateCellOp,
         UpdateRowOp,
         AppendRowOp,
@@ -355,11 +272,9 @@ TABLE_OPS = frozenset(
 OPS_FIELD_DESC = (
     "Note/section mutators; discriminated by op (table row ops → patch_table). "
     "Ops: set_field(field,value); delete_field(field); "
-    "replace_text(find,replace,count=1|all,body_only?,scope.heading|heading|chunk_hash); "
-    "replace_section(heading|chunk_hash,text; target=heading alias — use replace_text to rename headings); "
-    "append/prepend(text,heading|target|chunk_hash); append_eof(text); "
+    "replace_text(find,replace,count=1|all,scope.heading|heading|chunk_hash; body only unless body_only=false); "
+    "replace_section(heading|chunk_hash,text; use replace_text to rename headings); "
     "add_item(heading,item,position?): list/log item, date order kept; insert_after(after=line,text); "
-    "place(src,dst,overwrite?,fields?,allow_cross_vault?)=move/copy note. "
     "Prose add → append_note. One path per call."
 )
 
@@ -377,25 +292,25 @@ class PatchNotesItem(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    path: str = ""
+    path: str
     ops: Annotated[list[PatchOp], Field(description=OPS_FIELD_DESC)]
-    expected_mtime: float | None = Field(
+    expected_modified: float | None = Field(
         default=None,
         description=(
-            "Optimistic concurrency for this path: pass mtime from a prior read/write. "
+            "Optimistic concurrency for this path: pass modified from a prior read/write. "
             "On stale_write, re-read and retry that item (or pass matching region hashes)."
         ),
     )
     expected_frontmatter_hash: str | None = Field(
         default=None,
         description=(
-            "Allow FM-only ops when file mtime advanced but frontmatter bytes match."
+            "Allow FM-only ops when the file's modified time advanced but frontmatter bytes match."
         ),
     )
     expected_body_hash: str | None = Field(
         default=None,
         description=(
-            "Allow body/section ops when file mtime advanced but body bytes match."
+            "Allow body/section ops when the file's modified time advanced but body bytes match."
         ),
     )
     expected_content_hash: str | None = Field(
@@ -407,16 +322,9 @@ class PatchNotesItem(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _place_or_path(self) -> PatchNotesItem:
-        place_only = all(
-            (hasattr(op, "op") and op.op == "place")
-            or (isinstance(op, dict) and op.get("op") == "place")
-            for op in self.ops
-        )
-        if place_only:
-            return self
-        if not (self.path or "").strip():
-            raise ValueError("path required unless all ops are place")
+    def _require_path(self) -> PatchNotesItem:
+        if not self.path.strip():
+            raise ValueError("path required")
         return self
 
 
@@ -425,7 +333,6 @@ def normalize_op_dict(data: dict[str, Any]) -> dict[str, Any]:
 
     - replace_text: top-level ``heading`` → ``scope.heading``;
       top-level ``chunk_hash`` → ``scope.chunk_hash`` (resolved later in ops)
-    - replace_section / append / prepend: ``target`` → ``heading``
     Alias keys are stripped so apply_op sees one canonical shape.
     ``chunk_hash`` is kept until ``materialize_ops_chunk_hashes``.
     """
@@ -456,15 +363,6 @@ def normalize_op_dict(data: dict[str, Any]) -> dict[str, Any]:
             data["scope"] = cleaned
         else:
             data.pop("scope", None)
-        data.pop("target", None)
-
-    elif kind in ("replace_section", "append", "prepend"):
-        target = data.pop("target", None)
-        if target is not None:
-            heading = data.get("heading")
-            if heading is not None:
-                _conflict(str(target), str(heading), left="target", right="heading")
-            data["heading"] = target
 
     return data
 

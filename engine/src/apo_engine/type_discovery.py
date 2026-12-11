@@ -466,7 +466,7 @@ def discover_types(vault_root: Path, vault_name: str = "", *, dry_run: bool = Tr
                 links = _inbound(notes, n.rel)
                 ev.update(dst=dst, links=links)
                 moves.append({"src": n.rel, "dst": dst, **links})
-                op = {"tool": "patch_note", "ops": [{"op": "place", "src": n.rel, "dst": dst}]}
+                op = {"tool": "move_note", "src": n.rel, "dst": dst}
                 msg = (f"{tf} is {n.ntype} and the note fits the {n.ntype} notes in {dst_dir}/; "
                        f"moving it breaks {links['break']} link(s)")
             else:

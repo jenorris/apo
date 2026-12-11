@@ -24,7 +24,7 @@ overwrite, moves, deletes, frontmatter, tables, graph and admin; those are
 `apo-local` (in-process note verbs) and `apo-engine` (admin, plus raw MCP via
 `apo-engine call|tools`).
 
-Every write reads the note first, passes its mtime as `expected_mtime` (a
+Every write reads the note first, passes its mtime as `expected_modified` (a
 concurrent edit fails rather than being clobbered), reads it back, and prints
 the **actual** body diff (frontmatter bumps stripped), or `NO CHANGE`.
 

@@ -46,6 +46,7 @@ from .content import file_hash as _file_hash
 from .content import is_ignored as _is_ignored
 from .embeddings import _embed_commit_batch, embed
 from .index_db import (
+    _deserialize_vec,
     delete_vec_rows,
     _embed_and_store_pending,
     _embed_retry_backoff_active,
@@ -322,23 +323,169 @@ def _index_vault_impl(
     return stats
 
 
+def _delete_chunk_ids(db: sqlite3.Connection, ids: list[int]) -> None:
+    """Delete ``chunks`` rows by id with their ``vec_chunks`` and ``chunks_fts`` twins."""
+    if not ids:
+        return
+    qs = ",".join("?" * len(ids))
+    for tbl in ("vec_chunks", "chunks_fts"):
+        try:
+            if tbl == "vec_chunks":
+                delete_vec_rows(db, ids)
+            else:
+                db.execute(f"DELETE FROM {tbl} WHERE rowid IN ({qs})", ids)
+        except sqlite3.OperationalError as e:
+            # Only a missing table is fine. A locked/busy error must not fall
+            # through to the chunks delete and orphan the vec/fts rows.
+            if "no such table" not in str(e).lower():
+                raise
+    db.execute(f"DELETE FROM chunks WHERE id IN ({qs})", ids)
+
+
 def _delete_path(db: sqlite3.Connection, rel: str) -> None:
     ids = [r[0] for r in db.execute("SELECT id FROM chunks WHERE path=?", (rel,))]
-    if ids:
-        qs = ",".join("?" * len(ids))
-        for tbl in ("vec_chunks", "chunks_fts"):
-            try:
-                if tbl == "vec_chunks":
-                    delete_vec_rows(db, ids)
-                else:
-                    db.execute(f"DELETE FROM {tbl} WHERE rowid IN ({qs})", ids)
-            except sqlite3.OperationalError as e:
-                # Only a missing table is fine. A locked/busy error must not fall
-                # through to the chunks delete and orphan the vec/fts rows.
-                if "no such table" not in str(e).lower():
-                    raise
-        db.execute(f"DELETE FROM chunks WHERE id IN ({qs})", ids)
+    _delete_chunk_ids(db, ids)
     db.execute("DELETE FROM backlinks WHERE source=?", (rel,))
+
+
+# Row columns a kept chunk may change in place. ``text`` / ``content_hash`` /
+# ``chunk_kind`` / ``embedding`` are the match key, so they never change; the FTS row
+# derives from text and kind only, so it never changes either.
+_CHUNK_DIFF_COLS = (
+    "ord",
+    "heading",
+    "start_line",
+    "end_line",
+    "heading_level",
+    "chunk_hash",
+    "section_bytes",
+    "parent_chunk_hash",
+    "table_id",
+    "table_schema_hash",
+    "row_index",
+    "row_key",
+)
+
+
+@dataclass
+class _OldChunk:
+    id: int
+    key: tuple[str, str]  # (content_hash, chunk_kind)
+    has_vec: bool
+    vals: tuple
+
+
+@dataclass
+class _ChunkDiff:
+    delete_ids: list[int] = field(default_factory=list)
+    # (chunk id, new column values) for kept rows whose columns changed.
+    updates: list[tuple[int, tuple]] = field(default_factory=list)
+    # Indexes into the plan's pending rows that keep an existing row.
+    kept: set[int] = field(default_factory=set)
+
+
+def _old_chunk_rows(db: sqlite3.Connection, rel: str) -> list[_OldChunk]:
+    cols = ", ".join(_CHUNK_DIFF_COLS)
+    out: list[_OldChunk] = []
+    for row in db.execute(
+        "SELECT id, content_hash, CASE WHEN content_hash IS NULL THEN text END, "
+        f"COALESCE(chunk_kind, 'section'), embedding IS NOT NULL, {cols} "
+        "FROM chunks WHERE path=? ORDER BY ord",
+        (rel,),
+    ):
+        chash = row[1] or _content_hash(row[2] or "")
+        out.append(_OldChunk(id=row[0], key=(chash, row[3]), has_vec=bool(row[4]), vals=tuple(row[5:])))
+    return out
+
+
+def _pending_diff_vals(row: tuple) -> tuple:
+    """``_CHUNK_DIFF_COLS`` values for a pending row, as ``_insert_pending_chunks`` stores them."""
+    meta = row[10] if len(row) > 10 else None
+    meta = meta if isinstance(meta, dict) else {}
+    ctext = row[3]
+    section_bytes = row[9] if len(row) > 9 else len(ctext.encode("utf-8"))
+    return (
+        row[1],  # ord
+        row[2],  # heading
+        row[4],  # start_line
+        row[5],  # end_line
+        row[6],  # heading_level
+        row[7],  # chunk_hash
+        section_bytes,
+        meta.get("parent_chunk_hash"),
+        meta.get("table_id"),
+        meta.get("table_schema_hash"),
+        meta.get("row_index"),
+        meta.get("row_key"),
+    )
+
+
+def _old_vectors(
+    db: sqlite3.Connection, old: list[_OldChunk], wanted: set[str]
+) -> dict[str, list[float]]:
+    """Stored vectors for the body hashes in ``wanted`` (reuse for unmatched chunks).
+
+    Same reuse rule as ``_vectors_by_content_hash`` (by body hash, any kind), but reads
+    only the rows it needs instead of every vector in the note.
+    """
+    ids: dict[int, str] = {}
+    seen: set[str] = set()
+    for oc in old:
+        if oc.has_vec and oc.key[0] in wanted and oc.key[0] not in seen:
+            ids[oc.id] = oc.key[0]
+            seen.add(oc.key[0])
+    if not ids:
+        return {}
+    qs = ",".join("?" * len(ids))
+    return {
+        ids[cid]: _deserialize_vec(blob)
+        for cid, blob in db.execute(f"SELECT id, embedding FROM chunks WHERE id IN ({qs})", list(ids))
+    }
+
+
+def _diff_chunks(old: list[_OldChunk], pending: list[tuple]) -> _ChunkDiff:
+    """Match new chunks to existing rows by ``(content_hash, chunk_kind)``.
+
+    Duplicate keys pair up in ``ord`` order (old rows come sorted by ``ord``; pending
+    rows are in ``ord`` order). An old row without a stored embedding is never kept: its
+    text is re-embedded and stored as a new row, as before.
+    """
+    from .retrieval import _pending_chunk_kind
+
+    by_key: dict[tuple[str, str], list[_OldChunk]] = {}
+    for oc in old:
+        if oc.has_vec:
+            by_key.setdefault(oc.key, []).append(oc)
+    diff = _ChunkDiff()
+    used: set[int] = set()
+    for i, row in enumerate(pending):
+        bucket = by_key.get((row[8], _pending_chunk_kind(row)))
+        if not bucket:
+            continue
+        oc = bucket.pop(0)
+        used.add(oc.id)
+        diff.kept.add(i)
+        vals = _pending_diff_vals(row)
+        if vals != oc.vals:
+            diff.updates.append((oc.id, vals))
+    diff.delete_ids = [oc.id for oc in old if oc.id not in used]
+    return diff
+
+
+def _apply_chunk_diff(db: sqlite3.Connection, rel: str, diff: _ChunkDiff) -> None:
+    """Delete removed rows and rewrite kept rows' columns in place (no vec/FTS churn)."""
+    _delete_chunk_ids(db, diff.delete_ids)
+    db.execute("DELETE FROM backlinks WHERE source=?", (rel,))
+    if not diff.updates:
+        return
+    # chunks(path, ord) is UNIQUE: park moving rows on a negative ord (-id is unique)
+    # so a shift never collides with a row that has not moved yet.
+    db.executemany("UPDATE chunks SET ord = -id WHERE id = ?", [(cid,) for cid, _ in diff.updates])
+    sets = ", ".join(f"{c} = ?" for c in _CHUNK_DIFF_COLS)
+    db.executemany(
+        f"UPDATE chunks SET {sets} WHERE id = ?",
+        [(*vals, cid) for cid, vals in diff.updates],
+    )
 @dataclass
 class _EmbedDropPlan:
     mtime: float
@@ -512,8 +659,13 @@ def _index_files_impl(paths: list[Path] | set[Path], *, verbose: bool = False) -
     # Load reusable embeddings before any delete. Embed before the write
     # transaction so a crash during embed leaves the previous chunks in place.
     reuse: dict[str, dict[str, list[float]]] = {}
+    diffs: dict[str, _ChunkDiff] = {}
     for plan in active:
-        reuse[plan.rel] = _vectors_by_content_hash(db, plan.rel)
+        old_rows = _old_chunk_rows(db, plan.rel)
+        diff = _diff_chunks(old_rows, plan.pending)
+        diffs[plan.rel] = diff
+        wanted = {row[8] for i, row in enumerate(plan.pending) if i not in diff.kept}
+        reuse[plan.rel] = _old_vectors(db, old_rows, wanted)
 
     # Assign vectors: reuse by body hash, else queue for embed.
     all_pending: list[PendingChunk] = []
@@ -524,7 +676,11 @@ def _index_files_impl(paths: list[Path] | set[Path], *, verbose: bool = False) -
 
     for plan in active:
         by_hash = reuse.get(plan.rel, {})
-        for row in plan.pending:
+        kept = diffs[plan.rel].kept
+        for pi, row in enumerate(plan.pending):
+            if pi in kept:
+                # Row, vector and FTS entry stay in place (_apply_chunk_diff).
+                continue
             body_hash = row[8]
             slot = len(all_pending)
             all_pending.append(row)
@@ -564,7 +720,7 @@ def _index_files_impl(paths: list[Path] | set[Path], *, verbose: bool = False) -
         if plan.rel in dropped:
             continue
         prev = known.get(plan.rel)
-        _delete_path(db, plan.rel)
+        _apply_chunk_diff(db, plan.rel, diffs[plan.rel])
         if not (prev is not None and prev[1] == ""):
             db.execute("DELETE FROM files WHERE path=?", (plan.rel,))
         _insert_links(db, plan.rel, plan.links)

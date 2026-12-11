@@ -12,7 +12,6 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
 from apo_engine import config, tool_metrics
 from apo_engine.session_context import request_conversation_id
-from apo_engine.tool_aliases import canonical_tool
 
 
 def _tool_name(context: MiddlewareContext[Any]) -> str:
@@ -83,7 +82,8 @@ def _record_call(**kwargs: Any) -> None:
         pass
 
 
-_SKIP_METRICS_TOOLS = frozenset({"telemetry", "apo_admin"})
+# call_more (core toolset proxy): the tool it runs is recorded under its own name.
+_SKIP_METRICS_TOOLS = frozenset({"telemetry", "apo_admin", "call_more"})
 
 # vault_id, vault_root, collection (collection may be "" → fall back to process default)
 VaultResolve = tuple[str, Path | None, str]
@@ -104,7 +104,7 @@ class ToolMetricsMiddleware(Middleware):
         super().__init__()
         self.collection = (
             (collection or "").strip()
-            or config.env_alias("APO_RUNTIME_COLLECTION", "APO_COLLECTION")
+            or config.env_renamed("APO_RUNTIME_COLLECTION", "APO_COLLECTION")
             or "default"
         )
         self.default_vault_id = vault_id
@@ -134,14 +134,10 @@ class ToolMetricsMiddleware(Middleware):
         call_next: CallNext[Any, Any],
     ) -> Any:
         raw_name = _tool_name(context)
-        if raw_name and canonical_tool(raw_name) != raw_name:
-            from apo_engine import deprecations
-
-            deprecations.record("mcp.tool_alias", tool=raw_name, surface="mcp")
         if not tool_metrics.metrics_enabled():
             return await call_next(context)
 
-        tool = canonical_tool(raw_name) or "?"
+        tool = raw_name or "?"
         if tool in _SKIP_METRICS_TOOLS:
             return await call_next(context)
 

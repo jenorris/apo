@@ -74,23 +74,7 @@ class VaultLintRequest(_ActionBase):
     folder: str = ""
     limit: int | None = 50
     offset: int = 0
-    fix: Annotated[
-        bool,
-        Field(description="Apply every auto-fix (whitespace, block spacing, wikilink .md, table pipes, YAML quoting) in place; needs confirm=true."),
-    ] = False
-    confirm: bool = False
     known_skills: list[str] | None = None
-
-
-class VaultCloneRequest(_ActionBase):
-    action: Literal["clone"]
-    vault: str = ""
-    to: Annotated[str, Field(description="Destination vault id (must exist).")] = ""
-    dry_run: bool = False
-    confirm: Annotated[
-        bool,
-        Field(description="Required true for a real clone because it copies system/."),
-    ] = False
 
 
 class VaultOkfDryRunRequest(_ActionBase):
@@ -133,7 +117,6 @@ VaultAction = Annotated[
         VaultProjectRequest,
         VaultStatsRequest,
         VaultLintRequest,
-        VaultCloneRequest,
         VaultOkfDryRunRequest,
         VaultTypesRequest,
         VaultExportRequest,
@@ -143,6 +126,6 @@ VaultAction = Annotated[
 ]
 
 VAULT_ACTION_FIELD_DESC = (
-    "list | contracts | describe | merge | project | stats | lint | clone | okf_dry_run | types | export | grammar — "
+    "list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | export | grammar — "
     "each variant lists only its own params."
 )

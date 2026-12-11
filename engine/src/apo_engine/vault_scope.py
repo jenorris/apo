@@ -12,7 +12,7 @@ vaults, whatever its prompt says:
   multi-vault ``vault`` actions, its whole scope) instead of the server default;
 - ``apo_admin`` and any tool this middleware doesn't know are refused, and
   hidden from ``tools/list``;
-- ``memory://vaults`` lists only in-scope vaults.
+- ``apo://vaults`` lists only in-scope vaults.
 
 Unscoped callers (no token, or a token without ``vaults``) pass through
 untouched, so stdio, the loopback instance and existing clients are unaffected.
@@ -27,12 +27,11 @@ from fastmcp.exceptions import ResourceError, ToolError
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
-from apo_engine.tool_aliases import canonical_tool
 
 # Tools that take a top-level ``vault=`` (and maybe ``vaults=``/prefixed paths).
 VAULT_ARG_TOOLS = frozenset({
     "write_note", "append_note", "patch_note", "patch_table", "read_note",
-    "search_notes", "graph_neighbors", "filter_notes", "backlinks", "history",
+    "search_notes", "graph_neighbors", "filter_notes", "history",
 })
 # ``vault`` tool actions whose request takes ``vaults=[...]`` rather than one vault.
 MULTI_VAULT_ACTIONS = frozenset({"list", "merge", "project"})
@@ -87,17 +86,10 @@ class VaultScopeMiddleware(Middleware):
         for op in args.get("ops") or []:
             if not isinstance(op, dict):
                 continue
-            op_name = str(op.get("op") or "").strip().lower()
             for key in ("src", "dst", "path", "to"):
                 raw = op.get(key)
                 if not isinstance(raw, str) or not raw.strip():
                     continue
-                if op_name == "place" and key in ("src", "dst"):
-                    text = raw.strip()
-                    if text.startswith("~") or text.startswith("/") or (len(text) > 2 and text[1] == ":"):
-                        raise ToolError(
-                            "vault_out_of_scope: place src and dst must name a vault, not a host path"
-                        )
                 if (v := self._prefixed_vault(raw)) is not None:
                     named.add(v)
         for f in args.get("folders") or []:
@@ -112,7 +104,7 @@ class VaultScopeMiddleware(Middleware):
         if scope is None:
             return await call_next(context)
         allowed, default = scope
-        name = canonical_tool(context.message.name)
+        name = context.message.name
         args = dict(context.message.arguments or {})
 
         if name in DENIED_TOOLS:
@@ -146,7 +138,7 @@ class VaultScopeMiddleware(Middleware):
             return tools
         return [
             t for t in tools
-            if canonical_tool(t.name) in VAULT_ARG_TOOLS or t.name == "vault"
+            if t.name in VAULT_ARG_TOOLS or t.name == "vault"
         ]
 
     async def on_read_resource(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:
@@ -160,7 +152,7 @@ class VaultScopeMiddleware(Middleware):
             if vault not in allowed:
                 raise ResourceError(f"vault_out_of_scope: {vault}")
             return await call_next(context)
-        if uri == "memory://vaults":
+        if uri == "apo://vaults":
             return await call_next(context)  # filtered by the resource itself
         raise ResourceError(f"vault_out_of_scope: {uri} is not available to vault-scoped clients")
 

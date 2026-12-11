@@ -417,13 +417,10 @@ def evaluate_path(
                 "set_fields": _set_fields_evidence(data),
             },
             "remediation": "llm",
-            "suggested_op": {
-                "tool": "patch_note",
-                "ops": [{"op": "place", "src": rel, "dst": dst}],
-            },
+            "suggested_op": {"tool": "move_note", "src": rel, "dst": dst},
             "message": (
                 "eligible for archive except open todos; resolve todos, "
-                "then set_field on src then place"
+                "then set_field on src, then move_note"
             ),
         }
 
@@ -438,13 +435,10 @@ def evaluate_path(
             "set_fields": _set_fields_evidence(data),
         },
         "remediation": "llm",
-        "suggested_op": {
-            "tool": "patch_note",
-            "ops": [{"op": "place", "src": rel, "dst": dst}],
-        },
+        "suggested_op": {"tool": "move_note", "src": rel, "dst": dst},
         "message": (
             f"eligible for archive (idle + status {status_raw}); "
-            "set_field on src then place"
+            "set_field on src, then move_note"
         ),
     }
 

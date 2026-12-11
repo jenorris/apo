@@ -7,6 +7,10 @@
 - ``dated_lists``: oldest_first | newest_first, the default direction for a
   dated list too short to tell (else the contract's top-level ``dated_lists``,
   else oldest_first).
+- ``class``: living | record, for history sidecars (``class_for``); a path
+  rule's ``class`` (optionally limited by ``types``) applies to types that are
+  not records. ``history_fields``: the keys whose change stamps a
+  milestone on a living note (``history_fields``).
 """
 from __future__ import annotations
 
@@ -52,6 +56,53 @@ def profile_for(root: Path | None, content: str) -> tuple[str | None, dict[str, 
     okf_type = fm.get(c.type_field) or fm.get(c.legacy_type_field)
     prof = (c.type_profiles or {}).get(okf_type) if okf_type else None
     return okf_type, (prof if isinstance(prof, dict) else {}), c
+
+
+def class_for(root: Path | None, rel: str, content: str) -> str | None:
+    """History-sidecar class of a note: ``living``, ``record`` or None (no class).
+
+    1. A type whose profile says ``class: record`` is always a record.
+    2. Else the first path rule that matches ``rel``, sets ``class`` and, when it
+       lists ``types``, lists the note's type (a missing type counts as the
+       contract's ``default_okf_type``; case-insensitive).
+    3. Else the type profile's ``class``.
+    No contract, a sidecar path, or an unknown value: None.
+    docs/contracts/history-sidecar.md.
+    """
+    return class_for_fm(_contract(root), rel, frontmatter_of(content))
+
+
+def class_for_fm(c: Any, rel: str, fm: dict[str, Any]) -> str | None:
+    """``class_for`` on an already-parsed frontmatter mapping and loaded contract."""
+    from .note_format import HISTORY_SIDECAR_GLOB
+    from .okf.contract import NOTE_CLASSES, path_glob_match
+
+    rel = (rel or "").replace("\\", "/").lstrip("/")
+    if c is None or rel.endswith(HISTORY_SIDECAR_GLOB.lstrip("*")):
+        return None
+    okf_type = fm.get(c.type_field) or fm.get(c.legacy_type_field)
+    prof = (c.type_profiles or {}).get(okf_type) if okf_type else None
+    prof = prof if isinstance(prof, dict) else {}
+    type_cls = str(prof.get("class") or "").strip().lower()
+    if type_cls == "record":
+        return "record"
+    note_type = str(okf_type or c.default_okf_type or "").lower()
+    for rule in c.path_rules if rel else ():
+        if not rule.note_class or not path_glob_match(rel, rule.match):
+            continue
+        if rule.class_types and note_type not in {t.lower() for t in rule.class_types}:
+            continue
+        return rule.note_class
+    return type_cls if type_cls in NOTE_CLASSES else None
+
+
+def history_fields(root: Path | None, content: str) -> list[str] | None:
+    """Frontmatter keys whose change stamps a milestone; None = every non-engine key."""
+    _, prof, _ = profile_for(root, content)
+    raw = prof.get("history_fields")
+    if not isinstance(raw, list):
+        return None
+    return [str(x) for x in raw if isinstance(x, str) and x.strip()]
 
 
 def default_order(root: Path | None, content: str) -> tuple[str, str]:

@@ -16,7 +16,7 @@ from typing import Any
 
 import yaml
 
-from apo_engine.config import env_alias
+from apo_engine.config import env_renamed
 
 # Compiled glob patterns for path_rules (``**`` support on Py < 3.13).
 _GLOB_RE_CACHE: dict[str, re.Pattern[str]] = {}
@@ -96,6 +96,8 @@ def match_rule(contract: OkfContract, rel_path: str) -> PathRule | None:
     rel = rel_path.replace("\\", "/").lstrip("/")
     path = PurePosixPath(rel)
     for rule in contract.path_rules:
+        if rule.class_only:
+            continue
         if path_glob_match(rel, rule.match):
             return rule
     name = path.name
@@ -115,8 +117,14 @@ class PathRule:
     notes: str = ""
     # Extra (key, kind) link fields for notes this rule matches — extends the top level.
     link_fields: list[tuple[str, str]] = field(default_factory=list)
-    # key → (under, folder_note) for this rule's folder-scoped link fields.
-    link_scopes: dict[str, tuple[str, str | None]] = field(default_factory=dict)
+    # History-sidecar class for notes this rule matches (``class:`` in YAML):
+    # living | record | None. See type_profiles.class_for for precedence.
+    note_class: str | None = None
+    # ``types:`` — okf_types the class applies to (case-insensitive). Empty = any type.
+    class_types: list[str] = field(default_factory=list)
+    # A rule with only match/class/types/notes sets a class and nothing else, so
+    # match_rule skips it: it must not shadow enforcement rules for the same paths.
+    class_only: bool = False
 
 
 @dataclass
@@ -159,10 +167,6 @@ class OkfContract:
     #: Frontmatter fields that are links, as (fm_path key, edge kind). None = the
     #: engine defaults (links.DEFAULT_LINK_FIELDS); [] = no frontmatter links.
     link_fields: list[tuple[str, str]] | None = None
-    #: Folder-scoped link fields: key → (``under`` prefix, optional ``folder_note``
-    #: stem). A plain id resolves only to a note under ``under`` whose stem is the
-    #: id, or to ``<id>/<folder_note>``.
-    link_scopes: dict[str, tuple[str, str | None]] = field(default_factory=dict)
 
 
 def utc_now() -> str:
@@ -173,18 +177,12 @@ def resolve_contract_path(vault_root: Path, explicit: str | None = None) -> Path
     if explicit is None:
         from apo_engine.vault_contracts import single_vault_override
 
-        explicit = single_vault_override(env_alias("APO_OKF_CONTRACT", "APO_OKF_PROFILE"))
+        explicit = single_vault_override(env_renamed("APO_OKF_CONTRACT", "APO_OKF_PROFILE"))
     if explicit:
         p = Path(explicit).expanduser()
         return p if p.is_file() else None
     names = ("okf-contract.yaml", "okf-contract.schema.yaml", "okf-profile.schema.yaml")
-    from apo_engine.vault_contracts import _overlay_dir
-
-    overlay = _overlay_dir(vault_root)
-    bases = [vault_root / "system" / "contracts", vault_root / "system" / "config"]
-    if overlay is not None:
-        bases.insert(0, overlay)  # overlay wins per file
-    for base in bases:
+    for base in (vault_root / "system" / "contracts", vault_root / "system" / "config"):
         for name in names:
             candidate = base / name
             if candidate.is_file():
@@ -286,6 +284,19 @@ def load_contract(path: Path) -> OkfContract:
     return parse_contract(data, path=path).normalized
 
 
+# History-sidecar classes (docs/contracts/history-sidecar.md).
+NOTE_CLASSES = ("living", "record")
+
+
+_CLASS_ONLY_KEYS = frozenset({"match", "class", "types", "notes"})
+
+
+def _note_class(raw: Any) -> str | None:
+    """``living`` / ``record``, else None (unknown values are a check finding, not a class)."""
+    text = str(raw).strip().lower() if raw is not None else ""
+    return text if text in NOTE_CLASSES else None
+
+
 def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
     rules: list[PathRule] = []
     for raw in data.get("path_rules") or []:
@@ -302,7 +313,10 @@ def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
                 required_fields=[str(x) for x in req],
                 notes=str(raw.get("notes") or ""),
                 link_fields=parse_link_fields(raw.get("link_fields")) or [],
-                link_scopes=parse_link_scopes(raw.get("link_fields")),
+                note_class=_note_class(raw.get("class")),
+                class_types=[str(x) for x in (raw.get("types") or []) if isinstance(x, str) and x.strip()]
+                if isinstance(raw.get("types"), list) else [],
+                class_only="class" in raw and set(raw) <= _CLASS_ONLY_KEYS,
             )
         )
 
@@ -341,7 +355,6 @@ def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
         path_rules=rules,
         legacy_type_map={str(k): str(v) for k, v in legacy.items()},
         link_fields=parse_link_fields(data.get("link_fields")),
-        link_scopes=parse_link_scopes(data.get("link_fields")),
         type_profiles=tp,
         dated_lists=dl,
     )
@@ -380,60 +393,6 @@ def parse_link_fields(raw: Any) -> list[tuple[str, str]] | None:
     return out
 
 
-def _scope_under(raw: Any) -> str | None:
-    """``under`` → normalized ``dir/`` prefix (lowercase), or None when invalid."""
-    if not isinstance(raw, str):
-        return None
-    v = raw.strip().replace("\\", "/").strip("/")
-    if not v or v.startswith(".") or "/../" in f"/{v}/" or "*" in v:
-        return None
-    return v.translate(_ASCII_LOWER) + "/"
-
-
-def _scope_note(raw: Any) -> str | None | bool:
-    """``folder_note`` → lowercase stem, None when absent, False when invalid."""
-    if raw is None:
-        return None
-    if not isinstance(raw, str):
-        return False
-    from apo_engine import links
-
-    v = raw.strip()
-    return v.lower() if v and links.is_kind_slug(v.lower()) and v == v.strip() and " " not in v else False
-
-
-_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
-
-
-def parse_link_scopes(raw: Any) -> dict[str, tuple[str, str | None]]:
-    """Folder-scoped entries of a ``link_fields`` list → {key: (under, folder_note)}."""
-    out: dict[str, tuple[str, str | None]] = {}
-    if not isinstance(raw, list):
-        return out
-    for item in raw:
-        if not isinstance(item, dict) or "under" not in item:
-            continue
-        entry = _link_field_entry(item)
-        under = _scope_under(item.get("under"))
-        note = _scope_note(item.get("folder_note"))
-        if entry is None or under is None or note is False:
-            continue
-        out.setdefault(entry[0], (under, note))
-    return out
-
-
-def link_scopes_for(contract: OkfContract | None, rel_path: str) -> dict[str, tuple[str, str | None]]:
-    """Folder scopes for one note: contract top level plus its path rule's extras."""
-    if contract is None:
-        return {}
-    out = dict(contract.link_scopes)
-    rule = match_rule(contract, rel_path)
-    if rule is not None:
-        for k, v in rule.link_scopes.items():
-            out.setdefault(k, v)
-    return out
-
-
 def link_fields_for(contract: OkfContract | None, rel_path: str) -> tuple[tuple[str, str], ...]:
     """Link fields for one note: contract top level (or defaults), plus its path rule's extras."""
     from apo_engine import links
@@ -460,12 +419,6 @@ def link_fields_fingerprint(contract: OkfContract | None) -> str:
             contract.link_fields,
             [[r.match, r.link_fields] for r in contract.path_rules if r.link_fields],
         ]
-        scopes = [
-            sorted(contract.link_scopes.items()),
-            [[r.match, sorted(r.link_scopes.items())] for r in contract.path_rules if r.link_scopes],
-        ]
-        if scopes != [[], []]:
-            payload.append(scopes)  # unscoped contracts keep their old fingerprint
     raw = json.dumps(payload, sort_keys=True).encode("utf-8")
     return hashlib.blake2b(raw, digest_size=8).hexdigest()
 
@@ -503,7 +456,36 @@ KNOWN_TOP_KEYS = frozenset(
         "link_fields",
     }
 )
-KNOWN_RULE_KEYS = frozenset({"match", "enforcement", "okf_type", "required_fields", "notes", "link_fields"})
+KNOWN_RULE_KEYS = frozenset(
+    {"match", "enforcement", "okf_type", "required_fields", "notes", "link_fields", "class", "types"}
+)
+
+
+def _type_profile_findings(value: Any) -> list[dict[str, str]]:
+    """History-sidecar keys of each profile; the other profile keys are not checked here."""
+    from apo_engine import vault_contracts as vc
+
+    if not isinstance(value, dict):
+        return []
+    out: list[dict[str, str]] = []
+    for name, prof in value.items():
+        where = f"type_profiles.{name}"
+        if not isinstance(prof, dict):
+            out.append(vc.finding("contract.invalid_shape", where, f"{where} must be a mapping"))
+            continue
+        f = vc.enum_finding(prof.get("class"), NOTE_CLASSES, f"{where}.class")
+        if f:
+            out.append(f)
+        out.extend(vc.str_list_findings(prof.get("history_fields"), f"{where}.history_fields"))
+        if prof.get("history_fields") is not None and str(prof.get("class") or "").lower() != "living":
+            out.append(
+                vc.finding(
+                    "contract.invalid_value",
+                    f"{where}.history_fields",
+                    "history_fields only applies to class: living; ignored",
+                )
+            )
+    return out
 
 
 def _link_fields_findings(value: Any, where: str) -> list[dict[str, str]]:
@@ -515,17 +497,6 @@ def _link_fields_findings(value: Any, where: str) -> list[dict[str, str]]:
         return [vc.finding("contract.invalid_shape", where, f"{where} must be a list of {{key, kind}}")]
     out: list[dict[str, str]] = []
     for i, item in enumerate(value):
-        if isinstance(item, dict) and "under" in item and _scope_under(item.get("under")) is None:
-            out.append(vc.finding(
-                "contract.invalid_shape", f"{where}[{i}].under",
-                "under must be a folder path relative to the vault root (no .., no globs); "
-                "scope dropped on load",
-            ))
-        if isinstance(item, dict) and _scope_note(item.get("folder_note")) is False:
-            out.append(vc.finding(
-                "contract.invalid_shape", f"{where}[{i}].folder_note",
-                "folder_note must be a file stem slug ([a-z][a-z0-9_-]*); scope dropped on load",
-            ))
         if _link_field_entry(item) is None:
             out.append(
                 vc.finding(
@@ -565,6 +536,7 @@ def check_contract(data: dict[str, Any]) -> list[dict[str, str]]:
     f = vc.mapping_finding(data.get("type_profiles"), "type_profiles")
     if f:
         findings.append(f)
+    findings.extend(_type_profile_findings(data.get("type_profiles")))
     findings.extend(_link_fields_findings(data.get("link_fields"), "link_fields"))
     rules = data.get("path_rules")
     if rules is None:
@@ -591,6 +563,14 @@ def check_contract(data: dict[str, Any]) -> list[dict[str, str]]:
             findings.append(f)
         findings.extend(vc.str_list_findings(rule.get("required_fields"), f"{where}.required_fields"))
         findings.extend(_link_fields_findings(rule.get("link_fields"), f"{where}.link_fields"))
+        f = vc.enum_finding(rule.get("class"), NOTE_CLASSES, f"{where}.class")
+        if f:
+            findings.append(f)
+        findings.extend(vc.str_list_findings(rule.get("types"), f"{where}.types"))
+        if rule.get("types") is not None and rule.get("class") is None:
+            findings.append(
+                vc.finding("contract.invalid_value", f"{where}.types", "types only applies with class; ignored")
+            )
     return findings
 
 
@@ -616,16 +596,15 @@ def get_contract(vault_root: Path) -> OkfContract | None:
     except OSError:
         return None
     with _CONTRACT_LOCK:
-        stamp = (str(contract_path), mtime)  # path too: an overlay can replace the file
         cached = _CONTRACT_CACHE.get(key)
-        if cached and cached[0] == stamp:
+        if cached and cached[0] == mtime:
             return cached[1]
         try:
             contract = load_contract(contract_path)
         except (OSError, ValueError, yaml.YAMLError):
-            _CONTRACT_CACHE[key] = (stamp, None)
+            _CONTRACT_CACHE[key] = (mtime, None)
             return None
-        _CONTRACT_CACHE[key] = (stamp, contract)
+        _CONTRACT_CACHE[key] = (mtime, contract)
         return contract
 
 

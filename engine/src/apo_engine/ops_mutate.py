@@ -8,10 +8,10 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from apo_engine import deprecations
 from apo_engine import core, okf as apo_okf, vaults
 from apo_engine.agent_args import resolve_body_text
 from apo_engine.atomic_io import atomic_write_text, note_write_lock
+from apo_engine.history_stamp import stamp_after_write
 from apo_engine.chunk_anchor import materialize_ops_chunk_hashes, resolve_chunk_anchor
 from apo_engine.json_patch import apply_json_patch
 from apo_engine.markdown_patch import (
@@ -61,7 +61,6 @@ from apo_engine.ops_guard import (
     _read_unchanged,
     _reject_if_ref,
 )
-from apo_engine.ops_place import place_note
 
 
 ###############################################################################
@@ -135,13 +134,30 @@ def _write_body_args_provided(
     return False
 
 
-def _blind_overwrite_refusal(existed: bool, mtime: Any, *hashes: Any) -> dict[str, Any] | None:
-    """Under APO_STRICT_DEPRECATIONS=1, refuse a blind overwrite as 1.0 will."""
-    from apo_engine import deprecations
+def _blind_overwrite_refusal(
+    existed: bool, mtime: Any, *hashes: Any, full: Path, path: str
+) -> dict[str, Any] | None:
+    """Refuse replacing an existing file with no proof the caller saw it.
 
-    if existed and mtime is None and not any((h or "").strip() for h in hashes) and deprecations.strict_mode():
-        return deprecations.refusal("write_note.blind_overwrite")
-    return None
+    The reply carries the file's current mtime and region hashes, so a caller
+    that means to replace it can retry with ``expected_modified`` at once.
+    """
+    if not existed or mtime is not None or any((h or "").strip() for h in hashes):
+        return None
+    out = _err(
+        path=path,
+        error="overwrite_unconfirmed",
+        message=(
+            "the note exists: pass expected_modified (below, or from read_note), overwrite=true to "
+            "replace it on purpose, or use patch_note/append_note for part of it"
+        ),
+        actual_modified=_mtime(full),
+    )
+    try:
+        attach_region_hashes(out, full.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError):
+        pass
+    return out
 
 
 def _join_warning(out: dict[str, Any], text: str) -> str:
@@ -158,7 +174,7 @@ def write_note(
     body: str | None = None,
     sections: list[dict[str, Any]] | None = None,
     frontmatter: dict[str, Any] | None = None,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
     expected_frontmatter_hash: str | None = None,
     expected_body_hash: str | None = None,
     expected_content_hash: str | None = None,
@@ -267,7 +283,7 @@ def write_note(
                     path,
                     vault=b.name,
                     regions=WriteRegions(whole_file=True),
-                    expected_mtime=expected_mtime,
+                    expected_modified=expected_modified,
                     expected_frontmatter_hash=expected_frontmatter_hash,
                     expected_body_hash=expected_body_hash,
                     expected_content_hash=expected_content_hash,
@@ -276,8 +292,8 @@ def write_note(
             ):
                 return guard
             existed = full.exists()
-            if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_mtime, expected_frontmatter_hash,
-                                                   expected_body_hash, expected_content_hash)):
+            if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_modified, expected_frontmatter_hash,
+                                                   expected_body_hash, expected_content_hash, full=full, path=path)):
                 return blind
             if io_err := _write_atomic(full, content, path):
                 return io_err
@@ -289,20 +305,11 @@ def write_note(
                 "path": path,
                 "action": "overwrote" if existed else "created",
                 "bytes": full.stat().st_size,
-                "mtime": _mtime(full),
+                "modified": _mtime(full),
                 "vault": b.name,
                 "catalog_format": "json",
                 "tip": "raw catalog write (no OKF frontmatter wrapper)",
             }
-            if existed and not overwrite and expected_mtime is None and not any(
-                (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
-            ):
-                deprecations.mark(out, "write_note.blind_overwrite", tool="write_note")
-                out["warning"] = _join_warning(out,
-                    "overwrote an existing catalog without expected_mtime: a concurrent edit would have "
-                    "been lost. Pass the mtime from read_note, overwrite=true to replace on purpose, or patch_note set_field for one key. "
-                    "A later release refuses blind overwrites."
-                )
             if not isinstance(json_value, dict):
                 out["index_status"] = "unsupported_json_top_level"
                 out["index_reason"] = "only top-level JSON objects are catalog records"
@@ -311,7 +318,7 @@ def write_note(
                 out,
                 vault=b.name,
                 path=path,
-                expected_mtime=expected_mtime,
+                expected_modified=expected_modified,
                 content=content,
             )
             return out
@@ -323,7 +330,7 @@ def write_note(
                 path,
                 vault=b.name,
                 regions=WriteRegions(whole_file=True),
-                expected_mtime=expected_mtime,
+                expected_modified=expected_modified,
                 expected_frontmatter_hash=expected_frontmatter_hash,
                 expected_body_hash=expected_body_hash,
                 expected_content_hash=expected_content_hash,
@@ -333,8 +340,8 @@ def write_note(
             return guard
 
         existed = full.exists()
-        if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_mtime, expected_frontmatter_hash,
-                                               expected_body_hash, expected_content_hash)):
+        if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_modified, expected_frontmatter_hash,
+                                               expected_body_hash, expected_content_hash, full=full, path=path)):
             return blind
         parts = Path(path.replace("\\", "/")).parts
         new_top = len(parts) > 1 and not (root / parts[0]).exists()
@@ -369,13 +376,14 @@ def write_note(
         if io_err := _write_atomic(full, to_write, path):
             return io_err
         _enqueue_index(b, full)
+        hist_warn = stamp_after_write(root, path, prior_text if existed else None, to_write)
 
         out: dict[str, Any] = {
             "ok": True,
             "path": path,
             "action": "overwrote" if existed else "created",
             "bytes": full.stat().st_size,
-            "mtime": _mtime(full),
+            "modified": _mtime(full),
             "vault": b.name,
         }
         out.update(okf_meta)
@@ -392,27 +400,18 @@ def write_note(
                 f"created new top-level directory {parts[0]!r} — "
                 f"existing top-level dirs: {_top_level_dirs(root)}"
             )
+        if hist_warn:
+            out["warning"] = _join_warning(out, hist_warn)
         out = _finalize_write(
             out,
             vault=b.name,
             path=path,
-            expected_mtime=expected_mtime,
+            expected_modified=expected_modified,
             content=to_write,
         )
         if alias_key:
             out = _attach_tip(
                 out, f"write_note: used {alias_key}= alias; prefer content="
-            )
-        if existed and not overwrite and expected_mtime is None and not any(
-            (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
-        ):
-            # Deprecation step: a later release refuses this. Callers that mean to
-            # replace the note pass the mtime from their read (or use patch_note).
-            deprecations.mark(out, "write_note.blind_overwrite", tool="write_note")
-            out["warning"] = _join_warning(out,
-                "overwrote an existing note without expected_mtime: a concurrent edit would "
-                "have been lost. Pass the mtime from read_note, overwrite=true to replace on purpose, or use patch_note/append_note "
-                "for part of a note. A later release refuses blind overwrites."
             )
         return out
 
@@ -427,7 +426,7 @@ def append_note(
     chunk_hash: str | None = None,
     position: Literal["end", "start"] = "end",
     create: bool = False,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
     expected_frontmatter_hash: str | None = None,
     expected_body_hash: str | None = None,
     expected_content_hash: str | None = None,
@@ -542,7 +541,7 @@ def append_note(
                     path,
                     vault=b.name,
                     regions=regions,
-                    expected_mtime=expected_mtime,
+                    expected_modified=expected_modified,
                     expected_frontmatter_hash=expected_frontmatter_hash,
                     expected_body_hash=expected_body_hash,
                     expected_content_hash=expected_content_hash,
@@ -552,7 +551,8 @@ def append_note(
             ):
                 return guard
 
-        if not full.exists():
+        created = not full.exists()
+        if created:
             if not create:
                 return _err(
                     path=path,
@@ -599,19 +599,22 @@ def append_note(
         if io_err := _write_atomic(full, new_content, path):
             return io_err
         _enqueue_index(b, full)
+        hist_warn = stamp_after_write(root, path, None if created else content, new_content)
 
         out: dict[str, Any] = {
             "ok": True,
             "path": path,
-            "anchor": anchor_label,
+            "heading": anchor_label,
             "detail": detail,
             "lines_added": max(0, len(merged) - len(lines)),
             "bytes": full.stat().st_size,
-            "mtime": _mtime(full),
+            "modified": _mtime(full),
             "vault": b.name,
         }
         if words_match:
             out["resolved_heading"] = words_match
+        if hist_warn:
+            out["warning"] = _join_warning(out, hist_warn)
         if not from_hash and resolved_heading:
             from .list_items import append_order_tip
 
@@ -633,7 +636,7 @@ def append_note(
             out,
             vault=b.name,
             path=path,
-            expected_mtime=expected_mtime,
+            expected_modified=expected_modified,
             content=new_content,
         )
         if tip:
@@ -783,7 +786,7 @@ def _apply_one_table_op(
             raise _TableOpError(
                 "precondition_required",
                 f"{kind} needs proof you read the current row: it is {current['row']}. Retry with "
-                f"expected_row_hash={cur_r} in the op, or pass the note's expected_mtime or "
+                f"expected_row_hash={cur_r} in the op, or pass the note's expected_modified or "
                 "content_hash from read_note",
                 extra=current,
             )
@@ -994,7 +997,7 @@ def _apply_table_ops(
     *,
     strict: bool,
     dry_run: bool,
-    expected_mtime: float | None,
+    expected_modified: float | None,
     expected_note_hashes: tuple[str | None, ...] = (),
 ) -> dict[str, Any]:
     """Row-keyed table mutations. MCP never writes the index — the file is rewritten
@@ -1010,8 +1013,8 @@ def _apply_table_ops(
             message="table row ops cannot be mixed with prose/frontmatter ops in one call",
         )
     note_fresh = False
-    if expected_mtime is not None:
-        stale = _check_mtime(full, expected_mtime, rel)
+    if expected_modified is not None:
+        stale = _check_mtime(full, expected_modified, rel)
         if stale:
             return stale
         note_fresh = True
@@ -1061,6 +1064,7 @@ def _apply_table_ops(
     if io_err := _write_atomic(full, new_content, rel):
         return io_err
     _enqueue_index(b, full)
+    hist_warn = stamp_after_write(root, rel, content, new_content)
 
     # New content_hash per touched row — keyed by (table_id, row_key) so multi-table
     # notes never hit table_ambiguous when attaching fresh hashes.
@@ -1082,10 +1086,12 @@ def _apply_table_ops(
         "results": results,
         "reembed": "pending",
         "bytes": full.stat().st_size,
-        "mtime": _mtime(full),
+        "modified": _mtime(full),
         "vault": b.name,
     }
-    out = _finalize_write(out, vault=b.name, path=rel, expected_mtime=expected_mtime, content=new_content)
+    if hist_warn:
+        out["warning"] = _join_warning(out, hist_warn)
+    out = _finalize_write(out, vault=b.name, path=rel, expected_modified=expected_modified, content=new_content)
     return _attach_tip(
         out,
         "table rows rewritten on disk; re-search or wait for the watcher before "
@@ -1097,10 +1103,10 @@ def patch_note(
     path: str,
     ops: list[Any],
     *,
-    strict: bool | None = None,
+    strict: bool = True,
     dry_run: bool = False,
     verbose: bool = False,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
     expected_frontmatter_hash: str | None = None,
     expected_body_hash: str | None = None,
     expected_content_hash: str | None = None,
@@ -1110,13 +1116,7 @@ def patch_note(
     bad = _reject_if_ref(ref, tool="patch_note")
     if bad:
         return bad
-    from apo_engine import deprecations
 
-    # strict=None is "the default": best-effort in 0.45, strict in 1.0 (and under
-    # APO_STRICT_DEPRECATIONS=1). An explicit strict=False keeps best-effort.
-    strict_by_default = strict is None
-    if strict is None:
-        strict = deprecations.strict_mode()
     try:
         b, path = _resolve_binding_and_rel(path, vault, write=True)
         root = b.resolved().root
@@ -1149,15 +1149,7 @@ def patch_note(
             return _err(path=path, error="bad_request", message=str(e))
 
         if any(o.get("op") == "place" for o in dict_ops):
-            return _err(
-                path=path,
-                error="bad_request",
-                message=(
-                    "place op requires place-only patch_note(ops=[{op:place,src,dst}], vault=...) "
-                    "without path"
-                ),
-                tip="omit path when using place; path+ops patch does not support place",
-            )
+            return _place_removed(path=path)
 
         # Row-keyed table ops take a dedicated, strict path (no markdown section apply).
         if _table_ops_present(dict_ops):
@@ -1165,9 +1157,9 @@ def patch_note(
                 return _err(path=path, error="unsupported_format", message="table ops are markdown-only")
             return _apply_table_ops(
                 b, root, full, path, content, dict_ops,
-                strict=strict if strict else True,  # table ops default strict=true
+                strict=strict,
                 dry_run=dry_run,
-                expected_mtime=expected_mtime,
+                expected_modified=expected_modified,
                 expected_note_hashes=(expected_content_hash, expected_body_hash),
             )
 
@@ -1187,7 +1179,7 @@ def patch_note(
                 path,
                 vault=b.name,
                 regions=regions,
-                expected_mtime=expected_mtime,
+                expected_modified=expected_modified,
                 expected_frontmatter_hash=expected_frontmatter_hash,
                 expected_body_hash=expected_body_hash,
                 expected_content_hash=expected_content_hash,
@@ -1264,8 +1256,9 @@ def patch_note(
         okf_meta: dict[str, Any] = {}
         write_flaws: list[dict[str, Any]] = []
         # Nothing changed: leave the file (and its mtime / updated stamp) alone so
-        # other writers' expected_mtime stays valid.
+        # other writers' expected_modified stays valid.
         noop = result.content == content
+        hist_warn: str | None = None
         if noop:
             pass
         elif is_json_catalog(path):
@@ -1300,6 +1293,7 @@ def patch_note(
             if io_err := _write_atomic(full, to_write, path):
                 return io_err
             _enqueue_index(b, full)
+            hist_warn = stamp_after_write(root, path, content, to_write)
 
         failed = sum(1 for r in result.results if r.get("status") == "error")
         out: dict[str, Any] = {
@@ -1309,30 +1303,27 @@ def patch_note(
             "failed": failed,
             "partial": bool(failed and result.applied),
             "bytes": full.stat().st_size,
-            "mtime": _mtime(full),
+            "modified": _mtime(full),
             "results": result.results,
             "vault": b.name,
         }
         if noop:
             out["noop"] = True
+        if hist_warn:
+            out["warning"] = _join_warning(out, hist_warn)
         if failed and isinstance(result.error, dict):
             # Partial apply keeps ok=true; surface the first failure at top level
             # so it is not only visible inside results[].
-            out["warning"] = (
+            out["warning"] = _join_warning(out, (
                 f"partial patch: {failed} of {len(result.results)} op(s) failed "
-                "and were not applied; see first_error / results[]. Pass strict=true to "
-                "apply all ops or none; a later release makes strict the default."
-            )
+                "and were not applied (strict=false); see first_error / results[]."
+            ))
             out["first_error"] = {
                 "code": str(result.error.get("code") or "patch_failed"),
                 "message": str(result.error.get("message") or "patch failed"),
             }
             if result.error.get("op_index") is not None:
                 out["op_index"] = result.error["op_index"]
-            if out["partial"] and strict_by_default:
-                deprecations.mark(out, "patch_note.partial_default", tool="patch_note")
-        if any("in frontmatter (body_only" in str(r.get("detail") or "") for r in result.results):
-            deprecations.mark(out, "replace_text.frontmatter_default", tool="patch_note")
         out.update(okf_meta)
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(out, to_write)
@@ -1342,7 +1333,7 @@ def patch_note(
             out,
             vault=b.name,
             path=path,
-            expected_mtime=expected_mtime,
+            expected_modified=expected_modified,
             content=to_write,
         )
         for t in hash_tips:
@@ -1361,55 +1352,27 @@ def _op_to_dict(op: Any) -> dict[str, Any]:
     raise TypeError(f"unsupported patch op type: {type(op)!r}")
 
 
-def _all_place_ops(ops: list[Any]) -> bool:
-    if not ops:
+def _has_place_op(ops: Any) -> bool:
+    if not isinstance(ops, list):
         return False
     for op in ops:
-        data = _op_to_dict(op)
-        if data.get("op") != "place":
-            return False
-    return True
+        try:
+            if _op_to_dict(op).get("op") == "place":
+                return True
+        except TypeError:
+            continue
+    return False
 
 
-def _mark_place(out: dict[str, Any]) -> dict[str, Any]:
-    return deprecations.mark(out, "patch_note.place_op", tool="patch_note") if out.get("ok") else out
-
-
-def _dispatch_place_op(
-    op: dict[str, Any],
-    *,
-    vault: str,
-    expected_mtime: float | None = None,
-    dry_run: bool = False,
-    region_hashes: bool = False,
-) -> dict[str, Any]:
-    # place moves or copies a file in one step: it has no preview and no region
-    # preconditions. Refuse them instead of ignoring them (a dry run used to move).
-    if dry_run:
-        return _err(error="bad_request",
-                    message="place has no dry run; it moves or copies at once. Re-send without dry_run.")
-    if region_hashes:
-        return _err(error="bad_request",
-                    message="place guards with expected_mtime only, not region hashes.")
-    src = str(op.get("src") or "").strip()
-    dst = str(op.get("dst") or "").strip()
-    if not src or not dst:
-        return _err(
-            error="bad_request",
-            message="place op requires src= and dst=",
-        )
-    fields = op.get("fields")
-    if fields is not None and not isinstance(fields, dict):
-        return _err(error="bad_request", message="place op fields must be an object")
-    return _mark_place(place_note(
-        src,
-        dst,
-        overwrite=bool(op.get("overwrite")),
-        fields=fields if isinstance(fields, dict) else None,
-        expected_mtime=expected_mtime,
-        vault=vault,
-        allow_cross_vault=bool(op.get("allow_cross_vault")),
-    ))
+def _place_removed(**kw: Any) -> dict[str, Any]:
+    return _err(
+        error="place_removed",
+        message=(
+            "patch_note has no place op: move_note(src, dst) moves a note within its vault; "
+            "apo_admin invoke import_note copies one in from the host or another vault"
+        ),
+        **kw,
+    )
 
 
 def patch_entry(
@@ -1417,59 +1380,16 @@ def patch_entry(
     path: str = "",
     ops: list[Any] | None = None,
     items: list[Any] | None = None,
-    strict: bool | None = None,
+    strict: bool = True,
     dry_run: bool = False,
     verbose: bool = False,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
     expected_frontmatter_hash: str | None = None,
     expected_body_hash: str | None = None,
     expected_content_hash: str | None = None,
     vault: str = "",
 ) -> dict[str, Any]:
     """Dispatch single-path ``patch_note`` or multi-path ``patch_notes`` (XOR)."""
-    # 0.45.2: count (or, under strict deprecations, refuse) ops 1.0 removes.
-    from apo_engine import forward_compat
-
-    removed = forward_compat.patch_op_codes(ops)
-    for it in items or []:
-        fields = it.model_dump(mode="python", exclude_none=True) if hasattr(it, "model_dump") else it
-        if isinstance(fields, dict):
-            removed += [c for c in forward_compat.patch_op_codes(fields.get("ops")) if c not in removed]
-    if removed and deprecations.strict_mode():
-        return deprecations.refusal(removed[0])
-    out = _patch_entry(
-        path=path,
-        ops=ops,
-        items=items,
-        strict=strict,
-        dry_run=dry_run,
-        verbose=verbose,
-        expected_mtime=expected_mtime,
-        expected_frontmatter_hash=expected_frontmatter_hash,
-        expected_body_hash=expected_body_hash,
-        expected_content_hash=expected_content_hash,
-        vault=vault,
-    )
-    if isinstance(out, dict):
-        for code in removed:
-            deprecations.mark(out, code, tool="patch_note")
-    return out
-
-
-def _patch_entry(
-    *,
-    path: str = "",
-    ops: list[Any] | None = None,
-    items: list[Any] | None = None,
-    strict: bool | None = None,
-    dry_run: bool = False,
-    verbose: bool = False,
-    expected_mtime: float | None = None,
-    expected_frontmatter_hash: str | None = None,
-    expected_body_hash: str | None = None,
-    expected_content_hash: str | None = None,
-    vault: str = "",
-) -> dict[str, Any]:
     raw_items = items
     if raw_items is not None and hasattr(raw_items, "__iter__") and not isinstance(raw_items, (str, dict)):
         # Normalize Pydantic models from MCP
@@ -1484,20 +1404,16 @@ def _patch_entry(
     has_items = isinstance(raw_items, list) and len(raw_items) > 0
     path_s = (path or "").strip()
     has_single = bool(path_s) and ops is not None
-    has_place_single = (
-        ops is not None
-        and isinstance(ops, list)
-        and _all_place_ops(ops)
-        and not path_s
-    )
+    if _has_place_op(ops):
+        return _place_removed()
 
-    if has_items and (has_single or has_place_single):
+    if has_items and has_single:
         return _err(
             error="bad_request",
             message="pass either path+ops (single) or items[] (multi-path), not both",
         )
     if has_items:
-        if expected_mtime is not None or any(
+        if expected_modified is not None or any(
             x is not None
             for x in (
                 expected_frontmatter_hash,
@@ -1508,7 +1424,7 @@ def _patch_entry(
             return _err(
                 error="bad_request",
                 message=(
-                    "expected_mtime / region hashes are per-item when using items[]; "
+                    "expected_modified / region hashes are per-item when using items[]; "
                     "omit top-level concurrency fields"
                 ),
             )
@@ -1519,21 +1435,6 @@ def _patch_entry(
             verbose=verbose,
             vault=vault,
         )
-    if has_place_single:
-        if len(ops or []) != 1:
-            return _err(
-                error="bad_request",
-                message="single place mode accepts exactly one place op",
-            )
-        return _dispatch_place_op(
-            _op_to_dict(ops[0]),
-            vault=vault,
-            expected_mtime=expected_mtime,
-            dry_run=dry_run,
-            region_hashes=any(
-                (h or "").strip() for h in (expected_frontmatter_hash, expected_body_hash, expected_content_hash)
-            ),
-        )
     if has_single:
         return patch_note(
             path_s,
@@ -1541,7 +1442,7 @@ def _patch_entry(
             strict=strict,
             dry_run=dry_run,
             verbose=verbose,
-            expected_mtime=expected_mtime,
+            expected_modified=expected_modified,
             expected_frontmatter_hash=expected_frontmatter_hash,
             expected_body_hash=expected_body_hash,
             expected_content_hash=expected_content_hash,
@@ -1550,8 +1451,8 @@ def _patch_entry(
     return _err(
         error="bad_request",
         message=(
-            "provide path+ops for one note, or place-only ops=[{op:place,src,dst}] "
-            "(MCP patch_note); items=[{path?, ops, expected_mtime?}] batch mode is "
+            "provide path+ops for one note (MCP patch_note); "
+            "items=[{path, ops, expected_modified?}] batch mode is "
             "not exposed via MCP — use apo-local patch --items @file.json instead"
         ),
     )
@@ -1560,14 +1461,14 @@ def _patch_entry(
 def patch_notes(
     items: list[Any],
     *,
-    strict: bool | None = None,
+    strict: bool = True,
     dry_run: bool = False,
     verbose: bool = False,
     vault: str = "",
 ) -> dict[str, Any]:
     """Same-vault multi-path ``patch_note`` batch (patch ops only).
 
-    Each item: ``{path, ops, expected_mtime?}``. Cap ``_PATCH_NOTES_MAX_ITEMS``.
+    Each item: ``{path, ops, expected_modified?}``. Cap ``_PATCH_NOTES_MAX_ITEMS``.
     Continues on per-item failure; top-level ``ok`` is true only if every item ok.
     Parallel multi-tool writes (different paths / roles) stay as separate MCP calls —
     do not fold them into this batch.
@@ -1577,7 +1478,7 @@ def patch_notes(
     if not isinstance(items, list) or not items:
         return _err(
             error="bad_request",
-            message="`items` must be a non-empty array of {path, ops, expected_mtime?}",
+            message="`items` must be a non-empty array of {path, ops, expected_modified?}",
         )
     if len(items) > _PATCH_NOTES_MAX_ITEMS:
         return _err(
@@ -1597,11 +1498,8 @@ def patch_notes(
         path_raw = raw.get("path")
         path = path_raw.strip() if isinstance(path_raw, str) else ""
         ops_list = raw.get("ops")
-        place_only = isinstance(ops_list, list) and _all_place_ops(ops_list)
-        if place_only:
-            # place ops carry src/dst; peel via place_note later using vault=
-            peeled.append((i, raw, path, ops_list if isinstance(ops_list, list) else []))
-            continue
+        if _has_place_op(ops_list):
+            return _place_removed(index=i)
         if not path:
             return _err(
                 error="bad_request",
@@ -1637,21 +1535,19 @@ def patch_notes(
     fail_n = 0
 
     for i, raw, path, ops_list in peeled:
-        place_only = isinstance(ops_list, list) and _all_place_ops(ops_list)
-        if not place_only:
-            if path in seen:
-                entry = {
-                    "ok": False,
-                    "path": path,
-                    "error": "duplicate_path",
-                    "message": f"duplicate path in batch: {path!r}",
-                    "index": i,
-                    "vault": b.name,
-                }
-                results.append(entry)
-                fail_n += 1
-                continue
-            seen.add(path)
+        if path in seen:
+            entry = {
+                "ok": False,
+                "path": path,
+                "error": "duplicate_path",
+                "message": f"duplicate path in batch: {path!r}",
+                "index": i,
+                "vault": b.name,
+            }
+            results.append(entry)
+            fail_n += 1
+            continue
+        seen.add(path)
         if not isinstance(ops_list, list):
             entry = {
                 "ok": False,
@@ -1665,14 +1561,7 @@ def patch_notes(
             fail_n += 1
             continue
 
-        paths_to_gate: list[str] = []
-        if place_only and ops_list:
-            place_op = _op_to_dict(ops_list[0])
-            val = place_op.get("dst")
-            if isinstance(val, str) and val.strip():
-                paths_to_gate.append(val.strip())
-        elif path:
-            paths_to_gate.append(path)
+        paths_to_gate: list[str] = [path] if path else []
         gate_err: OpsError | None = None
         for gate_path in paths_to_gate:
             try:
@@ -1693,7 +1582,7 @@ def patch_notes(
             fail_n += 1
             continue
 
-        em = raw.get("expected_mtime")
+        em = raw.get("expected_modified")
         expected: float | None
         if em is None:
             expected = None
@@ -1705,7 +1594,7 @@ def patch_notes(
                     "ok": False,
                     "path": path,
                     "error": "bad_request",
-                    "message": f"items[{i}].expected_mtime must be a number",
+                    "message": f"items[{i}].expected_modified must be a number",
                     "index": i,
                     "vault": b.name,
                 }
@@ -1722,35 +1611,18 @@ def patch_notes(
             s = val.strip()
             return s or None
 
-        if place_only:
-            if len(ops_list) != 1:
-                item_out = {
-                    "ok": False,
-                    "error": "bad_request",
-                    "message": f"items[{i}] place batch accepts one place op per item",
-                    "index": i,
-                    "vault": b.name,
-                }
-            else:
-                item_out = _dispatch_place_op(
-                    _op_to_dict(ops_list[0]),
-                    vault=b.name,
-                    expected_mtime=expected,
-                    dry_run=dry_run,
-                )
-        else:
-            item_out = patch_note(
-                path,
-                ops_list,
-                strict=strict,
-                dry_run=dry_run,
-                verbose=verbose,
-                expected_mtime=expected,
-                expected_frontmatter_hash=_opt_hash("expected_frontmatter_hash"),
-                expected_body_hash=_opt_hash("expected_body_hash"),
-                expected_content_hash=_opt_hash("expected_content_hash"),
-                vault=b.name,
-            )
+        item_out = patch_note(
+            path,
+            ops_list,
+            strict=strict,
+            dry_run=dry_run,
+            verbose=verbose,
+            expected_modified=expected,
+            expected_frontmatter_hash=_opt_hash("expected_frontmatter_hash"),
+            expected_body_hash=_opt_hash("expected_body_hash"),
+            expected_content_hash=_opt_hash("expected_content_hash"),
+            vault=b.name,
+        )
         item_out = dict(item_out)
         item_out["index"] = i
         results.append(item_out)
