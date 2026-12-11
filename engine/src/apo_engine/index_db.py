@@ -1045,9 +1045,9 @@ def note_chunk_order(rel: str) -> list[dict]:
     """
     db = reader_connect()
     out: list[dict] = []
-    for heading, chash, hlevel, kind, sbytes, row_key in db.execute(
+    for heading, chash, hlevel, kind, sbytes, row_key, start_line in db.execute(
         """SELECT heading, chunk_hash, heading_level, COALESCE(chunk_kind,'section'),
-                  COALESCE(section_bytes, LENGTH(text)), COALESCE(row_key,'')
+                  COALESCE(section_bytes, LENGTH(text)), COALESCE(row_key,''), start_line
            FROM chunks WHERE path=? ORDER BY ord""",
         (rel,),
     ):
@@ -1059,6 +1059,7 @@ def note_chunk_order(rel: str) -> list[dict]:
                 "chunk_kind": kind or "section",
                 "section_bytes": int(sbytes or 0),
                 "row_key": row_key or "",
+                "start_line": int(start_line or 1),
             }
         )
     return out

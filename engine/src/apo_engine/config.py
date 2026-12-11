@@ -132,6 +132,8 @@ OVERLAP: int = YAML_OVERLAP
 FILE_TIP_BYTES: int = int(os.environ.get("APO_FILE_TIP_BYTES", "8192"))
 SECTION_PREVIEW_BYTES: int = int(os.environ.get("APO_SECTION_PREVIEW_BYTES", "8192"))
 SECTION_PREVIEW_CHARS: int = int(os.environ.get("APO_SECTION_PREVIEW_CHARS", "2048"))
+# read_note mode=toc: outlines past this many entries come back as head + tail + line-range groups.
+TOC_MAX_ENTRIES: int = int(os.environ.get("APO_TOC_MAX_ENTRIES", "60"))
 SECTION_WARN_BYTES: int = int(os.environ.get("APO_SECTION_WARN_BYTES", "32768"))
 PREAMBLE_WARN_BYTES: int = int(os.environ.get("APO_PREAMBLE_WARN_BYTES", "4096"))
 

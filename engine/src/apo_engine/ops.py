@@ -179,6 +179,7 @@ from apo_engine.ops_read import (
     _resolve_sibling,
     _table_from_file,
     _build_toc,
+    _compact_toc,
     _read_from_chunk,
     _attach_structured_table,
     read_note,

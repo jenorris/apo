@@ -59,6 +59,7 @@ def _build_toc_from_blob(text: str, file_bytes: int) -> dict[str, Any]:
                 "title": h.title,
                 "chunk_hash": None,
                 "section_bytes": len(section_text.encode("utf-8")),
+                "_line": h.line + 1,
             }
         )
     return {"toc": toc, "file_bytes": file_bytes}
@@ -148,11 +149,42 @@ def _build_toc(rel: str, file_bytes: int) -> dict[str, Any]:
             "title": _short_title(c["heading"]) or c["heading"],
             "chunk_hash": c["chunk_hash"],
             "section_bytes": c["section_bytes"],
+            "_line": c["start_line"],
         }
         if c["chunk_kind"] != "section":
             row["chunk_kind"] = c["chunk_kind"]
         toc.append(row)
     return {"toc": toc, "file_bytes": file_bytes}
+
+
+_TOC_HEAD, _TOC_TAIL, _TOC_GROUP = 10, 20, 50
+
+
+def _compact_toc(out: dict[str, Any], start_line: int | None, end_line: int | None) -> dict[str, Any]:
+    """Page a long outline: keep the first and last entries, fold the middle into line-range groups.
+
+    A 655-heading thread log was a 56 KB outline, over a host's output cap. ``start_line`` /
+    ``end_line`` keep only headings in that line range (the next page, from ``toc_groups``).
+    """
+    lo, hi = start_line or 1, end_line or 10**9
+    entries = [e for e in out["toc"] if lo <= e["_line"] <= hi]
+    total = len(entries)
+    if total > max(config.TOC_MAX_ENTRIES, _TOC_HEAD + _TOC_TAIL):
+        middle = entries[_TOC_HEAD:-_TOC_TAIL]
+        groups = []
+        for i in range(0, len(middle), _TOC_GROUP):
+            block = middle[i : i + _TOC_GROUP]
+            nxt = middle[i + _TOC_GROUP] if i + _TOC_GROUP < len(middle) else entries[-_TOC_TAIL]
+            groups.append({"first": block[0]["title"], "last": block[-1]["title"], "count": len(block),
+                           "start_line": block[0]["_line"], "end_line": nxt["_line"] - 1})
+        out = {"tip": (f"{total} headings: showing the first {_TOC_HEAD} and last {_TOC_TAIL}. For the rest, "
+                       "read_note(path, mode=toc, start_line=, end_line=) with a toc_groups range"),
+               "toc_total": total, **out, "toc_groups": groups}
+        entries = entries[:_TOC_HEAD] + entries[-_TOC_TAIL:]
+    elif start_line is not None or end_line is not None:
+        out = {**out, "toc_total": total}
+    out["toc"] = [{k: v for k, v in e.items() if k != "_line"} for e in entries]
+    return out
 
 
 def _read_from_chunk(
@@ -529,7 +561,7 @@ def read_note(
     if mode == "toc" and heading is None:
         try:
             with vaults.bind(b):
-                toc_out = _build_toc(path_s, file_bytes)
+                toc_out = _compact_toc(_build_toc(path_s, file_bytes), start_line, end_line)
         except sqlite3.Error as e:
             if err := _sqlite_index_err(e):
                 return err
@@ -679,7 +711,7 @@ def _read_note_at_ref(
 
     file_bytes = len(text.encode("utf-8"))
     if mode == "toc" and heading is None:
-        toc_out = _build_toc_from_blob(text, file_bytes)
+        toc_out = _compact_toc(_build_toc_from_blob(text, file_bytes), start_line, end_line)
         toc_out.update(
             {
                 "ok": True,
