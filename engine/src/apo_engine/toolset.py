@@ -49,7 +49,8 @@ _OP_HIDDEN_KEYS = ("scope", "body_only")
 
 MORE_DESC = (
     "Find a specialized Apo tool and get its schema: move_note, patch_table (table cells), "
-    "graph_neighbors, history (recent notes, git log), vault (registry, contracts, stats). "
+    "graph_neighbors (backlinks: notes that link to a note), history (recent notes, git log), "
+    "vault (registry, contracts, stats). "
     "query = tool name or need. Run it with call_more. Engine admin is not on this server."
 )
 CALL_DESC = "Run a tool that more_tools returned: name=, arguments={...}."

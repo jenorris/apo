@@ -21,6 +21,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Fixed
 
+- **Core toolset finds backlinks again.** Removing `backlinks` (D12) also dropped
+  the word from the `more_tools` description, so core agents asked "which notes link
+  to X" never looked it up and read files instead (agent-success `backlinks` 0/3
+  on `apo-core`). The description now reads "graph_neighbors (backlinks: notes that
+  link to a note)"; `backlinks` is 3/3 again.
 - **Search keeps a short thread's newest restatement in view.** The per-note
   diversity cap could fill a thread's slots with older dated sections, so the
   section that changed a fact never reached the newest-first order (long-notes
