@@ -10,6 +10,10 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **`apo-engine history migrate`** (history-sidecar plan, S2b). A dry run writes a
+  review bundle for one folder (proposed note, proposed sidecar and diff per living
+  note with body history, plus a flagged manifest) outside the vault; `--apply`
+  writes the reviewed bundle and skips notes changed since the dry run.
 - **`search_eval` scores superseded facts** (history-sidecar plan, S2a). A query
   with `stale: [old values]` (optional `current:`) adds a `superseded` block:
   `stale_snippet_rate` (expect-note snippets still holding an old value) and
