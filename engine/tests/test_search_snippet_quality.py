@@ -292,5 +292,67 @@ class QueryAnchoredSnippetTest(unittest.TestCase):
         self.assertIn("Lorem ipsum", hit["content"])
 
 
+class ShortSectionWholeTest(unittest.TestCase):
+    """A short dated log section comes back whole, not as a 24-token FTS window."""
+
+    SECTION = (
+        "- Note: Discussed the data export backlog; most open items are small.\n"
+        "- Status: data export moved to paused.\n"
+        "- Note: Runbook for feature flags updated with the rollback steps from last incident.\n"
+        "- Decision: adopt the tamarind retry policy for webhook delivery (exponential backoff, max 6 attempts).\n"
+    )
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.vault = self.tmp / "vault"
+        self.vault.mkdir()
+        filler = "Lorem ipsum filler sentence about nothing in particular. " * 14
+        (self.vault / "log.md").write_text(
+            "---\ntitle: Log\n---\n\n# Log\n\n## 2023-05-08\n\n" + self.SECTION
+            + f"\n## 2023-05-09\n\n{filler}data export {filler}\n",
+            encoding="utf-8",
+        )
+        self._patches = [
+            mock.patch.object(config, "NOTES_ROOT", self.vault),
+            mock.patch.object(config, "INDEX_PATH", self.tmp / "index.db"),
+            mock.patch.object(config, "COLLECTION", "snippet_whole_test"),
+            mock.patch.object(core, "embed", _fake_embed),
+            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+        ]
+        for patch in self._patches:
+            patch.start()
+        core.index_vault(rebuild=True, verbose=False)
+
+    def tearDown(self):
+        for patch in self._patches:
+            patch.stop()
+        core.writer_close()
+        core.reader_close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _hit(self, heading_tail: str, **kw):
+        out = ops.search("data export 2023-05-08", limit=5, **kw)
+        self.assertTrue(out["ok"], out)
+        return next(r for r in out["results"] if r["heading"].endswith(heading_tail))
+
+    def test_short_section_returned_whole_at_default(self):
+        hit = self._hit("2023-05-08", snippet_chars=240)
+        self.assertGreater(len(hit["content"]), 240)
+        self.assertIn("tamarind retry policy", hit["content"])
+        self.assertNotIn("…", hit["content"])
+
+    def test_long_section_still_bounded(self):
+        hit = self._hit("2023-05-09", snippet_chars=240)
+        self.assertLessEqual(len(hit["content"]), 240 + 8)
+
+
+class FitsWholeTest(unittest.TestCase):
+    def test_threshold_is_twice_snippet_chars(self):
+        from apo_engine import retrieval
+
+        self.assertTrue(retrieval._fits_whole("x" * 480, 240))
+        self.assertFalse(retrieval._fits_whole("x" * 481, 240))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,15 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
   `content` in path, `heading=`, `ref=` and `chunk_hash` reads. Same keys and
   values; only the order changed.
 
+- **Search hit previews cut short sections mid-way.** A keyword hit's `content`
+  was a 24-token FTS window. For a 352-byte dated log section that window was
+  about 150 characters and ended in a bare `…`, so the section's last bullet was
+  never shown. On the long-notes benchmark, agents answered "what was decided on
+  <date>" from the fragment and made up a decision (2 of 6 passed at 200 KB). A
+  section whose cleaned text fits within twice `snippet_chars` now comes back
+  whole: up to 480 characters at the default 240. Longer sections are previewed
+  as before. A `snippet_chars` below 240 stays a hard cap. Same reply keys.
+
 - **`patch_table` row edits accept a prior `read_note` as proof.** An agent that
   read the note and then sent `update_cell` (or `update_row`, `delete_row`) without
   a hash or `expected_mtime` was refused with `precondition_required` and had to
