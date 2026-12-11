@@ -703,7 +703,7 @@ class TestIndexLifecycle(VaultTestCase):
         time.sleep(0.02)
         self.write("b.md", "---\nstatus: live\n---\n\n# B\n\nbody\n")
         core.index_vault(verbose=False)
-        total, rows = core.filter_notes({"status": "live"}, sort="mtime", order="asc")
+        total, rows = core.filter_notes({"status": "live"}, sort="modified", order="asc")
         self.assertEqual(total, 2)
         self.assertEqual([r[1] for r in rows], ["a.md", "b.md"])
 

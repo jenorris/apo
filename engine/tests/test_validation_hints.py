@@ -312,13 +312,12 @@ class FormatToolValidationErrorTest(unittest.TestCase):
         exc3.__cause__ = FakeOperations()
         self.assertIn("ops=", format_tool_validation_error("patch_note", exc3))
 
-    def test_conflicting_target_and_heading_hint(self):
+    def test_target_is_refused_with_a_hint(self):
         exc = _patch_ops_validation_error(
             [{"op": "replace_section", "heading": "Old", "target": "## New", "text": "body"}]
         )
         msg = format_tool_validation_error("patch_note", exc)
-        self.assertIn("alias for heading=", msg)
-        self.assertIn("replace_text", msg)
+        self.assertIn("target", msg)
         self.assertNotIn("GetMcpTools", msg)
 
     def test_list_type_stringified_ops_hint(self):

@@ -9,9 +9,16 @@ from apo_engine.markdown_patch import (
     apply_append,
     apply_patch,
     find_section,
+    join_lines,
     minimal_note_stub,
     section_from_chunk,
 )
+
+
+def _append(content, text, **kw):
+    """Run apply_append on a string; returns (content, detail)."""
+    lines, detail = apply_append(content.split("\n"), text, **kw)
+    return join_lines(lines, content.endswith("\n")), detail
 
 
 THREAD = """---
@@ -54,13 +61,9 @@ title: '2026-07-09'
 
 ## Briefing
 """
-        result = apply_patch(
-            daily,
-            [{"op": "prepend", "heading": "## Session log", "text": "**new entry**\n\n"}],
-        )
-        self.assertTrue(result.ok)
-        idx_new = result.content.index("**new entry**")
-        idx_old = result.content.index("**old entry**")
+        content, _ = _append(daily, "**new entry**\n\n", heading="## Session log", position="start")
+        idx_new = content.index("**new entry**")
+        idx_old = content.index("**old entry**")
         self.assertLess(idx_new, idx_old)
 
     def test_append_strips_duplicate_anchor_heading(self):
@@ -84,7 +87,7 @@ title: '2026-07-09'
         self.assertIn("**2026-07-09 17:19 ET** — new.", text)
         self.assertLess(text.index("**2026-07-09 17:19 ET**"), text.index("**old**"))
 
-    def test_prepend_strips_duplicate_anchor_heading_via_patch(self):
+    def test_prepend_strips_duplicate_anchor_heading(self):
         daily = """---
 title: '2026-07-09'
 ---
@@ -93,20 +96,11 @@ title: '2026-07-09'
 
 **old entry**
 """
-        result = apply_patch(
-            daily,
-            [{
-                "op": "prepend",
-                "heading": "## Session log",
-                "text": "## Session log\n\n**new entry**\n\n",
-            }],
+        content, _ = _append(
+            daily, "## Session log\n\n**new entry**\n\n", heading="## Session log", position="start"
         )
-        self.assertTrue(result.ok)
-        self.assertEqual(result.content.count("## Session log"), 1)
-        self.assertLess(
-            result.content.index("**new entry**"),
-            result.content.index("**old entry**"),
-        )
+        self.assertEqual(content.count("## Session log"), 1)
+        self.assertLess(content.index("**new entry**"), content.index("**old entry**"))
 
     def test_append_keeps_unrelated_leading_heading(self):
         lines = THREAD.split("\n")
@@ -121,17 +115,12 @@ title: '2026-07-09'
 
     def test_append_eof_does_not_strip_heading(self):
         # No section anchor → leading heading is intentional (new section at EOF).
-        result = apply_patch(
-            "line1\n",
-            [{"op": "append_eof", "text": "## Footer\n\nx\n"}],
-        )
-        self.assertTrue(result.ok)
-        self.assertIn("## Footer", result.content)
+        content, _ = _append("line1\n", "## Footer\n\nx\n")
+        self.assertIn("## Footer", content)
 
     def test_append_eof(self):
-        result = apply_patch("line1\n", [{"op": "append_eof", "text": "line2\n"}])
-        self.assertTrue(result.ok)
-        self.assertIn("line2", result.content)
+        content, _ = _append("line1\n", "line2\n")
+        self.assertIn("line2", content)
 
     def test_bare_prepend_after_frontmatter(self):
         src = """---
@@ -142,27 +131,16 @@ title: Test
 
 Body here.
 """
-        result = apply_patch(
-            src,
-            [{"op": "prepend", "position": "start", "text": "## 2026-08-14 — process\n\nDecision: x\n\n"}],
-        )
-        self.assertTrue(result.ok)
-        self.assertIn("document start", result.results[0]["detail"])
-        self.assertLess(
-            result.content.index("## 2026-08-14 — process"),
-            result.content.index("## 2026-08-13"),
-        )
-        self.assertTrue(result.content.startswith("---\ntitle: Test\n---\n"))
+        content, detail = _append(src, "## 2026-08-14 — process\n\nDecision: x\n\n", position="start")
+        self.assertIn("document start", detail)
+        self.assertLess(content.index("## 2026-08-14 — process"), content.index("## 2026-08-13"))
+        self.assertTrue(content.startswith("---\ntitle: Test\n---\n"))
 
     def test_bare_prepend_without_frontmatter(self):
-        result = apply_patch(
-            "## First\n\nbody\n",
-            [{"op": "prepend", "text": "## NEW\n\nx\n"}],
-        )
-        self.assertTrue(result.ok)
-        self.assertIn("document start", result.results[0]["detail"])
-        self.assertTrue(result.content.startswith("## NEW\n"))
-        self.assertLess(result.content.index("## NEW"), result.content.index("## First"))
+        content, detail = _append("## First\n\nbody\n", "## NEW\n\nx\n", position="start")
+        self.assertIn("document start", detail)
+        self.assertTrue(content.startswith("## NEW\n"))
+        self.assertLess(content.index("## NEW"), content.index("## First"))
 
     def test_bare_append_still_eof(self):
         src = """---
@@ -173,13 +151,9 @@ title: Test
 
 body
 """
-        result = apply_patch(src, [{"op": "append", "text": "## Footer\n\nz\n"}])
-        self.assertTrue(result.ok)
-        self.assertIn("at EOF", result.results[0]["detail"])
-        self.assertGreater(
-            result.content.index("## Footer"),
-            result.content.index("## Section"),
-        )
+        content, detail = _append(src, "## Footer\n\nz\n")
+        self.assertIn("at EOF", detail)
+        self.assertGreater(content.index("## Footer"), content.index("## Section"))
 
 
 class TestPatch(unittest.TestCase):
@@ -230,18 +204,18 @@ class TestPatch(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertIn("- [x] Do thing", result.content)
 
-    def test_replace_section_target_alias(self):
+    def test_replace_section_target_is_refused(self):
         result = apply_patch(
             THREAD,
             [{"op": "replace_section", "target": "## Summary", "text": "Via target."}],
         )
-        self.assertTrue(result.ok)
-        self.assertIn("Via target.", result.content)
-        self.assertNotIn("Short summary.", result.content)
+        self.assertFalse(result.ok)
+        self.assertNotIn("Via target.", result.content)
+        self.assertIn("Short summary.", result.content)
 
     def test_batch_thread_upsert(self):
         ops = [
-            {"op": "append", "heading": "## History", "text": "- 2026-07-09 — done.\n"},
+            {"op": "add_item", "heading": "## History", "item": "- 2026-07-09 — done."},
             {"op": "set_field", "field": "last_checked", "value": "2026-07-09 15:30"},
             {"op": "set_field", "field": "status", "value": "resolved"},
         ]
@@ -255,7 +229,7 @@ class TestPatch(unittest.TestCase):
         result = apply_patch(
             THREAD,
             [
-                {"op": "append", "heading": "## Histroy", "text": "x"},
+                {"op": "add_item", "heading": "## Histroy", "item": "- x"},
                 {"op": "set_field", "field": "status", "value": "resolved"},
             ],
             strict=True,
@@ -268,7 +242,7 @@ class TestPatch(unittest.TestCase):
         result = apply_patch(
             THREAD,
             [
-                {"op": "append", "heading": "## Histroy", "text": "x"},
+                {"op": "add_item", "heading": "## Histroy", "item": "- x"},
                 {"op": "set_field", "field": "status", "value": "resolved"},
             ],
             strict=False,
@@ -432,30 +406,33 @@ class TestSectionSpacing(unittest.TestCase):
 
     DOC = "# S\n\n## A\n\n- one\n\n## B\n\ntext\n"
 
+    def _append(self, doc, text, **kw):
+        return _append(doc, text, **kw)[0]
+
     def _patch(self, doc, *ops):
         res = apply_patch(doc, list(ops))
         self.assertTrue(res.ok, res.error)
         return res.content
 
     def test_append_list_item_joins_list_and_keeps_gap_before_next_heading(self):
-        out = self._patch(self.DOC, {"op": "append", "heading": "A", "text": "- two"})
+        out = self._append(self.DOC, "- two", heading="A")
         self.assertEqual(out, "# S\n\n## A\n\n- one\n- two\n\n## B\n\ntext\n")
 
     def test_append_paragraph_gets_blank_line(self):
-        out = self._patch(self.DOC, {"op": "append", "heading": "B", "text": "\nmore\n"})
+        out = self._append(self.DOC, "\nmore\n", heading="B")
         self.assertEqual(out, "# S\n\n## A\n\n- one\n\n## B\n\ntext\n\nmore\n")
 
     def test_prepend_lands_after_blank_under_heading(self):
-        out = self._patch(self.DOC, {"op": "prepend", "heading": "A", "text": "- zero"})
+        out = self._append(self.DOC, "- zero", heading="A", position="start")
         self.assertEqual(out, "# S\n\n## A\n\n- zero\n- one\n\n## B\n\ntext\n")
 
     def test_append_table_row_does_not_split_table(self):
         doc = "## T\n\n| a |\n|---|\n| 1 |\n\n## U\n"
-        out = self._patch(doc, {"op": "append", "heading": "T", "text": "| 2 |"})
+        out = self._append(doc, "| 2 |", heading="T")
         self.assertEqual(out, "## T\n\n| a |\n|---|\n| 1 |\n| 2 |\n\n## U\n")
 
     def test_append_to_empty_section(self):
-        out = self._patch("## A\n\n## B\n", {"op": "append", "heading": "A", "text": "x"})
+        out = self._append("## A\n\n## B\n", "x", heading="A")
         self.assertEqual(out, "## A\n\nx\n\n## B\n")
 
     def test_replace_section_keeps_gap_before_next_heading(self):

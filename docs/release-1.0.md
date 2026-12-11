@@ -1,6 +1,6 @@
 # Apo 1.0 release plan
 
-Status: planning. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
+Status: D1–D9 merged on `develop`; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
 
 1.0 is a surface contract: one way to do each thing, safe write defaults, one
 error channel, one key per concept in replies. It is run as **expand on `main`,
@@ -20,6 +20,9 @@ contract on `develop`**: 0.45 adds every new name and warns on every old one;
 | Reply renames | Flip without dual-emit; the vault CLI reads both forms from 0.45 |
 | Soak | Cut `release/1.0` after 7 days of zero deprecation counts, launchd jobs under `APO_STRICT_DEPRECATIONS=1` |
 | 0.45 after 1.0 | 30 days of critical fixes on `maint/0.45` |
+| Reply keys (2026-12-11) | One name per concept: `bytes` (file size), `modified` (float epoch; the write guard is `expected_modified`), `tip` (all advice), `op_index` on result rows, `bad_request` for every bad argument. No dual-emit |
+| Duplicate surface (2026-12-11) | 1.0 ships with the new surface only, no deprecation: `backlinks` (use `graph_neighbors(direction="in")`), the `append`/`prepend`/`append_eof` patch ops (use `append_note`) and the `target` alias are removed |
+| Error channel (2026-12-11) | Retired tool names, schema validation failures and the `call_more` guard stay protocol-level `ToolError`s (text), not `{ok:false}` replies |
 
 ## Branch model
 
@@ -96,7 +99,7 @@ D9 remove `memory_status`, `memory://`, env aliases, `cli_apo` (M6, M11) · D10
 ## Gates
 
 Schema-size ceilings (lowered in M8) · golden reply shapes (a diff needs an
-`UPGRADING.md` line) · tool-surface test (`test_apo_admin.py`, 14 tools from M5) ·
+`UPGRADING.md` line) · tool-surface test (`test_apo_admin.py`; 13 tools in 1.0) ·
 agent-success benchmark (`engine/benchmarks/agent_success/`, ~10 tasks on the local
 model) at every rc and for D5/D7 · CI runs `cli/tests`.
 

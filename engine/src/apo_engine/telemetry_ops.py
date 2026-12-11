@@ -119,7 +119,7 @@ def compute_efficiency(
     if error_rate > max_err:
         tips.append(f"validation error rate {error_rate}% above max {max_err}%")
     if patch_calls and mtime_set < patch_calls * 0.5:
-        tips.append("expected_mtime rarely set on patch_note repeat writes")
+        tips.append("expected_modified rarely set on patch_note repeat writes")
 
     return {
         "ok": True,
@@ -198,7 +198,7 @@ def telemetry(
         return vault_stats(vault_root=vault_root, collection=collection, days=days)
     return {
         "ok": False,
-        "error": "bad_action",
+        "error": "bad_request",
         "message": (
             f"action {act!r} removed in v0.5.0 — use vault(action=stats) for habits; "
             "operator traces via otlp-mcp + Jaeger"

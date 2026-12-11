@@ -88,8 +88,8 @@ Global flags (any subcommand):
   --server-url URL     apo-engine MCP endpoint (default $APO_MCP_URL or ` + defaultServerURL + `)
   --bearer-token TOK   bearer token (default $APO_MCP_TOKEN)
 
-Deprecated for one migration window: --server / APO_SERVER_URL and
---token / APO_TOKEN. Matching old/new values are accepted; conflicts fail.
+The pre-1.0 names --server / APO_SERVER_URL and --token / APO_TOKEN are
+refused with the new name.
 
 Every MCP tool the server exposes is reachable via 'call', regardless of
 whether this binary has a dedicated subcommand for it — e.g.:
@@ -108,40 +108,36 @@ type serverFlags struct {
 // splitFlags pulls endpoint/auth flags out of args (in any position) and
 // returns them plus the remaining args for the subcommand's own parsing.
 func splitFlags(args []string) (serverFlags, []string, error) {
-	serverURL, err := envAlias("APO_MCP_URL", "APO_SERVER_URL", defaultServerURL)
+	serverURL, err := envRenamed("APO_MCP_URL", "APO_SERVER_URL", defaultServerURL)
 	if err != nil {
 		return serverFlags{}, nil, err
 	}
-	token, err := envAlias("APO_MCP_TOKEN", "APO_TOKEN", "")
+	token, err := envRenamed("APO_MCP_TOKEN", "APO_TOKEN", "")
 	if err != nil {
 		return serverFlags{}, nil, err
 	}
 	sf := serverFlags{serverURL: serverURL, token: token}
-	var seenServer, seenToken string
 	var rest []string
 	for i := 0; i < len(args); i++ {
 		head, val, hasEq := splitEq(args[i])
 		switch head {
-		case "--server-url", "--server":
+		case "--server", "--token":
+			renamed := map[string]string{"--server": "--server-url", "--token": "--bearer-token"}[head]
+			return serverFlags{}, nil, fmt.Errorf("%s was renamed %s in Apo 1.0", head, renamed)
+		case "--server-url":
 			value, next, valueErr := flagValue(args, i, head, val, hasEq)
 			if valueErr != nil {
 				return serverFlags{}, nil, valueErr
 			}
 			i = next
-			if seenServer != "" && seenServer != value {
-				return serverFlags{}, nil, fmt.Errorf("conflicting endpoint flags: --server-url and deprecated --server must match")
-			}
-			seenServer, sf.serverURL = value, value
-		case "--bearer-token", "--token":
+			sf.serverURL = value
+		case "--bearer-token":
 			value, next, valueErr := flagValue(args, i, head, val, hasEq)
 			if valueErr != nil {
 				return serverFlags{}, nil, valueErr
 			}
 			i = next
-			if seenToken != "" && seenToken != value {
-				return serverFlags{}, nil, fmt.Errorf("conflicting token flags: --bearer-token and deprecated --token must match")
-			}
-			seenToken, sf.token = value, value
+			sf.token = value
 		default:
 			rest = append(rest, args[i])
 		}
@@ -174,17 +170,14 @@ func splitEq(tok string) (head, value string, hasEq bool) {
 	return tok, "", false
 }
 
-func envAlias(canonical, deprecated, fallback string) (string, error) {
-	newValue := strings.TrimSpace(os.Getenv(canonical))
-	oldValue := strings.TrimSpace(os.Getenv(deprecated))
-	if newValue != "" && oldValue != "" && newValue != oldValue {
-		return "", fmt.Errorf("conflicting configuration: %s and deprecated %s differ", canonical, deprecated)
+// envRenamed reads canonical. The pre-1.0 name is no longer read: if it is
+// still set the client stops with the rename, as the engine does (D9b).
+func envRenamed(canonical, old, fallback string) (string, error) {
+	if strings.TrimSpace(os.Getenv(old)) != "" {
+		return "", fmt.Errorf("%s was renamed %s in Apo 1.0; rename it in your environment", old, canonical)
 	}
-	if newValue != "" {
-		return newValue, nil
-	}
-	if oldValue != "" {
-		return oldValue, nil
+	if v := strings.TrimSpace(os.Getenv(canonical)); v != "" {
+		return v, nil
 	}
 	return fallback, nil
 }

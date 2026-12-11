@@ -11,7 +11,7 @@ role modules, and every old name is re-exported here so ``ops.write_note``,
 - ``ops_admin``   watcher/index status, reindex, stats, index health, git sync
 - ``ops_guard``   mtime CAS checks, touch tracking, index enqueue, write finalization
 - ``ops_search``  search fan-out, filter_notes
-- ``ops_read``    read_note, expand_chunk, backlinks, graph, history
+- ``ops_read``    read_note, expand_chunk, graph, history
 - ``ops_mutate``  write_note, append_note, patch_note/patch_entry/patch_notes, table ops
 - ``ops_place``   place_note, move_note, send_note, delete_note
 - ``ops_vault``   vault_op and its lint sweep cache
@@ -189,7 +189,6 @@ from apo_engine.ops_read import (
     _str_or_none,
     expand_chunk,
     _note_by_name,
-    backlinks,
     _unresolved_node,
     graph_neighbors,
     _parse_history_bound,

@@ -117,19 +117,19 @@ class ReplyShapesTest(unittest.TestCase):
         out: dict = {}
         r = ops.read_note(p)
         out["read_note"] = r
-        mt = r["mtime"]
+        mt = r["modified"]
         out["read_note.toc"] = ops.read_note(p, mode="toc")
         out["read_note.heading"] = ops.read_note(p, heading="Status")
         out["read_note.missing"] = ops.read_note("areas/nope.md")
         out["search_notes"] = ops.search("procurement redlines")
         out["filter_notes"] = ops.filter_notes({}, folder="areas", limit=2)
-        out["backlinks"] = ops.backlinks("areas/other1.md")
+        out["graph_neighbors.in"] = ops.graph_neighbors("areas/other1.md", direction="in")
         out["graph_neighbors"] = ops.graph_neighbors(p)
         out["history.browse"] = ops.history(limit=2)
-        a = ops.append_note(p, "more", heading="Status", expected_mtime=mt)
+        a = ops.append_note(p, "more", heading="Status", expected_modified=mt)
         out["append_note"] = a
         out["patch_note.ok"] = ops.patch_entry(
-            path=p, ops=[{"op": "set_field", "field": "status", "value": "waiting"}], expected_mtime=a["mtime"]
+            path=p, ops=[{"op": "set_field", "field": "status", "value": "waiting"}], expected_modified=a["modified"]
         )
         out["patch_note.partial"] = ops.patch_entry(
             path=p,
@@ -150,7 +150,7 @@ class ReplyShapesTest(unittest.TestCase):
             path=p, ops=[{"op": "replace_section", "heading": "Nope", "text": "z"}]
         )
         out["patch_note.stale"] = ops.patch_entry(
-            path=p, ops=[{"op": "set_field", "field": "status", "value": "y"}], expected_mtime=1.0
+            path=p, ops=[{"op": "set_field", "field": "status", "value": "y"}], expected_modified=1.0
         )
         out["patch_table"] = ops.patch_note(p, [{"op": "append_row", "row": {"k": "b", "v": "2"}}])
         out["write_note.create"] = ops.write_note("areas/new.md", "# New\n")
@@ -165,6 +165,20 @@ class ReplyShapesTest(unittest.TestCase):
         big = "# Big\n" + "".join(f"\n## 2026-01-{1 + i % 28:02d} e{i}\n\n- " + "word " * 120 + "\n" for i in range(80))
         ops.write_note("areas/big.md", big)
         out["read_note.big_preview"] = ops.read_note("areas/big.md")
+
+        # History sidecars (docs/contracts/history-sidecar.md): a note with milestones.
+        from apo_engine import history_sidecar as hs
+
+        root = config.NOTES_ROOT
+        (root / "areas/living.md").write_text("---\ntitle: Living\n---\n# Living\n\nOwner is B.\n", encoding="utf-8")
+        doc = hs.empty("areas/living.md")
+        doc["milestones"].append({"id": "apo-1", "source": "apo", "version": 1, "date": "2026-12-01T10:00:00Z",
+                                  "author": "cli", "reviewer": "", "summary": "owner: A \u2192 B", "git_anchor": None})
+        (root / "areas/living.history.yaml").write_text(hs.dump(doc), encoding="utf-8")
+        out["read_note.history_tip"] = ops.read_note("areas/living.md")
+        out["history.file"] = ops.history(path="areas/living.md")
+        out["move_note"] = ops.move_note("areas/living.md", "areas/moved.md")
+        out["delete_note"] = ops.delete_note("areas/moved.md")
         return out
 
     def test_reply_shapes_match_fixture(self):

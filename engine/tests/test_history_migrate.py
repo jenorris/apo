@@ -162,3 +162,14 @@ def test_cli_apply_reports_json(vault, tmp_path, capsys):
     capsys.readouterr()
     assert cli.main(["history", "migrate", "--vault-path", str(vault), "--bundle", str(bundle), "--apply"]) == 0
     assert json.loads(capsys.readouterr().out)["applied"] == ["r/billing.md"]
+
+
+def test_apply_refuses_paths_outside_the_vault(vault, tmp_path):
+    bundle = tmp_path / "bundle"
+    assert hm.write_bundle(vault, "r", bundle)["ok"]
+    m = yaml.safe_load((bundle / "manifest.yaml").read_text(encoding="utf-8"))
+    m["notes"][0]["path"] = "../escape.md"
+    (bundle / "manifest.yaml").write_text(yaml.safe_dump(m), encoding="utf-8")
+    out = hm.apply_bundle(vault, bundle)
+    assert not out["ok"] and "inside this vault" in out["skipped"][0]["reason"]
+    assert not (vault.parent / "escape.md").exists()

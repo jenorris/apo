@@ -8,6 +8,31 @@ Development toward 1.0.0 on `develop`: removals and default flips only, each
 behind a 0.45 deprecation. Plan: [docs/release-1.0.md](docs/release-1.0.md).
 Each change is listed in [UPGRADING.md](UPGRADING.md).
 
+### Changed
+
+- **1.0 reply keys and surface (operator decisions 2026-12-11).** One name per
+  concept: `bytes`, `modified` (float; write guard `expected_modified`, old
+  name refused), `tip`, `op_index` on patch result rows, `bad_request`.
+  `filter_notes(sort="modified")`. Removed with no deprecation: the `backlinks`
+  tool (use `graph_neighbors(direction="in")`), the `append` / `prepend` /
+  `append_eof` patch ops (use `append_note`), the `target` alias. `apo-remote`
+  refuses its pre-1.0 flags and environment names. The history-sidecar contract
+  states Markdown notes only. See UPGRADING (D11–D13).
+
+### Fixed
+
+- **Holistic review (2026-12-11).** Only Markdown notes own a history sidecar:
+  `move_note`, `delete_note` and `history(path)` on `x.yaml` / `x.json` no longer
+  touch `x.md`'s sidecar. An undecodable sidecar no longer breaks `move_note` or
+  `history(path)`. `send_note` / `import_note` overwrites stamp living notes.
+  Partial patches keep the "history not stamped" warning. `patch_table`'s
+  `strict` default is `true` in the schema and `strict=false` is honored.
+  `history migrate --apply` refuses manifest paths outside the vault.
+  `lint_batch.py` reads `flaws_total`. Golden reply shapes cover `move_note`,
+  `delete_note`, `history(path)` and `read_note` with `history_hint`. Stale docs
+  (`WATCH_INTERVAL`, archival `place`, `vault` docstring, telemetry hook tool
+  list, release-plan status) fixed; UPGRADING and the glossary describe sidecars.
+
 ### Added
 
 - **Search ranks a log's newer dated sections first.** In an append-only

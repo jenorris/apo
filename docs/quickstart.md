@@ -119,7 +119,7 @@ Install gets the engine running. **Persistent write habits** should match *your*
 2. **Existing structure:** paste [`onboard-prompt.md`](./onboard-prompt.md) (infer → propose → approve).
 3. **Empty vault / want a preset:** pick an optional contract template under [`contracts/`](./contracts/), scaffold (and any machine-readable YAML under `system/contracts/`), *then* run the onboard prompt.
 4. Review drafts; approve before anything is written.
-5. Throughput habits (decision tree, `folder=`, `expected_mtime`, metrics): [`agent-throughput.md`](./agent-throughput.md).
+5. Throughput habits (decision tree, `folder=`, `expected_modified`, metrics): [`agent-throughput.md`](./agent-throughput.md).
 
 ## Troubleshooting
 
@@ -141,4 +141,4 @@ curl -sf http://127.0.0.1:8099/health >/dev/null && \
 
 ## What Apo is (one paragraph)
 
-Agents search and update **your markdown files**. The index is disposable. Prefer surgical writes (`append_note` / `patch_note`) over full-file rewrites. Folders and frontmatter schemas are **yours**; Apo stays path + YAML agnostic. See [patch-note-ops.md](patch-note-ops.md) for `target` vs `scope` roles (aliases only — no new ops).
+Agents search and update **your markdown files**. The index is disposable. Prefer surgical writes (`append_note` / `patch_note`) over full-file rewrites. Folders and frontmatter schemas are **yours**; Apo stays path + YAML agnostic. See [patch-note-ops.md](patch-note-ops.md) for the `heading` and `scope` roles.

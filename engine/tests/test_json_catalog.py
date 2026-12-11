@@ -1,7 +1,7 @@
 """``.json`` catalogs via write_note / patch_note — raw write, CAS, set_field (no Ollama).
 
 Replaces the retired ``scratchpad`` tool's only unique capability (writing a
-``.json`` payload into a vault) and gives JSON patching the ``expected_mtime``
+``.json`` payload into a vault) and gives JSON patching the ``expected_modified``
 guard scratchpad never had.
 """
 
@@ -108,16 +108,16 @@ class JsonWriteTests(JsonCatalogBase):
     def test_write_cas_guard(self):
         first = self._write()
         full = self.root / "inbox" / "widget.json"
-        self._foreign_edit(full, {"title": "foreign"}, first["mtime"])
-        stale = self._write(data={"title": "clobber"}, expected_mtime=first["mtime"])
+        self._foreign_edit(full, {"title": "foreign"}, first["modified"])
+        stale = self._write(data={"title": "clobber"}, expected_modified=first["modified"])
         self.assertFalse(stale["ok"])
         self.assertEqual(stale["error"], "stale_write")
         self.assertEqual(json.loads(self._disk())["title"], "foreign")
 
-        fresh = self._write(data={"title": "again"}, expected_mtime=full.stat().st_mtime)
+        fresh = self._write(data={"title": "again"}, expected_modified=full.stat().st_mtime)
         self.assertTrue(fresh["ok"], fresh)
         self.assertEqual(fresh["action"], "overwrote")
-        self.assertNotIn("without expected_mtime", fresh.get("warning", ""))
+        self.assertNotIn("without expected_modified", fresh.get("warning", ""))
         self.assertEqual(json.loads(self._disk())["title"], "again")
         blind = self._write(data={"title": "blind"})
         self.assertEqual(blind["error"], "overwrite_unconfirmed", blind)
@@ -155,7 +155,7 @@ class JsonPatchTests(JsonCatalogBase):
                 {"op": "set_field", "field": "todos[id=t2].status", "value": "done"},
                 {"op": "delete_field", "field": "meta.drop"},
             ],
-            expected_mtime=w["mtime"],
+            expected_modified=w["modified"],
             vault="meta",
         )
         self.assertTrue(out["ok"], out)
@@ -174,11 +174,11 @@ class JsonPatchTests(JsonCatalogBase):
         w = self._write()
         full = self.root / "inbox" / "widget.json"
         full.write_text(json.dumps({"title": "foreign"}) + "\n", encoding="utf-8")
-        os.utime(full, (w["mtime"] + 5, w["mtime"] + 5))
+        os.utime(full, (w["modified"] + 5, w["modified"] + 5))
         out = ops.patch_note(
             "inbox/widget.json",
             [{"op": "set_field", "field": "title", "value": "clobber"}],
-            expected_mtime=w["mtime"],
+            expected_modified=w["modified"],
             vault="meta",
         )
         self.assertFalse(out["ok"])
@@ -189,7 +189,7 @@ class JsonPatchTests(JsonCatalogBase):
         self._write()
         section = ops.patch_note(
             "inbox/widget.json",
-            [{"op": "append", "text": "nope", "heading": "Log"}],
+            [{"op": "replace_section", "text": "nope", "heading": "Log"}],
             vault="meta",
         )
         self.assertFalse(section["ok"])
@@ -233,7 +233,7 @@ class ApplyJsonPatchUnitTests(unittest.TestCase):
             src,
             [
                 {"op": "set_field", "field": "a", "value": 2},
-                {"op": "append", "text": "x"},
+                {"op": "replace_section", "heading": "Log", "text": "x"},
             ],
             strict=True,
         )

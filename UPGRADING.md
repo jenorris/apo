@@ -20,8 +20,9 @@ What changes for each caller, and what to do about it. Release notes are in
    Every deprecated call then behaves as 1.0 will (refused, or strict).
 2. Watch `vault(request={action: "stats"})` → `deprecations`. When it shows zero
    for a week across MCP and CLI, you are ready.
-3. Deploy the 0.45 vault CLI (`cli/apo.py`) to every machine first: it reads
-   both the 0.45 and 1.0 reply shapes.
+3. Deploy the 1.0 vault CLI (`cli/apo.py`) together with the 1.0 engine. The
+   0.45 CLI reads `mtime`, which a 1.0 engine no longer sends, so its writes
+   would go out without a write guard (D11).
 
 ### Landed on `develop` (1.0.0.devN)
 
@@ -30,8 +31,9 @@ What changes for each caller, and what to do about it. Release notes are in
   (`apo-local patch --no-strict`) keeps best-effort; `patch_note.partial_default`
   is gone.
 - **D2** `write_note` over an existing note (Markdown or JSON) without
-  `expected_mtime`, a region hash or `overwrite=true` is refused:
-  `error: "overwrite_unconfirmed"` with `actual_mtime` and the file's hashes, so
+  `expected_modified` (`expected_mtime` before D11), a region hash or
+  `overwrite=true` is refused: `error: "overwrite_unconfirmed"` with
+  `actual_modified` and the file's hashes, so
   a deliberate retry needs no extra read. `write_note.blind_overwrite` is gone.
 - **D3** `patch_note` has no `place` op: it is out of the published schema, and
   a call that sends one gets `error: "place_removed"`. Move with `move_note`;
@@ -99,6 +101,50 @@ What changes for each caller, and what to do about it. Release notes are in
   headings inside the range and adds `toc_total`. Shorter outlines, and the
   shape of each entry, are unchanged. If a caller needs every heading of a long
   note, it now pages through the groups.
+- **D11 One name per concept in replies** (no dual-emit, no warning first):
+  - File size is `bytes` everywhere (`read_note`, `search_notes` said `file_bytes`).
+  - Modified time is `modified`, a float epoch, everywhere. Writes, reads and
+    search said `mtime`; `filter_notes` and `history` rows said `modified` as an
+    ISO string, now a float.
+  - The write guard parameter is `expected_modified` on every tool and in
+    `apo-local` (`--expected-modified`). MCP refuses `expected_mtime` and names
+    the new argument. Stale-write replies carry `expected_modified` /
+    `actual_modified`.
+  - `filter_notes(sort="modified")`; `sort="mtime"` is refused with the new name.
+  - Advice is always `tip` (the history-sidecar hint joins it with ` | `).
+  - `patch_note` result rows carry `op_index` (int) and `op` (the op name), as
+    `patch_table` rows do. They used to carry the index in `op`.
+  - `bad_action` is now `bad_request`.
+  - Update scripts and prompts that read `mtime` / `file_bytes` or pass
+    `expected_mtime`. The vault CLI `apo` from this release reads `modified`.
+- **D12 Duplicate surface removed** (1.0 ships the new surface only):
+  - `backlinks` (MCP tool, `ops.backlinks`, `apo-local backlinks`): use
+    `graph_neighbors(path, direction="in")`. Its edges carry `from`, `kind`,
+    `status`, `line` and `text`, and work for links to notes that do not exist
+    yet; the source note's title is no longer returned. 13 MCP tools.
+  - `patch_note` ops `append`, `prepend`, `append_eof`: use
+    `append_note(path, text, heading=…, position="end"|"start")`.
+  - The `target` alias for `heading` on `replace_section`.
+- **D13 `apo-remote` (Go client)** refuses `--server`, `--token`,
+  `APO_SERVER_URL` and `APO_TOKEN` with the new name (`--server-url`,
+  `--bearer-token`, `APO_MCP_URL`, `APO_MCP_TOKEN`), as the engine does (D9b).
+- **Errors that are not `{ok:false}`.** A retired tool name, an argument the
+  schema rejects (unknown key, wrong type) and the core toolset's `call_more`
+  guard fail at the protocol level: the host gets a text `ToolError`
+  (`isError=true`), not a JSON reply with `error`. Every other refusal is
+  `{ok:false, error, message}`.
+- **History sidecars** (docs/contracts/history-sidecar.md). Files named
+  `*.history.yaml` are engine-managed: the index skips them and the write tools
+  refuse them (`engine_managed`). Rename any of your own files that use that
+  suffix before upgrading. Writes to notes the contract classes as `living`
+  stamp a milestone in `<stem>.history.yaml`; `move_note` and `delete_note`
+  carry or remove it; `history(path)` adds `milestones` and `read_note` adds
+  a line to `tip`. Only Markdown notes have sidecars. With no `class` in the OKF
+  contract nothing is stamped.
+- **`patch_table`** publishes `strict=true` as its default (the engine already
+  ran table ops strict). `strict=false` now applies the rows that succeed and
+  reports `partial`, as `patch_note` does.
+- Warnings joined in one reply use ` | ` throughout (the watcher tip used `; `).
 
 ### Write defaults
 
@@ -112,9 +158,9 @@ What changes for each caller, and what to do about it. Release notes are in
 
 | Old | New (available in 0.45) |
 |---|---|
-| `patch_note(ops=[{op: place, src, dst}])` (in-vault move) | `move_note(src, dst, overwrite?, expected_mtime?)` |
+| `patch_note(ops=[{op: place, src, dst}])` (in-vault move) | `move_note(src, dst, overwrite?, expected_modified?)` |
 | `place` with a host file or another vault | `apo_admin invoke import_note` (`confirm=true`) |
-| `apo_admin invoke delete_note` | `delete_note(path, expected_mtime?)` |
+| `apo_admin invoke delete_note` | `delete_note(path, expected_modified?)` |
 | `vault(action=lint, fix=true, confirm=true)` | `apo_admin invoke lint_fix` (`confirm=true`) |
 | `vault(action=clone)` | `apo_admin invoke vault_clone` |
 | `apo_admin invoke memory_status` | `apo_admin invoke status` |
@@ -130,12 +176,14 @@ MCP `isError` flag.
 | Reply | 0.45 key | 1.0 key |
 |---|---|---|
 | `search_notes` hit (also `ref=` hits) | `source` | `path` |
-| `backlinks` (the queried note) | `target` | `path` |
 | `append_note` | `anchor` | `heading` |
-| `read_note` (also `ref=`) | `size` | `file_bytes` |
+| `read_note` (also `ref=`), `search_notes` hits | `size`, `file_bytes` | `bytes` |
+| every read, write and hit; `filter_notes` and `history` rows | `mtime` (float), `modified` (ISO) | `modified` (float) |
+| `read_note(ref=)` | `git_tip_mtime` | `git_tip_modified` |
+| `history(path=)` without git | `mode: "mtime"` | `mode: "modified"` |
 | `vault lint`, `apo_admin lint_fix` | `total_flaws` | `flaws_total` |
 
-No reply carries both names. The 0.45 vault CLI reads either. Omitted
+No reply carries both names. Use the 1.0 vault CLI with a 1.0 engine (see step 3). Omitted
 default-valued keys: D6b above.
 
 ### Host configuration

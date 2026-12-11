@@ -120,12 +120,12 @@ just okf indexes  --vault-root ~/Notes/Yours         # regenerate index.md listi
 | | |
 |--|--|
 | **Structured catalogs** | `filter_notes` on any property — Markdown frontmatter, whole-file YAML mappings, or top-level JSON objects |
-| **Surgical writes** | `append_note` / `patch_note` with heading / `chunk_hash` anchors and `expected_mtime` |
+| **Surgical writes** | `append_note` / `patch_note` with heading / `chunk_hash` anchors and `expected_modified` |
 | **Vault contracts** | Optional OKF / search / git / usage contracts — stamp and validate on write; OKF CLI for lint/export/ingest |
 | **Hybrid search** | BM25 + dense vectors (RRF-style fusion) over chunked Markdown (+ YAML title/description fields) |
 | **Typed query expansion** | Opt-in `expand=true` — lex/vec/hyde sub-queries RRF-fused with a top-rank bonus and position-aware rerank blend (adapted from [tobi/qmd](https://github.com/tobi/qmd)) |
-| **MCP surface** | 14 top-level tools + 9 admin capabilities via `apo_admin` (plus CLI-shaped aliases, not counted) |
-| **Index-backed graphs** | `backlinks` + `history` (mtime browse; file git log when git contract active) hit sqlite / git — not a vault walk |
+| **MCP surface** | 13 top-level tools + 9 admin capabilities via `apo_admin` |
+| **Index-backed graphs** | `graph_neighbors` + `history` (modified-time browse; file git log when git contract active) hit sqlite / git — not a vault walk |
 | **Live updates** | Optional watcher drains `~/.apo/deferred-*.json` after agent writes |
 | **Measurable quality** | Labeled search eval (`just search-eval`, hit@k / MRR) + optional local cross-encoder reranker |
 | **Convention-agnostic** | Paths + YAML (frontmatter or catalog notes); PARA / wiki / OKF presets are optional |
@@ -248,7 +248,7 @@ Prefer `append_note` / `patch_note` over full-file `write_note` for day-to-day e
 
 | Surface | Count | Notes |
 |---------|------:|-------|
-| Top-level | **14** | Core search/write + `move_note` + `delete_note` + `vault` + `apo_admin` |
+| Top-level | **13** | Core search/write + `move_note` + `delete_note` + `vault` + `apo_admin` |
 | Via `apo_admin` | **9** | `status`, `index_health`, `reindex`, `reload_config`, `git_sync`, `list_refs`, `lint_fix`, `vault_clone`, `import_note` |
 
 Counts are checked against the live tool registry and admin handlers by
@@ -316,7 +316,7 @@ Minimum to boot: set `APO_NOTES_ROOT` (and usually `APO_INDEX`) in `.env`.
 | `APO_DOC_PREFIX` / `APO_QUERY_PREFIX` | EmbeddingGemma's `title: none \| text: ` / `task: search result \| query: ` for `embeddinggemma*` models, else empty | Passage / query prefixes |
 | `APO_EMBED_DIM` | `0` (native) | Matryoshka truncation (EmbeddingGemma 2: 128/256/512/768) |
 | `OLLAMA_KEEP_ALIVE` | `5m` | Ollama backend only: keep the embed model warm; `0` = unload when idle |
-| `APO_WATCH_INTERVAL` | `30` | Periodic mtime scan (seconds); deprecated alias: `WATCH_INTERVAL` |
+| `APO_WATCH_INTERVAL` | `30` | Periodic mtime scan (seconds); the pre-1.0 name `WATCH_INTERVAL` is no longer read |
 | `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; deprecated alias: `WATCH_RECONCILE_INTERVAL` |
 | `APO_WATCH_DEBOUNCE` | `2` | Quiet seconds before re-embedding a path |
 
@@ -332,13 +332,14 @@ Tuning: [docs/index-concurrency.md](docs/index-concurrency.md).
 |-----|-----|
 | [docs/quickstart.md](docs/quickstart.md) | Install, MCP registration, verify, troubleshoot |
 | [docs/onboard-prompt.md](docs/onboard-prompt.md) | Infer vault rules → propose persistent agent instructions |
-| [docs/agent-throughput.md](docs/agent-throughput.md) | Agent habits that make Apo fast (`folder=`, `fields=`, anchors, `expected_mtime`) |
+| [docs/agent-throughput.md](docs/agent-throughput.md) | Agent habits that make Apo fast (`folder=`, `fields=`, anchors, `expected_modified`) |
 | [docs/tables.md](docs/tables.md) | Table row indexing, JSON transit, row-key `patch_note` ops, column-op gate |
 | [docs/toc-navigation.md](docs/toc-navigation.md) | `read_note(mode=toc)`, sibling hops, hash staleness, pagination |
 | [docs/patch-note-ops.md](docs/patch-note-ops.md) | `patch_note` wire contract (typed ops, aliases, error codes) |
 | [docs/search-quality.md](docs/search-quality.md) | Eval harness, measured hit@k / MRR, reranker guidance |
 | [docs/library-scribe.md](docs/library-scribe.md) | Library scribe: `flaws[]`, trailing-WS auto-fix, `vault(request={action: "lint"})` |
 | [docs/contracts/archival.md](docs/contracts/archival.md) | Archival contract (suggest shipped; auto deferred) |
+| [docs/contracts/history-sidecar.md](docs/contracts/history-sidecar.md) | Living vs record notes, `<stem>.history.yaml` milestones, `history(path)`, migration |
 | [docs/contracts/](docs/contracts/) | Contract templates (PARA, llm-wiki, OKF bundle) |
 | [docs/contracts/okf-bundle.md](docs/contracts/okf-bundle.md) | OKF conformance table, `apo-engine okf` CLI, type/provenance policies |
 | [docs/multi-vault.md](docs/multi-vault.md) | Multi-index vault registry (`APO_VAULTS_ROOT` / `APO_VAULT_PATHS`) |

@@ -94,6 +94,15 @@ class ChunkHashAnchorTest(unittest.TestCase):
         body = (self.vault / "areas" / "note.md").read_text(encoding="utf-8")
         self.assertIn("- stale ok", body)
 
+    def test_patch_replace_section_stale_hash_falls_back_to_heading(self):
+        out = ops.patch_note(
+            "areas/note.md",
+            [{"op": "replace_section", "chunk_hash": "deadbeef" * 4, "heading": "## Log", "text": "- replaced\n"}],
+        )
+        self.assertTrue(out["ok"], out)
+        self.assertIn(STALE_HASH_TIP.split(";")[0].strip(), out.get("tip", ""))
+        self.assertIn("- replaced", (self.vault / "areas" / "note.md").read_text(encoding="utf-8"))
+
     def test_append_stale_hash_without_heading_fails(self):
         out = ops.append_note(
             "areas/note.md",
@@ -104,15 +113,6 @@ class ChunkHashAnchorTest(unittest.TestCase):
         self.assertEqual(out["error"], "anchor_not_found")
         self.assertIn("heading=", out["message"])
 
-    def test_patch_append_via_chunk_hash(self):
-        ch = self._hit_hash()
-        out = ops.patch_note(
-            "areas/note.md",
-            [{"op": "append", "text": "- patched\n", "chunk_hash": ch}],
-        )
-        self.assertTrue(out["ok"], out)
-        body = (self.vault / "areas" / "note.md").read_text(encoding="utf-8")
-        self.assertIn("- patched", body)
 
     def test_patch_replace_text_via_chunk_hash(self):
         ch = self._hit_hash()
@@ -132,22 +132,6 @@ class ChunkHashAnchorTest(unittest.TestCase):
         self.assertIn("- kept", body)
         self.assertNotIn("- keep\n", body)
 
-    def test_patch_stale_chunk_hash_with_heading(self):
-        out = ops.patch_note(
-            "areas/note.md",
-            [
-                {
-                    "op": "append",
-                    "text": "- patch stale\n",
-                    "chunk_hash": "cafebabe" * 4,
-                    "heading": "## Log",
-                }
-            ],
-        )
-        self.assertTrue(out["ok"], out)
-        self.assertIn("stale", out.get("tip", ""))
-        body = (self.vault / "areas" / "note.md").read_text(encoding="utf-8")
-        self.assertIn("- patch stale", body)
 
 
 if __name__ == "__main__":

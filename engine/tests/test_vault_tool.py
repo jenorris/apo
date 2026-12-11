@@ -348,7 +348,7 @@ class WriteHabitsProjectTest(unittest.TestCase):
         body = host_projection.render_desk_body(merge)
         self.assertIn("## Write workflow", body)
         self.assertIn("search_notes", body)
-        self.assertIn("expected_mtime", body)
+        self.assertIn("expected_modified", body)
         # Sequential, not just enumerable — steps are numbered in order.
         self.assertLess(body.index("1. `search_notes`"), body.index("4. On any follow-up"))
 
@@ -849,7 +849,7 @@ class VaultOpTest(unittest.TestCase):
     def test_bad_action(self):
         out = ops.vault_op("explode")
         self.assertFalse(out["ok"])
-        self.assertEqual(out["error"], "bad_action")
+        self.assertEqual(out["error"], "bad_request")
 
     def test_clone_copies_system_files_not_content(self):
         # alpha already has system/contracts/usage-contract.schema.yaml; give it a

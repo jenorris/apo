@@ -16,7 +16,7 @@ Habits that cut MCP round-trips more than further embed latency work. Desk agent
 ## Hard defaults
 
 - Require **`folder=`** or **`folders=[]`** whenever the PARA bucket is known; unscoped search is a smell.
-- Require **`expected_mtime`** on any second write to the same path in a turn.
+- Require **`expected_modified`** on any second write to the same path in a turn.
   Prefer threading `frontmatter_hash` / `body_hash` / `content_hash` from the prior
   read when editing hot notes (scoped writes survive unrelated mtime bumps).
 - Cap full-file `read_note` (no `heading` / `max_chars`) unless doing a full rewrite.
@@ -30,8 +30,8 @@ Habits that cut MCP round-trips more than further embed latency work. Desk agent
 
 ```
 filter(+fields[, sort, order]) → search(+folder|folders) → read_note(chunk_hash) → append(chunk_hash)  # path optional (MD)
-                                              ↘ patch(set_field|…, chunk_hash|heading) + expected_mtime
-YAML atoms: filter(+fields) → patch(set_field dotted path) + expected_mtime
+                                              ↘ patch(set_field|…, chunk_hash|heading) + expected_modified
+YAML atoms: filter(+fields) → patch(set_field dotted path) + expected_modified
 # Coldest-N: filter(where, folder, sort=last_activity, order=asc, limit, offset) → has_more
 ```
 
@@ -40,7 +40,7 @@ YAML atoms: filter(+fields) → patch(set_field dotted path) + expected_mtime
 Successful responses may include a non-fatal **`tip`** field:
 
 - `search_notes` without `folder=` / `folders=` → tip to pass scope (includes top-level dir names when known)
-- Follow-up write after a recent `read_note` / write to the same path without `expected_mtime` → tip with the literal `expected_mtime=<n>` value when known
+- Follow-up write after a recent `read_note` / write to the same path without `expected_modified` → tip with the literal `expected_modified=<n>` value when known
 - Stale `chunk_hash` with path+heading fallback → tip to re-search for a fresh hash
 
 ## Corpus `flaws[]` (library scribe)
@@ -62,9 +62,9 @@ Successful write / `vault(request={action: "lint"})` / opt-in `read_note(lint=tr
 
 See [library-scribe.md](library-scribe.md).
 
-Search hits include **`file_bytes`** and **`section_bytes`** — check before expand; never bare `read_note(heading=)` after search (duplicate headings). Anchor via **`chunk_hash`** only.
+Search hits include **`bytes`** and **`section_bytes`** — check before expand; never bare `read_note(heading=)` after search (duplicate headings). Anchor via **`chunk_hash`** only.
 
-Do not treat `tip` as failure; `warning` remains for watcher / path issues. Search hits include float **`mtime`** for threading into writes.
+Do not treat `tip` as failure; `warning` remains for watcher / path issues. Search hits include float **`modified`** for threading into writes.
 
 ## Tables + ToC flow (0.6)
 
@@ -114,7 +114,7 @@ Targets (rolling 7d, primary collection):
 |--------|--------|
 | `folder_set` / `search_notes` calls | ≥ 80% |
 | `filter_notes` calls vs `search_notes` | rising share for status/catalog work |
-| `expected_mtime_set` / write calls | rising; dual-writes should thread mtime |
+| `expected_mtime_set` / write calls | rising; dual-writes should thread `modified` |
 | `patch_note` ValidationError rate | near zero |
 | `read_note(chunk_hash=)` / search | > 0 when search→section is common |
 
@@ -127,5 +127,5 @@ Before the final reply on an Apo turn:
 1. `folder=` / `folders=` on search/filter when known?
 2. `fields=` on status sweeps?
 3. Parallel dual-write same `vault=`?
-4. `mtime` → `expected_mtime` on follow-up writes?
-5. Regenerating a whole JSON/YAML blob? Prefer `patch_note(set_field)` on the `.json` / `.yaml` path with `expected_mtime`.
+4. `modified` → `expected_modified` on follow-up writes?
+5. Regenerating a whole JSON/YAML blob? Prefer `patch_note(set_field)` on the `.json` / `.yaml` path with `expected_modified`.

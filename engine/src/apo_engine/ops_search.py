@@ -41,7 +41,7 @@ def _attach_search_size_tips(out: dict[str, Any]) -> dict[str, Any]:
     if not results:
         return out
     tips: list[str] = []
-    if any(int(r.get("file_bytes") or 0) > config.FILE_TIP_BYTES for r in results):
+    if any(int(r.get("bytes") or 0) > config.FILE_TIP_BYTES for r in results):
         tips.append(
             "large note(s) in results — use read_note(chunk_hash=), not full read_note"
         )
@@ -300,7 +300,7 @@ def _search_at_ref(
             "path": path,
             "content": hit.get("content") or "",
             "score": round(float(hit.get("score") or 0.0), 4),
-            "mtime": mtime,
+            "modified": mtime,
             "qualified_path": _qualified_path(b.name, path),
         }
         results.append(row)
@@ -552,7 +552,7 @@ def filter_notes(
     vault: str = "",
     filters: dict | None = None,
     fields: list[str] | None = None,
-    sort: str = "mtime",
+    sort: str = "modified",
     order: str = "desc",
     ref: str = "",
 ) -> dict[str, Any]:
@@ -614,7 +614,7 @@ def filter_notes(
             {
                 "path": path,
                 "qualified_path": _qualified_path(b.name, path),
-                "modified": datetime.fromtimestamp(mt).isoformat(timespec="seconds"),
+                "modified": float(mt),
                 "frontmatter": project_frontmatter(fm, fields),
             }
             for mt, path, fm in matches
@@ -652,7 +652,7 @@ def filter_notes(
         {
             "path": path,
             "qualified_path": _qualified_path(b.name, path),
-            "modified": datetime.fromtimestamp(mt).isoformat(timespec="seconds"),
+            "modified": float(mt),
             "frontmatter": project_frontmatter(fm, fields),
         }
         for mt, path, fm in matches

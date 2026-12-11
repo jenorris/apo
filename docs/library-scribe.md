@@ -23,7 +23,7 @@ Today’s MCP returns:
 
 | Field | Meaning |
 |-------|---------|
-| `tip` | Agent habit coaching (`folder=`, `expected_mtime`, …) |
+| `tip` | Agent habit coaching (`folder=`, `expected_modified`, …) |
 | `warning` | Ops / degraded mode (watcher, BM25-only, …) |
 | OKF soft strings | Corpus quality mixed into warnings |
 

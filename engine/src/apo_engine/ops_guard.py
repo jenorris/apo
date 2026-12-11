@@ -36,9 +36,9 @@ def _check_mtime(full: Path, expected: float | None, path: str) -> dict[str, Any
         return _err(
             path=path,
             error="stale_write",
-            message="file modified since expected_mtime; re-read before writing",
-            expected_mtime=float(expected),
-            actual_mtime=actual,
+            message="file modified since expected_modified; re-read before writing",
+            expected_modified=float(expected),
+            actual_modified=actual,
             stale_region="whole_file",
         )
     return None
@@ -50,7 +50,7 @@ def _guard_write(
     *,
     vault: str,
     regions: WriteRegions,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
     expected_frontmatter_hash: str | None = None,
     expected_body_hash: str | None = None,
     expected_content_hash: str | None = None,
@@ -59,7 +59,7 @@ def _guard_write(
 ) -> dict[str, Any] | None:
     """mtime + FM/body/section precondition. ``None`` means allow."""
     if (
-        expected_mtime is None
+        expected_modified is None
         and not (expected_frontmatter_hash or "").strip()
         and not (expected_body_hash or "").strip()
         and not (expected_content_hash or "").strip()
@@ -72,8 +72,8 @@ def _guard_write(
         touch = _recent_touches.get(_write_key(vault, path))
     err = check_write_precondition(
         path=path,
-        actual_mtime=actual,
-        expected_mtime=expected_mtime,
+        actual_modified=actual,
+        expected_modified=expected_modified,
         content=content,
         regions=regions,
         expected_frontmatter_hash=expected_frontmatter_hash,
@@ -101,12 +101,12 @@ def _enqueue_purge(b: vaults.VaultBinding, full: Path) -> bool:
 
 
 _MTIME_TIP = (
-    "pass expected_mtime from the prior read/write for this path to avoid stale_write"
+    "pass expected_modified from the prior read/write for this path to avoid stale_write"
 )
 
 # Process-local: vault:path → PathTouch (mtime + region hashes).
 # Touches from read_note / expand_chunk / successful writes drive soft mtime tips
-# and FM/body/section precondition fallbacks when expected_mtime is stale.
+# and FM/body/section precondition fallbacks when expected_modified is stale.
 _recent_touches: dict[str, PathTouch] = {}
 # Guards every read-modify-write of ``_recent_touches``. The per-note flock does not
 # cover it: reads (read_note) touch the map without taking a note lock, and prune
@@ -168,7 +168,7 @@ def _record_path_touch(
     body_hash: str | None = None,
     section_hash: str | None = None,
 ) -> None:
-    """Record a successful read/expand/write so a follow-up write can tip expected_mtime."""
+    """Record a successful read/expand/write so a follow-up write can tip expected_modified."""
     now = time.monotonic()
     with _touches_lock:
         _prune_recent_touches(now)
@@ -205,10 +205,10 @@ def _attach_mtime_tip(
     *,
     vault: str,
     path: str,
-    expected_mtime: float | None,
+    expected_modified: float | None,
     content: str | None = None,
 ) -> dict[str, Any]:
-    """Tip when a follow-up write omits ``expected_mtime`` after a recent read/write."""
+    """Tip when a follow-up write omits ``expected_modified`` after a recent read/write."""
     with _touches_lock:
         now = time.monotonic()
         _prune_recent_touches(now)
@@ -216,22 +216,22 @@ def _attach_mtime_tip(
         key = _write_key(vault or str(out.get("vault") or ""), path)
         prior = _recent_touches.get(key)
         if (
-            expected_mtime is None
+            expected_modified is None
             and prior is not None
             and (now - prior.mono) <= _RECENT_TOUCH_TTL_S
         ):
             # On a successful write the stored mtime is the one this write just made
             # stale: hand back the new one, the value the next write must send.
-            new_mtime = out.get("mtime") if out.get("ok") else None
+            new_mtime = out.get("modified") if out.get("ok") else None
             if isinstance(new_mtime, (int, float)):
-                tip = f"next write to this path: expected_mtime={new_mtime}"
+                tip = f"next write to this path: expected_modified={new_mtime}"
             elif prior.mtime is not None:
-                tip = f"pass expected_mtime={prior.mtime} to avoid stale_write"
+                tip = f"pass expected_modified={prior.mtime} to avoid stale_write"
             else:
                 tip = _MTIME_TIP
             out = _attach_tip(out, tip)
         if out.get("ok"):
-            new_mtime = out.get("mtime")
+            new_mtime = out.get("modified")
             file_mtime = float(new_mtime) if isinstance(new_mtime, (int, float)) else (
                 prior.mtime if prior else None
             )
@@ -325,14 +325,14 @@ def _finalize_write(
     *,
     vault: str,
     path: str,
-    expected_mtime: float | None,
+    expected_modified: float | None,
     content: str | None = None,
 ) -> dict[str, Any]:
     out = _attach_mtime_tip(
         out,
         vault=vault,
         path=path,
-        expected_mtime=expected_mtime,
+        expected_modified=expected_modified,
         content=content,
     )
     out = _attach_archival_write_flaws(

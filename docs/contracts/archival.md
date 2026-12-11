@@ -25,8 +25,8 @@ Embeddings stay the **card catalog**: after a place, the watcher reindexes — h
 ```text
 note goes idle (last_activity / status)
   → archival eligibility (contract)
-  → mode=suggest: flaw archive.eligible + suggested_op place
-  → agent: set_field on src → place → archives/…
+  → mode=suggest: flaw archive.eligible + suggested_op move_note
+  → agent: set_field on src → move_note → archives/…
   → search-contract excludes archives/* from unscoped search
   → cold recall: search/filter with folder=archives
 ```

@@ -1287,18 +1287,17 @@ def _sql_json_scalar(v: Any) -> Any:
     return str(v)
 
 
-def _normalize_filter_sort(sort: str = "mtime", order: str = "desc") -> tuple[str, str]:
+def _normalize_filter_sort(sort: str = "modified", order: str = "desc") -> tuple[str, str]:
     """Validate ``sort`` / ``order`` for ``filter_notes``. Returns (sort, order)."""
-    sort_key = (sort or "mtime").strip()
+    sort_key = (sort or "modified").strip()
     order_key = (order or "desc").strip().lower()
     if order_key not in ("asc", "desc"):
         raise ValueError("order must be 'asc' or 'desc'")
-    if sort_key != "mtime" and not _FM_KEY_SAFE.match(sort_key):
-        raise ValueError(
-            "sort must be 'mtime' or a safe frontmatter key "
-            "(letter/underscore start, alphanumeric + underscore)"
-        )
-    return sort_key, order_key
+    if sort_key == "mtime":
+        raise ValueError("sort='mtime' was renamed sort='modified' in Apo 1.0")
+    if sort_key != "modified" and not _FM_KEY_SAFE.match(sort_key):
+        raise ValueError("sort must be 'modified' or a safe frontmatter key (letter/underscore, then alphanumeric)")
+    return ("mtime" if sort_key == "modified" else sort_key), order_key  # mtime: the catalog column
 
 
 def _filter_notes_cmp(
@@ -1447,7 +1446,7 @@ def _filter_notes_from_table(
     limit: int = 20,
     offset: int = 0,
     *,
-    sort: str = "mtime",
+    sort: str = "modified",
     order: str = "desc",
     tree_oid: str | None = None,
 ) -> tuple[int, list[tuple[float, str, dict]]]:
@@ -1560,7 +1559,7 @@ def filter_notes(
     limit: int = 20,
     offset: int = 0,
     *,
-    sort: str = "mtime",
+    sort: str = "modified",
     order: str = "desc",
 ) -> tuple[int, list[tuple[float, str, dict]]]:
     """Deterministic frontmatter query over the cached `files.frontmatter` column.
@@ -1599,7 +1598,7 @@ def filter_notes_at_ref(
     limit: int = 20,
     offset: int = 0,
     *,
-    sort: str = "mtime",
+    sort: str = "modified",
     order: str = "desc",
 ) -> tuple[int, list[tuple[float, str, dict]]]:
     """Like ``filter_notes`` but over the ``ref_files`` catalog for ``tree_oid``."""

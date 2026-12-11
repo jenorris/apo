@@ -45,10 +45,10 @@ CORE_PATCH_OPS_DESC = (
     "replace_section(heading,text); add_item(heading,item): list item or table row, date order kept; "
     "insert_after(after=line,text)."
 )
-_OP_HIDDEN_KEYS = ("scope", "target", "body_only")
+_OP_HIDDEN_KEYS = ("scope", "body_only")
 
 MORE_DESC = (
-    "Find a specialized Apo tool and get its schema: move_note, patch_table (table cells), backlinks, "
+    "Find a specialized Apo tool and get its schema: move_note, patch_table (table cells), "
     "graph_neighbors, history (recent notes, git log), vault (registry, contracts, stats). "
     "query = tool name or need. Run it with call_more. Engine admin is not on this server."
 )
@@ -60,7 +60,7 @@ CORE_INSTRUCTIONS = (
     "Read: read_note(path=), or read_note(chunk_hash=) from a search hit; mode=toc lists headings. "
     "Write: append_note(text=) adds prose; patch_note(ops=[…]) edits fields, sections, text and list items; "
     "write_note(content=, frontmatter=) writes a whole note; delete_note(path=) deletes one. "
-    "Reads and writes return mtime: pass it as expected_mtime on the next write to that path. "
+    "Reads and writes return modified: pass it as expected_modified on the next write to that path. "
     "Ops that replace text need the exact heading, as read_note or a search hit gives it. "
     "Other vaults: vault_id:path. Moves, tables, links, history and vault policy: more_tools."
 )

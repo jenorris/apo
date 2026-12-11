@@ -115,7 +115,7 @@ class ToolMetricsTest(unittest.TestCase):
                 "top_k": 5,
                 "folder": "areas/threads",
                 "fields": ["status"],
-                "expected_mtime": 1.0,
+                "expected_modified": 1.0,
                 "ops": [{"op": "set_field", "field": "status", "value": "a"}],
                 "path": "secret.md",
                 "text": "should not appear",

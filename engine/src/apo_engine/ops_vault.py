@@ -176,7 +176,8 @@ def vault_op(
 ) -> dict[str, Any]:
     """Vault management: list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | clone | export | grammar.
 
-    Read-only except ``stats`` (habit KPI rollups) and ``clone`` (file copy). ``project`` returns
+    Read-only on the ``vault`` tool; ``clone`` and ``lint`` with ``fix`` run only through
+    ``apo_admin`` (``vault_clone``, ``lint_fix``). ``project`` returns
     desk ``body`` + ``guidance``; ``mode="full"`` (default) is the complete body, ``mode="index"``
     is a compact always-loaded pointer surface that tells the agent to call ``project`` again
     scoped to one vault (``vaults=[<id>]``) for that vault's full detail — see
@@ -224,7 +225,7 @@ def vault_op(
         "grammar",
     ):
         return _err(
-            error="bad_action",
+            error="bad_request",
             message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|types|clone|export|grammar",
         )
 

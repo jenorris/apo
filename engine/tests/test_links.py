@@ -142,7 +142,7 @@ class IndexedLinksTest(unittest.TestCase):
         return core.list_links(source=source)
 
     def backlink_sources(self, rel: str) -> set[str]:
-        return {b["path"] for b in ops.backlinks(rel)["backlinks"]}
+        return {e["from"] for e in ops.graph_neighbors(rel, direction="in")["edges"]}
 
     def test_typed_rows_and_statuses(self):
         self.write("a/target.md", "---\ntitle: Target Title\n---\n\n# T\n")
@@ -161,35 +161,22 @@ class IndexedLinksTest(unittest.TestCase):
         self.assertEqual(got[("wikilink", "ghost")]["status"], "dangling")
         self.assertEqual(self.backlink_sources("a/target.md"), {"a/src.md"})
 
-    def test_backlink_hits_carry_source_title(self):
-        self.write("t.md", "# T\n")
-        self.write("titled.md", "---\ntitle: Tax engine\n---\n\nSee [[t]].\n")
-        self.write("bare.md", "See [[t]].\n")
-        core.index_vault(verbose=False)
-        hits = {b["path"]: b for b in ops.backlinks("t.md")["backlinks"]}
-        self.assertEqual(hits["titled.md"]["title"], "Tax engine")
-        self.assertNotIn("title", hits["bare.md"])  # omitted, not null
-
-    def test_backlinks_by_stem_finds_resolved_links(self):
-        self.write("areas/threads/billing-migration.md", "---\ntitle: Billing migration\n---\n# B\n")
-        self.write("a.md", "See [[billing-migration]].\n")
-        self.write("b.md", "Also [[Billing migration|the thread]].\n")
-        core.index_vault(verbose=False)
-        for asked in ("billing-migration", "[[billing-migration]]", "[[billing-migration|x]]"):
-            out = ops.backlinks(asked)
-            self.assertTrue(out["ok"], asked)
-            self.assertEqual(out["path"], "areas/threads/billing-migration.md", asked)
-            self.assertEqual({h["path"] for h in out["backlinks"]}, {"a.md", "b.md"}, asked)
-
-    def test_backlinks_ambiguous_stem_lists_candidates(self):
+    def test_graph_neighbors_ambiguous_stem_lists_candidates(self):
         self.write("x/plan.md", "# P1\n")
         self.write("y/plan.md", "# P2\n")
         self.write("a.md", "[[x/plan]] and [[y/plan]]\n")
         core.index_vault(verbose=False)
-        out = ops.backlinks("plan")
+        out = ops.graph_neighbors("plan", direction="in")
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "ambiguous_target")
         self.assertEqual(out["candidates"], ["x/plan.md", "y/plan.md"])
+
+    def test_graph_neighbors_in_finds_links_to_a_missing_note(self):
+        self.write("a.md", "See [[ghost]].\n")
+        core.index_vault(verbose=False)
+        out = ops.graph_neighbors("ghost", direction="in")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual([(e["from"], e["status"]) for e in out["edges"]], [("a.md", "dangling")])
 
     def test_graph_neighbors_by_stem_finds_resolved_links(self):
         self.write("areas/threads/billing-migration.md", "---\ntitle: Billing migration\n---\n# B\n")

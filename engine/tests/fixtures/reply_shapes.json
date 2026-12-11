@@ -7,25 +7,15 @@
   "frontmatter_hash": "string",
   "heading": "string",
   "lines_added": "number",
-  "mtime": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "vault": "string"
  },
- "backlinks": {
-  "backlinks": [
-   {
-    "line": "number",
-    "path": "string",
-    "qualified_path": "string",
-    "text": "string",
-    "title": "string"
-   }
-  ],
-  "has_more": "bool",
+ "delete_note": {
+  "index_purged": "bool",
   "ok": "bool",
   "path": "string",
-  "total": "number",
   "vault": "string"
  },
  "filter_notes": {
@@ -34,7 +24,7 @@
   "notes": [
    {
     "frontmatter": "object",
-    "modified": "string",
+    "modified": "number",
     "path": "string",
     "qualified_path": "string"
    }
@@ -70,6 +60,32 @@
   "total_edges": "number",
   "vault": "string"
  },
+ "graph_neighbors.in": {
+  "depth": "number",
+  "direction": "string",
+  "edges": [
+   {
+    "direction": "string",
+    "from": "string",
+    "hop": "number",
+    "kind": "string",
+    "line": "number",
+    "qualified_from": "string",
+    "qualified_to": "string",
+    "status": "string",
+    "text": "string",
+    "to": "string"
+   }
+  ],
+  "has_more": "bool",
+  "nodes": [
+   "string"
+  ],
+  "ok": "bool",
+  "path": "string",
+  "total_edges": "number",
+  "vault": "string"
+ },
  "history.browse": {
   "has_more": "bool",
   "notes": [
@@ -77,12 +93,38 @@
     "chunk_hash": "string",
     "first_line": "string",
     "heading": "string",
-    "modified": "string",
+    "modified": "number",
     "path": "string",
     "qualified_path": "string"
    }
   ],
   "ok": "bool",
+  "vault": "string"
+ },
+ "history.file": {
+  "first_line": "string",
+  "milestones": [
+   {
+    "author": "string",
+    "date": "string",
+    "id": "string",
+    "source": "string",
+    "summary": "string",
+    "version": "number"
+   }
+  ],
+  "mode": "string",
+  "modified": "number",
+  "ok": "bool",
+  "path": "string",
+  "vault": "string"
+ },
+ "move_note": {
+  "dst": "string",
+  "index_purged": "bool",
+  "modified": "number",
+  "ok": "bool",
+  "src": "string",
   "vault": "string"
  },
  "patch_note.failed": {
@@ -96,7 +138,8 @@
    {
     "code": "string",
     "message": "string",
-    "op": "number",
+    "op": "string",
+    "op_index": "number",
     "status": "string"
    }
   ]
@@ -107,13 +150,14 @@
   "bytes": "number",
   "content_hash": "string",
   "frontmatter_hash": "string",
-  "mtime": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "results": [
    {
     "detail": "string",
-    "op": "number",
+    "op": "string",
+    "op_index": "number",
     "status": "string"
    }
   ],
@@ -130,7 +174,7 @@
    "message": "string"
   },
   "frontmatter_hash": "string",
-  "mtime": "number",
+  "modified": "number",
   "ok": "bool",
   "op_index": "number",
   "partial": "bool",
@@ -138,7 +182,8 @@
   "results": [
    {
     "detail": "string",
-    "op": "number",
+    "op": "string",
+    "op_index": "number",
     "status": "string"
    }
   ],
@@ -156,17 +201,18 @@
   "results": [
    {
     "detail": "string",
-    "op": "number",
+    "op": "string",
+    "op_index": "number",
     "status": "string"
    }
   ]
  },
  "patch_note.stale": {
-  "actual_mtime": "number",
+  "actual_modified": "number",
   "body_hash": "string",
   "content_hash": "string",
   "error": "string",
-  "expected_mtime": "number",
+  "expected_modified": "number",
   "frontmatter_hash": "string",
   "message": "string",
   "ok": "bool",
@@ -177,7 +223,7 @@
  "patch_table": {
   "applied": "number",
   "bytes": "number",
-  "mtime": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "reembed": "string",
@@ -197,17 +243,17 @@
  },
  "read_note": {
   "body_hash": "string",
+  "bytes": "number",
   "content": "string",
   "content_hash": "string",
   "end_line": "number",
-  "file_bytes": "number",
   "frontmatter": {
    "okf_type": "string",
    "status": "string",
    "title": "string"
   },
   "frontmatter_hash": "string",
-  "mtime": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "start_line": "number",
@@ -215,9 +261,9 @@
   "vault": "string"
  },
  "read_note.big_preview": {
+  "bytes": "number",
   "content": "string",
   "end_line": "number",
-  "file_bytes": "number",
   "frontmatter": "null",
   "ok": "bool",
   "path": "string",
@@ -231,10 +277,10 @@
  },
  "read_note.heading": {
   "body_hash": "string",
+  "bytes": "number",
   "content": "string",
   "content_hash": "string",
   "end_line": "number",
-  "file_bytes": "number",
   "frontmatter": {
    "okf_type": "string",
    "status": "string",
@@ -242,10 +288,28 @@
   },
   "frontmatter_hash": "string",
   "heading": "string",
-  "mtime": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "start_line": "number",
+  "truncated": "bool",
+  "vault": "string"
+ },
+ "read_note.history_tip": {
+  "body_hash": "string",
+  "bytes": "number",
+  "content": "string",
+  "content_hash": "string",
+  "end_line": "number",
+  "frontmatter": {
+   "title": "string"
+  },
+  "frontmatter_hash": "string",
+  "modified": "number",
+  "ok": "bool",
+  "path": "string",
+  "start_line": "number",
+  "tip": "string",
   "truncated": "bool",
   "vault": "string"
  },
@@ -256,8 +320,8 @@
   "path": "string"
  },
  "read_note.toc": {
-  "file_bytes": "number",
-  "mtime": "number",
+  "bytes": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "scope": "string",
@@ -272,8 +336,8 @@
   "vault": "string"
  },
  "read_note.toc_long": {
-  "file_bytes": "number",
-  "mtime": "number",
+  "bytes": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "scope": "string",
@@ -299,8 +363,8 @@
   "vault": "string"
  },
  "read_note.toc_page": {
-  "file_bytes": "number",
-  "mtime": "number",
+  "bytes": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "scope": "string",
@@ -320,12 +384,12 @@
   "ok": "bool",
   "results": [
    {
+    "bytes": "number",
     "chunk_hash": "string",
     "content": "string",
     "content_hash": "string",
-    "file_bytes": "number",
     "heading": "string",
-    "mtime": "number",
+    "modified": "number",
     "path": "string",
     "score": "number",
     "section_bytes": "number"
@@ -357,7 +421,7 @@
   "bytes": "number",
   "content_hash": "string",
   "frontmatter_keys": [],
-  "mtime": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "vault": "string"
@@ -368,14 +432,14 @@
   "bytes": "number",
   "content_hash": "string",
   "frontmatter_keys": [],
-  "mtime": "number",
+  "modified": "number",
   "ok": "bool",
   "path": "string",
   "tip": "string",
   "vault": "string"
  },
  "write_note.overwrite_unconfirmed": {
-  "actual_mtime": "number",
+  "actual_modified": "number",
   "body_hash": "string",
   "content_hash": "string",
   "error": "string",

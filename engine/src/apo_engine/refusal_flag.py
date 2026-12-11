@@ -1,7 +1,7 @@
 """Set the MCP ``isError`` flag on a refused call (``{"ok": false, ...}``).
 
 Apo tools return a reply dict for refusals instead of raising, so the agent
-gets the error code, message and recovery fields (``actual_mtime``, hashes,
+gets the error code, message and recovery fields (``actual_modified``, hashes,
 ``did_you_mean``). The reply is unchanged; only ``isError`` is set, so hosts
 and agents that look at the protocol flag see the failure too.
 """

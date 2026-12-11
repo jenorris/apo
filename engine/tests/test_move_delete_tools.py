@@ -29,7 +29,7 @@ class MoveDeleteToolsTest(unittest.TestCase):
             with mock.patch.object(config, "NOTES_ROOT", vault), mock.patch.object(config, "INDEX_PATH", tmp / "i.db"):
                 mv = ops.move_note("areas/a.md", "areas/b.md")
                 self.assertTrue(mv["ok"], mv)
-                stale = ops.delete_note("areas/b.md", expected_mtime=1.0)
+                stale = ops.delete_note("areas/b.md", expected_modified=1.0)
                 self.assertFalse(stale["ok"], stale)
                 rm = ops.delete_note("areas/b.md")
                 self.assertTrue(rm["ok"], rm)

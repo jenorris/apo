@@ -68,7 +68,7 @@ def _milestones(root: Path, n: int) -> None:
 def test_stamped_note_returns_milestones_in_mtime_mode(vault):
     assert ops.patch_note("r/n.md", [{"op": "set_field", "field": "owner", "value": "v1"}])["ok"]
     out = ops.history(path="r/n.md")
-    assert out["ok"] and out["mode"] == "mtime"
+    assert out["ok"] and out["mode"] == "modified"
     (m,) = out["milestones"]
     assert m["summary"] == "owner: v0 → v1" and m["source"] == "apo" and m["version"] == 1
     assert "reviewer" not in m and "git_anchor" not in m   # empty fields dropped from the reply
@@ -125,8 +125,8 @@ def test_read_note_hints_at_history(vault):
     assert "history_hint" not in ops.read_note("r/n.md")
     _milestones(vault, 3)
     out = ops.read_note("r/n.md")
-    assert out["ok"] and out["history_hint"].startswith("3 past change(s)")
-    assert 'history(path="r/n.md")' in out["history_hint"]
+    assert out["ok"] and out["tip"].startswith("3 past change(s)")
+    assert 'history(path="r/n.md")' in out["tip"]
     (vault / "r/n.history.yaml").write_text("milestones: [", encoding="utf-8")
     assert "history_hint" not in ops.read_note("r/n.md")
 

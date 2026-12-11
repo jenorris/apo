@@ -95,7 +95,7 @@ class ToolsetServerTest(unittest.TestCase):
 
     def test_full_is_the_default_surface(self):
         names = self._run(None, lambda c, m: _names(c))
-        self.assertEqual(len(names), 14)
+        self.assertEqual(len(names), 13)
         self.assertIn("delete_note", names)
         self.assertNotIn("more_tools", names)
 

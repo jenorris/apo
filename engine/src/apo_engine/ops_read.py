@@ -1,4 +1,4 @@
-"""Ops read surface: read_note, expand_chunk, backlinks, graph export/neighbors,
+"""Ops read surface: read_note, expand_chunk, graph export/neighbors,
 and history."""
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ def _build_toc_from_blob(text: str, file_bytes: int) -> dict[str, Any]:
                 "_line": h.line + 1,
             }
         )
-    return {"toc": toc, "file_bytes": file_bytes}
+    return {"toc": toc, "bytes": file_bytes}
 
 
 def _apply_read_frontmatter(
@@ -155,7 +155,7 @@ def _build_toc(rel: str, file_bytes: int) -> dict[str, Any]:
         if c["chunk_kind"] != "section":
             row["chunk_kind"] = c["chunk_kind"]
         toc.append(row)
-    return {"toc": toc, "file_bytes": file_bytes}
+    return {"toc": toc, "bytes": file_bytes}
 
 
 _TOC_HEAD, _TOC_TAIL, _TOC_GROUP = 10, 20, 50
@@ -315,7 +315,7 @@ def _read_from_chunk(
     if full.exists():
         file_text = full.read_text(encoding="utf-8")
         file_mtime = _mtime(full)
-        out_sec["mtime"] = file_mtime
+        out_sec["modified"] = file_mtime
         lines = normalize_lines(file_text)
         section = section_from_chunk(
             lines,
@@ -458,7 +458,7 @@ def _attach_structured_table(
 # Size hints an agent needs before it reads ``content``. Hosts cap tool output
 # (often at a few thousand characters), so a hint emitted after a long body is cut
 # off with the body's tail.
-_HINT_KEYS = ("tip", "preview_truncated", "truncated", "section_bytes", "file_bytes", "size")
+_HINT_KEYS = ("tip", "preview_truncated", "truncated", "section_bytes", "bytes", "size")
 
 
 def _hints_first(out: dict[str, Any]) -> dict[str, Any]:
@@ -590,13 +590,13 @@ def read_note(
                 return err
             raise
         toc_out.update({"ok": True, "path": path_s, "vault": b.name, "scope": "toc",
-                        "mtime": full.stat().st_mtime})
+                        "modified": full.stat().st_mtime})
         return _stamp_qualified(toc_out, vault=b.name, path=path_s)
     out: dict[str, Any] = {
         "ok": True,
         "path": path_s,
-        "mtime": full.stat().st_mtime,
-        "file_bytes": full.stat().st_size,
+        "modified": full.stat().st_mtime,
+        "bytes": full.stat().st_size,
         "vault": b.name,
     }
     try:
@@ -679,17 +679,17 @@ def read_note(
                 partial = True
     hint = _history_hint(root, path_s, vault=b.name)
     if hint:
-        out["history_hint"] = hint
+        out["tip"] = f"{out['tip']} | {hint}" if out.get("tip") else hint
 
     if partial:
-        # A preview is no proof of the whole note: no mtime, region hashes or read record.
-        out.pop("mtime", None)
+        # A preview is no proof of the whole note: no modified, region hashes or read record.
+        out.pop("modified", None)
         return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
     attach_region_hashes(out, text, heading=heading)
     _record_path_touch(
         b.name,
         path_s,
-        float(out["mtime"]),
+        float(out["modified"]),
         heading=heading,
         frontmatter_hash=out.get("frontmatter_hash"),
         body_hash=out.get("body_hash"),
@@ -769,13 +769,13 @@ def _read_note_at_ref(
     out: dict[str, Any] = {
         "ok": True,
         "path": path_s,
-        "file_bytes": file_bytes,
+        "bytes": file_bytes,
         "vault": b.name,
         "source": "git_ref",
         "ref": resolved.ref,
         "tree_oid": resolved.tree_oid,
         # Tip commit unix time for display only — not a worktree FS mtime / CAS token.
-        "git_tip_mtime": resolved.tip_mtime,
+        "git_tip_modified": resolved.tip_mtime,
     }
     try:
         shaped = shape_note_read(
@@ -1060,59 +1060,6 @@ def _note_by_name(path: str, root: Path, full: Path) -> tuple[str, set[str], dic
     return found[0], keys, None
 
 
-def backlinks(path: str, *, limit: int = 100, offset: int = 0, vault: str = "") -> dict[str, Any]:
-    try:
-        b, path = _resolve_binding_and_rel(path, vault)
-        root = b.resolved().root
-        full = _safe_resolve(root, path)
-    except OpsError as e:
-        return _err(path=path, error=e.code, message=e.message)
-    except ValueError as e:
-        return _err(path=path, error="bad_path", message=str(e))
-    if offset < 0:
-        return _err(path=path, error="bad_request", message="offset must be >= 0")
-
-    with vaults.bind(b):
-        exclude_source, targets, refusal = _note_by_name(path, root, full)
-        if refusal:
-            return refusal
-        # Over-fetch one past the page for exact has_more.
-        rows = core.list_backlinks(
-            targets, exclude_source, limit + offset + 1, target_path=exclude_source or None
-        )
-        has_more = len(rows) > offset + limit
-        rows = rows[offset : offset + limit]
-        # Each linking note's title (index-cached frontmatter), so an agent can name the
-        # dependents without reading each one. Omitted when the note has no title.
-        titles: dict[str, str] = {}
-        for src in {r[0] for r in rows}:
-            t = core.frontmatter_field(src, "title")
-            if isinstance(t, str) and t.strip():
-                titles[src] = t.strip()
-    hits = [
-        {
-            "path": src,
-            "qualified_path": _qualified_path(b.name, src),
-            **({"title": titles[src]} if src in titles else {}),
-            "line": line,
-            "text": text,
-        }
-        for src, line, text in rows
-    ]
-    out_path = exclude_source or path  # the note a stem/title resolved to, when it did
-    out = {
-        "ok": True,
-        "path": out_path,
-        "total": len(hits),
-        "has_more": has_more,
-        "backlinks": hits,
-        "vault": b.name,
-    }
-    if offset:
-        out["offset"] = offset
-    return _stamp_qualified(out, vault=b.name, path=out_path)
-
-
 def _unresolved_node(row: dict[str, Any]) -> str:
     """Display id for a link target that is not an indexed note."""
     key = row["target_key"]
@@ -1306,12 +1253,14 @@ def _sidecar_milestones(root: Path, rel: str, limit: int) -> dict[str, Any]:
     """
     from apo_engine import history_sidecar as _hs
 
+    if not _hs.has_sidecar(rel):
+        return {}
     side = root / _hs.sidecar_for(rel)
     if not side.is_file():
         return {}
     try:
         ms = _hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"]
-    except (OSError, _hs.SidecarError) as e:
+    except (OSError, ValueError) as e:  # SidecarError or undecodable bytes
         return {"milestones_error": f"{_hs.sidecar_for(rel)}: {e}"}
     keep = ms[-limit:] if limit and limit > 0 else ms
     out: dict[str, Any] = {"milestones": [{k: m[k] for k in m if m[k] not in (None, "")} for m in keep]}
@@ -1339,7 +1288,7 @@ def history(
     - No ``path``: index-backed recent notes by mtime (optional since/until,
       preview=first|last, heading=, exclude=, fields=).
     - With ``path`` + active git contract: ``mode=git`` + commit list.
-    - With ``path`` but no git contract / no ``.git``: ``mode=mtime`` metadata only.
+    - With ``path`` but no git contract / no ``.git``: ``mode=modified`` metadata only.
     - With ``path`` and a history sidecar: ``milestones`` too (the note's claim changes,
       newest ``limit``, oldest first).
     - ``path`` with a browse-only param is refused (``bad_request``).
@@ -1408,7 +1357,7 @@ def history(
             ))
 
         # No git contract: mtime + optional index first-line preview.
-        modified = datetime.fromtimestamp(full.stat().st_mtime).isoformat(timespec="seconds")
+        modified = full.stat().st_mtime
         preview_text = ""
         chunk_hash = ""
         chunk_heading = ""
@@ -1432,7 +1381,7 @@ def history(
                         (rel_path,),
                     ).fetchone()
                 if db_row:
-                    modified = datetime.fromtimestamp(db_row[0]).isoformat(timespec="seconds")
+                    modified = float(db_row[0])
                     preview_text = (db_row[1] or "").replace("\n", " ").strip()
                     chunk_hash = db_row[2] or ""
                     chunk_heading = db_row[3] or ""
@@ -1441,7 +1390,7 @@ def history(
         out_mtime: dict[str, Any] = {
             "ok": True,
             "path": rel_path,
-            "mode": "mtime",
+            "mode": "modified",
             "modified": modified,
             "first_line": preview_text,
             **milestones,
@@ -1511,7 +1460,7 @@ def history(
         note: dict[str, Any] = {
             "path": row["path"],
             "qualified_path": _qualified_path(b.name, row["path"]),
-            "modified": datetime.fromtimestamp(row["mtime"]).isoformat(timespec="seconds"),
+            "modified": float(row["mtime"]),
             "first_line": row.get("first_line") or "",
             "chunk_hash": row.get("chunk_hash") or "",
         }

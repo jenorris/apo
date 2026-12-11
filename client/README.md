@@ -87,9 +87,8 @@ that note.
 ID token that deployment's flow produces. Unset for the common case: a
 loopback or tailnet-only server with no auth configured.
 
-For one migration window, `--server` / `APO_SERVER_URL` and
-`--token` / `APO_TOKEN` remain deprecated aliases. Matching old/new values
-are accepted. Conflicting values fail with an actionable error.
+The pre-1.0 names `--server` / `APO_SERVER_URL` and `--token` / `APO_TOKEN`
+are refused with the new name.
 
 ## Design notes
 

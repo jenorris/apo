@@ -344,14 +344,14 @@ def test_patch_note_noop_skips_write_and_keeps_mtime(vault, op):
     mtime = _seed(vault, "areas/n.md")
     full = vault / "areas/n.md"
 
-    out = ops.patch_note("areas/n.md", [op], expected_mtime=mtime)
+    out = ops.patch_note("areas/n.md", [op], expected_modified=mtime)
 
     assert out["ok"] is True and out["noop"] is True, out
     assert out["applied"] == 1
     assert full.read_text(encoding="utf-8") == _NOTE
     assert full.stat().st_mtime == mtime
     # The response still describes the file on disk.
-    assert out["mtime"] == mtime
+    assert out["modified"] == mtime
     assert out["bytes"] == full.stat().st_size
     regions = file_region_hashes(_NOTE)
     assert out["frontmatter_hash"] == regions.frontmatter_hash
@@ -360,7 +360,7 @@ def test_patch_note_noop_skips_write_and_keeps_mtime(vault, op):
     again = ops.patch_note(
         "areas/n.md",
         [{"op": "set_field", "field": "status", "value": "done"}],
-        expected_mtime=mtime,
+        expected_modified=mtime,
     )
     assert again["ok"] is True and "noop" not in again, again
     assert "status: done" in full.read_text(encoding="utf-8")
@@ -433,8 +433,10 @@ def test_unknown_op_value_names_index_and_valid_ops(bad, nearest):
         _ops_error([{"op": "set_field", "field": "a"}, {"op": bad, "find": "a"}]),
     )
     assert f"patch_note ops[1]: unknown op {bad!r}; valid ops:" in msg
-    for name in ("set_field", "replace_text", "replace_section", "append_eof"):
+    for name in ("set_field", "replace_text", "replace_section", "add_item", "insert_after"):
         assert name in msg
+    for gone in ("append_eof", "prepend"):
+        assert gone not in msg
     if nearest:
         assert f"Did you mean {nearest!r}?" in msg
     assert "errors.pydantic.dev" not in msg
@@ -446,7 +448,7 @@ def test_value_error_hint_names_the_op():
         _ops_error([{"op": "replace_section", "text": "body"}]),
     )
     assert msg.startswith("patch_note ops[0] (replace_section): ")
-    assert "requires heading|target or chunk_hash" in msg
+    assert "requires heading or chunk_hash" in msg
     empty_find = format_tool_validation_error(
         "patch_note", _ops_error([{"op": "replace_text", "find": ""}])
     )

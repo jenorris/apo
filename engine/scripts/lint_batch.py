@@ -40,14 +40,14 @@ def main() -> int:
             print(f"error: {out.get('error')} {out.get('message')}", file=sys.stderr)
             return 1
         if grand_total is None:
-            grand_total = int(out.get("total_flaws") or 0)
+            grand_total = int(out.get("flaws_total") or 0)
         batch = out.get("flaws") or []
         fixed = sum(1 for f in batch if f.get("fixed"))
         total_fixed += fixed
         total_seen += len(batch)
         print(
             f"offset={offset} page={len(batch)} fixed={fixed} "
-            f"total_flaws={grand_total} scanned={total_seen}"
+            f"flaws_total={grand_total} scanned={total_seen}"
         )
         if not batch or len(batch) < args.limit:
             break

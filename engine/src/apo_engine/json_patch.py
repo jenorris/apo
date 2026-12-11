@@ -2,7 +2,7 @@
 
 Same ``set_field`` / ``delete_field`` dotted-path semantics as ``yaml_patch``
 (nested maps, list indices, ``[id=…]`` selectors), sharing its op loop. Values
-stay native JSON — no YAML scalar coercion. Heading / section / append ops
+stay native JSON — no YAML scalar coercion. Heading / section ops
 raise ``unsupported_format``.
 """
 

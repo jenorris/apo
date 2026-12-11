@@ -120,7 +120,7 @@ def note_write_lock(*paths: Path) -> Iterator[None]:
     """Hold an exclusive ``fcntl.flock`` for the canonical note ``paths``.
 
     Pass already-resolved paths. Take the lock before the stat that feeds an
-    ``expected_mtime`` check and release it after the replace/unlink, so a
+    ``expected_modified`` check and release it after the replace/unlink, so a
     concurrent writer sees the new mtime and returns ``stale_write``.
 
     Several paths (move) lock in sorted stripe order, so two movers cannot

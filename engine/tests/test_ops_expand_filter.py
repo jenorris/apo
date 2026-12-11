@@ -60,9 +60,9 @@ class ExpandChunkMtimeTest(unittest.TestCase):
         out = ops.read_note("", chunk_hash=ch)
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["path"], "note.md")
-        self.assertIn("mtime", out)
+        self.assertIn("modified", out)
         expected = (self.vault / "note.md").stat().st_mtime
-        self.assertAlmostEqual(out["mtime"], expected, places=5)
+        self.assertAlmostEqual(out["modified"], expected, places=5)
 
     def test_filter_notes_omitted_where(self):
         out = ops.filter_notes(None, folder="", limit=5)

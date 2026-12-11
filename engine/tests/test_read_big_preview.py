@@ -65,7 +65,7 @@ class BigPreviewTest(unittest.TestCase):
     def test_oldest_first_log_shows_newest_tail(self):
         out = ops.read_note("log.md")
         self.assertTrue(out["ok"], out)
-        self.assertGreater(out["file_bytes"], config.FILE_PREVIEW_BYTES)
+        self.assertGreater(out["bytes"], config.FILE_PREVIEW_BYTES)
         self.assertTrue(out["preview_truncated"])
         self.assertEqual(out["sections_total"], 120)
         self.assertLess(out["sections_shown"], 120)
@@ -84,7 +84,7 @@ class BigPreviewTest(unittest.TestCase):
 
     def test_preview_is_no_write_proof(self):
         out = ops.read_note("log.md")
-        for k in ("mtime", "body_hash", "content_hash", "frontmatter_hash"):
+        for k in ("modified", "body_hash", "content_hash", "frontmatter_hash"):
             self.assertNotIn(k, out)
         self.assertEqual(ops._recent_touches, {})
 
@@ -92,13 +92,13 @@ class BigPreviewTest(unittest.TestCase):
         out = ops.read_note("log.md", force=True)
         self.assertNotIn("preview_truncated", out)
         self.assertIn("## 2026-01-01", out["content"])
-        self.assertIn("mtime", out)
+        self.assertIn("modified", out)
         self.assertIn("body_hash", out)
 
     def test_note_without_sections_unchanged(self):
         out = ops.read_note("prose.md")
         self.assertNotIn("preview_truncated", out)
-        self.assertIn("mtime", out)
+        self.assertIn("modified", out)
 
     def test_append_after_preview_needs_no_read(self):
         ops.read_note("log.md")

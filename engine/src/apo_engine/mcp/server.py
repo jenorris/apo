@@ -345,9 +345,9 @@ def _reload_config_sync() -> dict:
 
 
 def _delete_note_sync(
-    path: str, vault: str = "", expected_mtime: float | None = None
+    path: str, vault: str = "", expected_modified: float | None = None
 ) -> dict:
-    return apo_ops.delete_note(path, vault=vault, expected_mtime=expected_mtime)
+    return apo_ops.delete_note(path, vault=vault, expected_modified=expected_modified)
 
 
 def _status_sync() -> dict:
@@ -494,12 +494,12 @@ _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
 
 
 _FM_HASH_DESC = (
-    "frontmatter_hash from a read: a frontmatter-only write proceeds when mtime is stale but this still matches."
+    "frontmatter_hash from a read: a frontmatter-only write proceeds when modified is stale but this still matches."
 )
 _BODY_HASH_DESC = "body_hash from a read: same, for body ops."
 _CONTENT_HASH_DESC = "content_hash from read_note(heading= or chunk_hash=): same, for that one section."
 
-_EXPECTED_MTIME_DESC = "mtime from your last read/write of this path. Stale → stale_write; re-read, retry."
+_EXPECTED_MTIME_DESC = "modified from your last read/write of this path. Stale → stale_write; re-read, retry."
 
 _VAULT_REL_PATH_DESC = "Vault-relative path, or vault_id:rel (work:areas/x.md)."
 
@@ -539,7 +539,7 @@ async def write_note(
         dict | None,
         Field(description="Properties as an object, e.g. {title, status, tags}. Use with content=; Apo writes the YAML fence."),
     ] = None,
-    expected_mtime: Annotated[
+    expected_modified: Annotated[
         float | None,
         Field(description=_EXPECTED_MTIME_DESC),
     ] = None,
@@ -555,7 +555,7 @@ async def write_note(
         str | None,
         Field(description=_CONTENT_HASH_DESC),
     ] = None,
-    overwrite: Annotated[bool, Field(description="Replace an existing note without expected_mtime (one of the two is required).")] = False,
+    overwrite: Annotated[bool, Field(description="Replace an existing note without expected_modified (one of the two is required).")] = False,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Create or overwrite a note: frontmatter={...} for properties, content= for the markdown body. Prefer append_note / patch_note for edits."""
@@ -565,7 +565,7 @@ async def write_note(
         content,
         sections=sections,
         frontmatter=frontmatter,
-        expected_mtime=expected_mtime,
+        expected_modified=expected_modified,
         expected_frontmatter_hash=expected_frontmatter_hash,
         expected_body_hash=expected_body_hash,
         expected_content_hash=expected_content_hash,
@@ -585,7 +585,7 @@ async def append_note(
     chunk_hash: str | None = None,
     position: Literal["end", "start"] = "end",
     create: bool = False,
-    expected_mtime: Annotated[
+    expected_modified: Annotated[
         float | None,
         Field(description=_EXPECTED_MTIME_DESC),
     ] = None,
@@ -612,7 +612,7 @@ async def append_note(
         chunk_hash=chunk_hash,
         position=position,
         create=create,
-        expected_mtime=expected_mtime,
+        expected_modified=expected_modified,
         expected_frontmatter_hash=expected_frontmatter_hash,
         expected_body_hash=expected_body_hash,
         expected_content_hash=expected_content_hash,
@@ -627,7 +627,7 @@ async def patch_note(
     strict: Annotated[bool, Field(description="All ops or none (default). false: apply the ops that succeed.")] = True,
     dry_run: bool = False,
     verbose: bool = False,
-    expected_mtime: Annotated[
+    expected_modified: Annotated[
         float | None,
         Field(description=_EXPECTED_MTIME_DESC),
     ] = None,
@@ -654,7 +654,7 @@ async def patch_note(
         strict=strict,
         dry_run=dry_run,
         verbose=verbose,
-        expected_mtime=expected_mtime,
+        expected_modified=expected_modified,
         expected_frontmatter_hash=expected_frontmatter_hash,
         expected_body_hash=expected_body_hash,
         expected_content_hash=expected_content_hash,
@@ -667,39 +667,39 @@ async def move_note(
     src: str,
     dst: Annotated[str, Field(description="New path, same vault.")],
     overwrite: Annotated[bool, Field(description="Replace a note at dst.")] = False,
-    expected_mtime: Annotated[float | None, Field(description="src mtime from your last read.")] = None,
+    expected_modified: Annotated[float | None, Field(description="src modified from your last read.")] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Move or rename a note inside its vault (backlinks are not rewritten)."""
     return await asyncio.to_thread(
-        apo_ops.move_note, src, dst, overwrite=overwrite, expected_mtime=expected_mtime, vault=vault
+        apo_ops.move_note, src, dst, overwrite=overwrite, expected_modified=expected_modified, vault=vault
     )
 
 
 @mcp.tool(annotations=_MUTATE)
 async def delete_note(
     path: str,
-    expected_mtime: Annotated[float | None, Field(description="mtime from your last read.")] = None,
+    expected_modified: Annotated[float | None, Field(description="modified from your last read.")] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Delete a note."""
-    return await asyncio.to_thread(_delete_note_sync, path, vault=vault, expected_mtime=expected_mtime)
+    return await asyncio.to_thread(_delete_note_sync, path, vault=vault, expected_modified=expected_modified)
 
 
 @mcp.tool(annotations=_MUTATE)
 async def patch_table(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     ops: Annotated[list[TablePatchOp], Field(description=TABLE_OPS_FIELD_DESC)],
-    strict: bool = False,
+    strict: bool = True,
     dry_run: bool = False,
     verbose: bool = False,
-    expected_mtime: Annotated[
+    expected_modified: Annotated[
         float | None,
         Field(description=_EXPECTED_MTIME_DESC),
     ] = None,
     expected_content_hash: Annotated[
         str | None,
-        Field(description="content_hash from read_note; a whole-note hash (or fresh expected_mtime) covers row ops."),
+        Field(description="content_hash from read_note; a whole-note hash (or fresh expected_modified) covers row ops."),
     ] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
@@ -711,7 +711,7 @@ async def patch_table(
         strict=strict,
         dry_run=dry_run,
         verbose=verbose,
-        expected_mtime=expected_mtime,
+        expected_modified=expected_modified,
         expected_content_hash=expected_content_hash,
         vault=vault,
     )
@@ -744,7 +744,7 @@ async def read_note(
         Field(
             description=(
                 "Path mode: byte-exact file text (or line slice). "
-                "Default returns body only with frontmatter sidecar."
+                "Default returns the body, with frontmatter as a separate key."
             ),
         ),
     ] = False,
@@ -958,12 +958,12 @@ async def filter_notes(
         str,
         Field(
             description=(
-                "Catalog sort key. Default mtime. Pass a safe frontmatter key "
+                "Catalog sort key. Default modified. Pass a safe frontmatter key "
                 "(e.g. last_activity) for oldest/newest-by-field sweeps. "
                 "Missing values sort last. Response includes has_more."
             ),
         ),
-    ] = "mtime",
+    ] = "modified",
     order: Annotated[
         Literal["asc", "desc"],
         Field(description="Sort direction (default desc — newest/largest first)."),
@@ -996,17 +996,6 @@ async def filter_notes(
 
 
 @mcp.tool(annotations=_RO)
-async def backlinks(
-    path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
-    limit: int = 100,
-    offset: int = 0,
-    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
-) -> dict:
-    """Index-backed inbound [[wiki-links]] to this path/stem/title (target need not exist on disk)."""
-    return await asyncio.to_thread(apo_ops.backlinks, path, limit=limit, offset=offset, vault=vault)
-
-
-@mcp.tool(annotations=_RO)
 async def history(
     limit: int = 10,
     offset: Annotated[
@@ -1021,18 +1010,18 @@ async def history(
                 _VAULT_REL_PATH_DESC
                 + " When set and the vault has an active git contract + .git, returns commits. "
                 "Also milestones: past values of a living note's facts. "
-                "Empty → browse newest notes by mtime (optional folder=/since=/until=/preview=)."
+                "Empty → browse newest notes by modified time (optional folder=/since=/until=/preview=)."
             ),
         ),
     ] = "",
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
     since: Annotated[
         str,
-        Field(description="Browse only: mtime lower bound (YYYY-MM-DD or ISO datetime, local time for date-only)."),
+        Field(description="Browse only: modified lower bound (YYYY-MM-DD or ISO datetime, local time for date-only)."),
     ] = "",
     until: Annotated[
         str,
-        Field(description="Browse only: mtime upper bound (YYYY-MM-DD = end of that local day, or ISO datetime)."),
+        Field(description="Browse only: modified upper bound (YYYY-MM-DD = end of that local day, or ISO datetime)."),
     ] = "",
     preview: Annotated[
         Literal["first", "last"],
@@ -1066,7 +1055,7 @@ async def history(
         ),
     ] = None,
 ) -> dict:
-    """Browse newest notes by mtime (digest filters), or file-level git history when path= is set."""
+    """Browse newest notes by modified time (digest filters), or file-level git history when path= is set."""
     return await asyncio.to_thread(
         apo_ops.history,
         limit=limit,
@@ -1156,7 +1145,7 @@ async def apo_admin(
             handlers=_ADMIN_HANDLERS,
         )
     return _err(
-        error="bad_action",
+        error="bad_request",
         message="action must be list|describe|invoke",
     )
 

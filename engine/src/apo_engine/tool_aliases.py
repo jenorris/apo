@@ -20,6 +20,7 @@ RETIRED_TOOL_NAMES: dict[str, str] = {
     "append": "append_note",
     "patch": "patch_note",
     "filter": "filter_notes",
+    "backlinks": "graph_neighbors",  # with direction="in"
 }
 
 
@@ -29,5 +30,6 @@ class RetiredToolMiddleware(Middleware):
     async def on_call_tool(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:
         name = getattr(context.message, "name", "")
         if name in RETIRED_TOOL_NAMES:
-            raise ToolError(f"unknown tool {name!r}: use {RETIRED_TOOL_NAMES[name]}")
+            hint = ' with direction="in"' if name == "backlinks" else ""
+            raise ToolError(f"unknown tool {name!r}: use {RETIRED_TOOL_NAMES[name]}{hint}")
         return await call_next(context)

@@ -15,7 +15,7 @@ MCP_INSTRUCTIONS = (
     "replace_section, add_item (list/log item, date order kept), insert_after. "
     "patch_table edits table rows. write_note(content=) writes a whole note. "
     "move_note, delete_note. apo_admin: engine admin. "
-    "Reads and writes return mtime: pass it as expected_mtime on the next write; write_note needs it (or overwrite=true) to replace. "
+    "Reads and writes return modified: pass it as expected_modified on next write; write_note needs it (or overwrite=true) to replace. "
     "Ops that replace text need the exact heading, as read_note or a search hit gives it. "
     "vault(request={action: list|describe|project|…}): vaults and write policy. "
     "Other vaults: vault= or vault_id:path. ref= reads a git tip; never on writes."

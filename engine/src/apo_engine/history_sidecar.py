@@ -27,6 +27,11 @@ def is_sidecar(rel: str) -> bool:
     return (rel or "").replace("\\", "/").endswith(SIDECAR_SUFFIX)
 
 
+def has_sidecar(note_rel: str) -> bool:
+    """Only Markdown notes have sidecars (``x.yaml`` and ``x.md`` would map to the same file)."""
+    return note_rel.lower().endswith(".md") and not is_sidecar(note_rel)
+
+
 def sidecar_for(note_rel: str) -> str:
     """``a/b.md`` -> ``a/b.history.yaml``."""
     rel = note_rel.replace("\\", "/")

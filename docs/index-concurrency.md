@@ -7,7 +7,7 @@ launchd watcher. SQLite WAL allows concurrent readers but **only one writer** at
 
 | Process | Reads `index.db` | Writes `index.db` |
 |---------|------------------|-------------------|
-| **MCP** (`apo-mcp`) | Yes — search, read, backlinks | Only via `apo_admin(reindex)` **when no watcher is live** (see below) |
+| **MCP** (`apo-mcp`) | Yes — search, read, graph | Only via `apo_admin(reindex)` **when no watcher is live** (see below) |
 | **CLI** (`apo-engine index`) | Yes | Only via `--inline`/`--force-inline`, or automatically **when no watcher is live** |
 | **Watcher** (`apo-engine watch`) | Yes | **Sole writer whenever it is running** |
 
@@ -109,7 +109,7 @@ Idle vault scans no longer commit when nothing changed.
 | `APO_EMBED_FAIL_BACKOFF` | `30` | Seconds between embed-drop retries while below quarantine threshold |
 | `APO_WATCH_LOCK_BACKOFF_START` | `2` | Initial watcher sleep after sqlite lock/busy (seconds) |
 | `APO_WATCH_LOCK_BACKOFF_MAX` | `60` | Cap on watcher lock-error exponential backoff (seconds) |
-| `APO_WATCH_INTERVAL` | `30` | Periodic full hash scan (seconds); deprecated alias: `WATCH_INTERVAL` |
+| `APO_WATCH_INTERVAL` | `30` | Periodic full hash scan (seconds); the pre-1.0 name `WATCH_INTERVAL` is no longer read |
 | `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; deprecated alias: `WATCH_RECONCILE_INTERVAL` |
 | `APO_WATCH_EVENTS` | `1` | fsevents via `watchdog` (`0` = poll-only) |
 | `APO_WATCH_DEBOUNCE` | `2` | Quiet-seconds before embedding a touched path (FS + deferred queue) |

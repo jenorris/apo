@@ -31,7 +31,6 @@ _ADMIN_CAPABILITIES = frozenset({
 _TOP_LEVEL = frozenset({
     "append_note",
     "apo_admin",
-    "backlinks",
     "delete_note",
     "filter_notes",
     "graph_neighbors",
@@ -211,7 +210,7 @@ class ApoAdminMcpSurfaceTest(unittest.TestCase):
     def test_tool_count_and_names(self):
         names = _list_tool_names()
         self.assertEqual(names, _TOP_LEVEL)
-        self.assertEqual(len(names), 14)
+        self.assertEqual(len(names), 13)
         self.assertIn("apo_admin", names)
         self.assertIn("vault", names)
         self.assertNotIn("scratchpad", names)  # retired 0.33.0

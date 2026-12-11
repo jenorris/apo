@@ -121,7 +121,7 @@ def place_note(
     *,
     overwrite: bool = False,
     fields: dict[str, Any] | None = None,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
     vault: str = "",
     ref: str = "",
     allow_cross_vault: bool = False,
@@ -172,7 +172,7 @@ def place_note(
                     b_dst,
                     overwrite=overwrite,
                     fields=fields,
-                    expected_mtime=expected_mtime,
+                    expected_modified=expected_modified,
                 )
                 if out.get("ok"):
                     out = dict(out)
@@ -210,7 +210,7 @@ def place_note(
                 in_vault_rel,
                 dst,
                 overwrite=overwrite,
-                expected_mtime=expected_mtime,
+                expected_modified=expected_modified,
                 vault=b.name,
             )
             if out.get("ok"):
@@ -224,7 +224,7 @@ def place_note(
             dst,
             overwrite=overwrite,
             fields=fields,
-            expected_mtime=expected_mtime,
+            expected_modified=expected_modified,
             vault=b.name,
         )
         if out.get("ok"):
@@ -245,7 +245,7 @@ def place_note(
         raw.replace("\\", "/"),
         dst,
         overwrite=overwrite,
-        expected_mtime=expected_mtime,
+        expected_modified=expected_modified,
         vault=b.name,
     )
     if out.get("ok"):
@@ -260,7 +260,7 @@ def move_note(
     dst: str,
     *,
     overwrite: bool = False,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
     vault: str = "",
 ) -> dict[str, Any]:
     try:
@@ -289,7 +289,7 @@ def move_note(
     with note_write_lock(src_full, dst_full):
         if not src_full.exists():
             return _err(src=src, dst=dst, error="not_found", message=f"source note not found: {src}")
-        if (guard := _check_mtime(src_full, expected_mtime, src)):
+        if (guard := _check_mtime(src_full, expected_modified, src)):
             return {**guard, "src": src, "dst": dst}
         if dst_full.exists() and not overwrite:
             return _err(
@@ -302,8 +302,10 @@ def move_note(
         from apo_engine import history_sidecar as _hs
         from apo_engine.history_stamp import carry_on_move
 
+        md_move = _hs.has_sidecar(src) and _hs.has_sidecar(dst)
         if (
-            (root / _hs.sidecar_for(dst)).exists()
+            md_move
+            and (root / _hs.sidecar_for(dst)).exists()
             and not (root / _hs.sidecar_for(src)).exists()
             and not overwrite
         ):
@@ -319,7 +321,7 @@ def move_note(
             os.replace(src_full, dst_full)
         except OSError as e:
             return _io_error(e, dst_full, dst, src=src, dst=dst)
-        if overwrite and not (root / _hs.sidecar_for(src)).exists():
+        if md_move and overwrite and not (root / _hs.sidecar_for(src)).exists():
             # The replaced note's history goes with it.
             (root / _hs.sidecar_for(dst)).unlink(missing_ok=True)
         hist_warn = carry_on_move(root, src, dst)
@@ -332,7 +334,7 @@ def move_note(
             "src": src,
             "dst": dst,
             "index_purged": purged,
-            "mtime": _mtime(dst_full),
+            "modified": _mtime(dst_full),
             "vault": b.name,
         }
         if not purged:
@@ -340,7 +342,7 @@ def move_note(
         if hist_warn:
             out["warning"] = f"{out['warning']} | {hist_warn}" if out.get("warning") else hist_warn
         return _finalize_write(
-            out, vault=b.name, path=dst, expected_mtime=expected_mtime
+            out, vault=b.name, path=dst, expected_modified=expected_modified
         )
 
 
@@ -352,7 +354,7 @@ def _copy_into_vault(
     *,
     overwrite: bool = False,
     fields: dict[str, Any] | None = None,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
 ) -> dict[str, Any]:
     """Shared body for host->vault and vault->vault copy: read src_full, OKF-validate
     and write into vault ``b`` at ``dst``. ``src_full`` must already exist and be readable."""
@@ -368,7 +370,7 @@ def _copy_into_vault(
         return _err(src=src_display, dst=dst, error=e.code, message=e.message)
 
     with note_write_lock(dst_full):
-        if (guard := _check_mtime(dst_full, expected_mtime, dst)):
+        if (guard := _check_mtime(dst_full, expected_modified, dst)):
             return {**guard, "src": src_display, "dst": dst}
         if dst_full.exists() and not overwrite:
             return _err(
@@ -413,6 +415,10 @@ def _copy_into_vault(
             fields_applied = [str(k) for k in fields]
 
         existed = dst_full.exists()
+        try:
+            prior = dst_full.read_text(encoding="utf-8") if existed else None
+        except (OSError, UnicodeDecodeError):
+            prior = None
         parts = Path(dst.replace("\\", "/")).parts
         new_top = len(parts) > 1 and not (root / parts[0]).exists()
 
@@ -437,6 +443,9 @@ def _copy_into_vault(
         except OSError as e:
             return _io_error(e, dst_full, dst, src=src_display, dst=dst)
         _enqueue_index(b, dst_full)
+        from apo_engine.history_stamp import stamp_after_write
+
+        hist_warn = stamp_after_write(root, dst, prior, to_write)
 
         out: dict[str, Any] = {
             "ok": True,
@@ -444,7 +453,7 @@ def _copy_into_vault(
             "dst": dst,
             "action": "overwrote" if existed else "created",
             "bytes": dst_full.stat().st_size,
-            "mtime": _mtime(dst_full),
+            "modified": _mtime(dst_full),
             "fields_applied": fields_applied,
             "vault": b.name,
         }
@@ -455,8 +464,12 @@ def _copy_into_vault(
                 f"created new top-level directory {parts[0]!r} — "
                 f"existing top-level dirs: {_top_level_dirs(root)}"
             )
+        if hist_warn:
+            from apo_engine.ops_mutate import _join_warning
+
+            out["warning"] = _join_warning(out, hist_warn)
         return _finalize_write(
-            out, vault=b.name, path=dst, expected_mtime=expected_mtime, content=to_write
+            out, vault=b.name, path=dst, expected_modified=expected_modified, content=to_write
         )
 
 
@@ -466,7 +479,7 @@ def send_note(
     *,
     overwrite: bool = False,
     fields: dict[str, Any] | None = None,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
     vault: str = "",
 ) -> dict[str, Any]:
     """Copy a host .md file into the vault (optional frontmatter merge). Leaves src in place."""
@@ -486,14 +499,14 @@ def send_note(
         b,
         overwrite=overwrite,
         fields=fields,
-        expected_mtime=expected_mtime,
+        expected_modified=expected_modified,
     )
 
 
 def delete_note(
     path: str,
     *,
-    expected_mtime: float | None = None,
+    expected_modified: float | None = None,
     vault: str = "",
     ref: str = "",
 ) -> dict[str, Any]:
@@ -517,7 +530,7 @@ def delete_note(
     with note_write_lock(full):
         if not full.exists():
             return _err(path=path, error="not_found", message="note not found")
-        if guard := _check_mtime(full, expected_mtime, path):
+        if guard := _check_mtime(full, expected_modified, path):
             return guard
         abs_path = str(full.resolve())
         full.unlink()

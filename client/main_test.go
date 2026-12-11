@@ -18,9 +18,8 @@ func TestSplitFlags(t *testing.T) {
 		wantErr   string
 	}{
 		{"canonical", []string{"query", "--server-url", "https://x/mcp", "--bearer-token=t"}, "https://x/mcp", "t", []string{"query"}, ""},
-		{"deprecated", []string{"--server=https://x/mcp", "--token", "t", "query"}, "https://x/mcp", "t", []string{"query"}, ""},
-		{"matching dual", []string{"--server-url", "x", "--server=x", "--bearer-token", "t", "--token=t"}, "x", "t", nil, ""},
-		{"conflicting endpoint", []string{"--server-url", "x", "--server", "y"}, "", "", nil, "conflicting endpoint"},
+		{"old server flag", []string{"--server=https://x/mcp", "query"}, "", "", nil, "--server was renamed --server-url"},
+		{"old token flag", []string{"--token", "t", "query"}, "", "", nil, "--token was renamed --bearer-token"},
 		{"missing endpoint", []string{"--server-url"}, "", "", nil, "requires a value"},
 		{"empty token", []string{"--bearer-token="}, "", "", nil, "requires a non-empty value"},
 	}
@@ -46,7 +45,7 @@ func TestSplitFlags(t *testing.T) {
 	}
 }
 
-func TestSplitFlagsEnvironmentAliases(t *testing.T) {
+func TestSplitFlagsRefusesOldEnvironmentNames(t *testing.T) {
 	tests := []struct {
 		name    string
 		newURL  string
@@ -55,9 +54,8 @@ func TestSplitFlagsEnvironmentAliases(t *testing.T) {
 		wantErr bool
 	}{
 		{"canonical", "new", "", "new", false},
-		{"deprecated", "", "old", "old", false},
-		{"matching", "same", "same", "same", false},
-		{"conflict", "new", "old", "", true},
+		{"old name refused", "", "old", "", true},
+		{"old name refused beside new", "same", "same", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -73,6 +71,17 @@ func TestSplitFlagsEnvironmentAliases(t *testing.T) {
 				t.Fatalf("url = %q, want %q", got.serverURL, tt.wantURL)
 			}
 		})
+	}
+}
+
+func TestSplitFlagsRefusesOldTokenName(t *testing.T) {
+	t.Setenv("APO_MCP_URL", "")
+	t.Setenv("APO_SERVER_URL", "")
+	t.Setenv("APO_MCP_TOKEN", "")
+	t.Setenv("APO_TOKEN", "secret")
+	_, _, err := splitFlags(nil)
+	if err == nil || !strings.Contains(err.Error(), "APO_TOKEN was renamed APO_MCP_TOKEN") {
+		t.Fatalf("err = %v, want APO_TOKEN rename refusal", err)
 	}
 }
 
