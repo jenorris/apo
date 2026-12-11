@@ -125,12 +125,80 @@ def empty(document: str) -> dict[str, Any]:
 _Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)  # libyaml when built with it: ~10x faster
 
 
+_FAST_KEY_RE = re.compile(r"^(  - |    )?([a-z_]+): (.*)$")
+_YAML_UNSAFE_RE = re.compile("[\x7f-\x9f\u2028\u2029\ufffe\uffff\ud800-\udfff]")
+_INT_RE = re.compile(r"-?(?:0|[1-9][0-9]*)")
+# Plain words YAML 1.1 reads as booleans or null when they are mapping keys.
+_YAML_WORD_KEYS = frozenset({"y", "n", "yes", "no", "on", "off", "true", "false", "null"})
+
+
+def _fast_value(raw: str) -> Any:
+    if raw.startswith('"'):
+        if _YAML_UNSAFE_RE.search(raw):
+            raise ValueError(raw)  # YAML reads these differently: let it decide
+        return json.loads(raw)  # dump() writes every string as a JSON string
+    if raw == "null":
+        return None
+    if raw in ("true", "false"):
+        return raw == "true"
+    if _INT_RE.fullmatch(raw):
+        return int(raw)
+    raise ValueError(raw)
+
+
+def _fast_load(text: str) -> dict[str, Any] | None:
+    """Parse the exact form ``dump`` writes; None for anything else (then YAML parses it).
+
+    YAML node construction is pure Python and took ~5 ms per stamp on a 100-milestone
+    sidecar (B3a). This reads ``dump``'s line-per-key form ~10x faster.
+    """
+    data: dict[str, Any] = {}
+    ms: list[dict[str, Any]] | None = None
+    try:
+        for line in text.split("\n"):
+            if not line:
+                continue
+            if line == "milestones:" and ms is None and "milestones" not in data:
+                ms = []
+                data["milestones"] = ms
+                continue
+            m = _FAST_KEY_RE.match(line)
+            if not m:
+                return None
+            lead, key, raw = m.groups()
+            if key in _YAML_WORD_KEYS:
+                return None
+            if raw == "[]" and lead is None and key == "milestones":
+                data["milestones"] = []
+                continue
+            val = _fast_value(raw)
+            if lead is None:
+                if ms is not None:
+                    return None
+                data[key] = val
+            elif ms is None:
+                return None
+            elif lead == "  - ":
+                ms.append({key: val})
+            elif not ms or key in ms[-1]:
+                return None
+            else:
+                ms[-1][key] = val
+    except ValueError:
+        return None
+    if not data or (ms is not None and not ms):
+        return None  # empty text or a bare "milestones:" is YAML null, not empty history
+    return data
+
+
 def load(text: str, *, document: str) -> dict[str, Any]:
     """Parse a sidecar for stamping. Raises SidecarError rather than guessing."""
-    try:
-        data = yaml.load(text, Loader=_Loader)  # noqa: S506 - a SafeLoader variant
-    except yaml.YAMLError as e:
-        raise SidecarError(f"sidecar does not parse: {str(e).splitlines()[0]}") from e
+    data = _fast_load(text)
+    if data is None:
+        try:
+            data = yaml.load(text, Loader=_Loader)  # noqa: S506 - a SafeLoader variant
+        except yaml.YAMLError as e:
+            raise SidecarError(f"sidecar does not parse: {str(e).splitlines()[0]}") from e
     if not isinstance(data, dict) or not isinstance(data.get("milestones", []), list):
         raise SidecarError("sidecar is not a mapping with a milestones list")
     ms = [m for m in data.get("milestones") or []]
@@ -155,7 +223,10 @@ def _scalar(v: Any) -> str:
         return str(v)
     if isinstance(v, datetime):
         v = v.isoformat()
-    return json.dumps(str(v), ensure_ascii=False)  # a JSON string is a YAML double-quoted scalar
+    # A JSON string is a YAML double-quoted scalar, except for characters YAML folds or
+    # rejects raw (NEL, line/paragraph separators, DEL, C1 controls, non-characters,
+    # surrogates): escape those so YAML and _fast_load read the same value.
+    return _YAML_UNSAFE_RE.sub(lambda m: f"\\u{ord(m.group()):04x}", json.dumps(str(v), ensure_ascii=False))
 
 
 def dump(doc: dict[str, Any]) -> str:
