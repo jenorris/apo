@@ -89,7 +89,10 @@ What changes for each caller, and what to do about it. Release notes are in
   start with a date, and whose score is within 80% of that note's best dated hit,
   are put newest first in the slots they already hold. Each slot keeps its score.
   Other hits keep their places. A query with a date ranks as before. The search
-  fetches `k` extra candidates for this. No reply keys change; only the order
+  fetches `k` extra candidates for this. When the per-note diversity cap (`APO_RESULT_DIVERSITY_CAP`, 2) is full and
+  the note's newest dated section waited in overflow, that section joins the
+  results right after the note's best dated hit (one extra slot per note, same
+  80% band), so a short thread's latest restatement is not left out. No reply keys change; only the order
   can. Do now: nothing, unless a caller relies on the oldest dated section coming
   first. Add the date to the query then.
 - **Long outlines are paged.** `read_note(mode=toc)` on a note with more than

@@ -28,6 +28,41 @@ def _section_date(row: dict[str, Any]) -> str:
     return m.group(1) if m else ""
 
 
+def admit_newest_capped(hits: list, texts: list, overflow: list, overflow_texts: list, query: str) -> None:
+    """Let a capped note keep its newest dated section in view (in place).
+
+    The result diversity cap gives each note at most N slots; the rest wait in
+    overflow. On a short thread the older restatements can fill a note's slots, so
+    the section that changed the fact never reaches ``newest_dated_first``. For
+    each note holding a dated hit, admit its newest overflow dated hit when it is
+    newer than every held one and scores within ``BAND`` of the note's best dated
+    hit. It goes right after that best hit, so a page cut drops other notes first.
+    Hits are ``index_models.Hit`` objects; ``texts`` lines up with ``hits``.
+    """
+    if query_names_date(query) or not overflow:
+        return
+    held: dict[str, list[int]] = {}
+    for i, h in enumerate(hits):
+        if _section_date({"heading": h.heading}):
+            held.setdefault(h.path, []).append(i)
+    for path, idxs in held.items():
+        newest_held = max(_section_date({"heading": hits[i].heading}) for i in idxs)
+        best_i = max(idxs, key=lambda i: hits[i].score)
+        cands = [j for j, o in enumerate(overflow)
+                 if o.path == path and _section_date({"heading": o.heading}) > newest_held]
+        best = max([hits[best_i].score] + [overflow[j].score for j in cands])
+        cands = [j for j in cands if overflow[j].score >= best * BAND]
+        if not cands:
+            continue
+        j = max(cands, key=lambda j: _section_date({"heading": overflow[j].heading}))
+        at = best_i + 1
+        hits.insert(at, overflow.pop(j))
+        texts.insert(at, overflow_texts.pop(j))
+        # Later notes' indexes moved by one.
+        for other in held.values():
+            other[:] = [i + 1 if i >= at else i for i in other]
+
+
 def newest_dated_first(rows: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
     if query_names_date(query) or len(rows) < 2:
         return rows

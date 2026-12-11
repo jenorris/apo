@@ -22,7 +22,7 @@ except ImportError:
     _np = None
 
 from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
-from . import ranking
+from . import ranking, search_recency
 from .content import _FM_KEY_SAFE
 from .embeddings import query_embed
 from .index_db import RRF_K, _collapse_part_hits, _scoped_vector_hits, reader_connect
@@ -1184,6 +1184,7 @@ def search(
             overflow_texts.append(text)
         if len(hits) >= collect_n:
             break
+    search_recency.admit_newest_capped(hits, full_texts, overflow_hits, overflow_texts, query)
     if len(hits) < collect_n and overflow_hits:
         need = collect_n - len(hits)
         hits.extend(overflow_hits[:need])
