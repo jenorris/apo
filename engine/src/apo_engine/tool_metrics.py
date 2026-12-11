@@ -121,7 +121,7 @@ def extract_arg_flags(
         flags["chunk_hash_set"] = True
     if args.get("fields") is not None:
         flags["fields_set"] = True
-    if args.get("expected_mtime") is not None:
+    if args.get("expected_modified") is not None:
         flags["expected_mtime_set"] = True
     ops = coerced.get("ops")
     if isinstance(ops, list):

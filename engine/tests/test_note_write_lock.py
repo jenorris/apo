@@ -79,8 +79,8 @@ def test_two_writers_same_expected_mtime_one_wins(vault, monkeypatch):
     monkeypatch.setattr(ops, "_guard_write", gate)
 
     results = _run_two(
-        lambda: ops.write_note("areas/n.md", "# N\n\nfrom A\n", expected_mtime=mtime),
-        lambda: ops.write_note("areas/n.md", "# N\n\nfrom B\n", expected_mtime=mtime),
+        lambda: ops.write_note("areas/n.md", "# N\n\nfrom A\n", expected_modified=mtime),
+        lambda: ops.write_note("areas/n.md", "# N\n\nfrom B\n", expected_modified=mtime),
     )
 
     wins = [r for r in results if r.get("ok")]
@@ -102,9 +102,9 @@ def test_patch_vs_delete_same_expected_mtime_one_wins(vault, monkeypatch):
         lambda: ops.patch_note(
             "areas/n.md",
             [{"op": "append_eof", "text": "patched\n"}],
-            expected_mtime=mtime,
+            expected_modified=mtime,
         ),
-        lambda: ops.delete_note("areas/n.md", expected_mtime=mtime),
+        lambda: ops.delete_note("areas/n.md", expected_modified=mtime),
     )
 
     assert sum(1 for r in results if r.get("ok")) == 1, results
@@ -117,8 +117,8 @@ def test_two_deletes_same_expected_mtime_one_wins(vault, monkeypatch):
     monkeypatch.setattr(ops, "_check_mtime", _Rendezvous(ops._check_mtime))
 
     results = _run_two(
-        lambda: ops.delete_note("areas/n.md", expected_mtime=mtime),
-        lambda: ops.delete_note("areas/n.md", expected_mtime=mtime),
+        lambda: ops.delete_note("areas/n.md", expected_modified=mtime),
+        lambda: ops.delete_note("areas/n.md", expected_modified=mtime),
     )
 
     assert sum(1 for r in results if r.get("ok")) == 1, results
@@ -156,12 +156,12 @@ def test_concurrent_appends_do_not_lose_an_update(vault, monkeypatch):
 def test_delete_note_expected_mtime(vault):
     mtime = _seed(vault, "areas/n.md", "# N\n")
 
-    stale = ops.delete_note("areas/n.md", expected_mtime=mtime - 5)
+    stale = ops.delete_note("areas/n.md", expected_modified=mtime - 5)
     assert stale["ok"] is False
     assert stale["error"] == "stale_write"
     assert (vault / "areas/n.md").exists()
 
-    ok = ops.delete_note("areas/n.md", expected_mtime=mtime)
+    ok = ops.delete_note("areas/n.md", expected_modified=mtime)
     assert ok["ok"] is True
     assert not (vault / "areas/n.md").exists()
 

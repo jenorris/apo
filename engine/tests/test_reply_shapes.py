@@ -117,7 +117,7 @@ class ReplyShapesTest(unittest.TestCase):
         out: dict = {}
         r = ops.read_note(p)
         out["read_note"] = r
-        mt = r["mtime"]
+        mt = r["modified"]
         out["read_note.toc"] = ops.read_note(p, mode="toc")
         out["read_note.heading"] = ops.read_note(p, heading="Status")
         out["read_note.missing"] = ops.read_note("areas/nope.md")
@@ -126,10 +126,10 @@ class ReplyShapesTest(unittest.TestCase):
         out["backlinks"] = ops.backlinks("areas/other1.md")
         out["graph_neighbors"] = ops.graph_neighbors(p)
         out["history.browse"] = ops.history(limit=2)
-        a = ops.append_note(p, "more", heading="Status", expected_mtime=mt)
+        a = ops.append_note(p, "more", heading="Status", expected_modified=mt)
         out["append_note"] = a
         out["patch_note.ok"] = ops.patch_entry(
-            path=p, ops=[{"op": "set_field", "field": "status", "value": "waiting"}], expected_mtime=a["mtime"]
+            path=p, ops=[{"op": "set_field", "field": "status", "value": "waiting"}], expected_modified=a["modified"]
         )
         out["patch_note.partial"] = ops.patch_entry(
             path=p,
@@ -150,7 +150,7 @@ class ReplyShapesTest(unittest.TestCase):
             path=p, ops=[{"op": "replace_section", "heading": "Nope", "text": "z"}]
         )
         out["patch_note.stale"] = ops.patch_entry(
-            path=p, ops=[{"op": "set_field", "field": "status", "value": "y"}], expected_mtime=1.0
+            path=p, ops=[{"op": "set_field", "field": "status", "value": "y"}], expected_modified=1.0
         )
         out["patch_table"] = ops.patch_note(p, [{"op": "append_row", "row": {"k": "b", "v": "2"}}])
         out["write_note.create"] = ops.write_note("areas/new.md", "# New\n")
@@ -172,7 +172,7 @@ class ReplyShapesTest(unittest.TestCase):
         doc["milestones"].append({"id": "apo-1", "source": "apo", "version": 1, "date": "2026-12-01T10:00:00Z",
                                   "author": "cli", "reviewer": "", "summary": "owner: A \u2192 B", "git_anchor": None})
         (root / "areas/living.history.yaml").write_text(hs.dump(doc), encoding="utf-8")
-        out["read_note.history_hint"] = ops.read_note("areas/living.md")
+        out["read_note.history_tip"] = ops.read_note("areas/living.md")
         out["history.file"] = ops.history(path="areas/living.md")
         out["move_note"] = ops.move_note("areas/living.md", "areas/moved.md")
         out["delete_note"] = ops.delete_note("areas/moved.md")

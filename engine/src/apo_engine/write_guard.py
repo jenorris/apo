@@ -1,6 +1,6 @@
 """Optimistic write preconditions — file mtime plus FM/body/section hashes.
 
-``expected_mtime`` remains the fast whole-file check. When the file mtime has
+``expected_modified`` remains the fast whole-file check. When the file mtime has
 advanced from an unrelated edit, a scoped write may still proceed if the
 bytes it touches are unchanged:
 
@@ -171,7 +171,7 @@ def _touch_section_for(touch: PathTouch | None, section: Section, heading: str) 
     return _touch_section_hash(touch, section.title) or _touch_section_hash(touch, heading)
 
 
-# Cached-touch lookup only: accepts an expected_mtime rounded to milliseconds.
+# Cached-touch lookup only: accepts an expected_modified rounded to milliseconds.
 _TOUCH_MTIME_TOLERANCE = 2e-3
 
 
@@ -186,8 +186,8 @@ def _resolve_expected(
 def check_write_precondition(
     *,
     path: str,
-    actual_mtime: float | None,
-    expected_mtime: float | None,
+    actual_modified: float | None,
+    expected_modified: float | None,
     content: str | None,
     regions: WriteRegions,
     expected_frontmatter_hash: str | None = None,
@@ -198,11 +198,11 @@ def check_write_precondition(
 ) -> dict[str, Any] | None:
     """Return an error dict on conflict, else ``None`` (allow write).
 
-    Fast path: ``expected_mtime`` matches → allow without reading region bytes.
+    Fast path: ``expected_modified`` matches → allow without reading region bytes.
     Soft path: mtime advanced (or omitted) but every touched region still matches
-    an explicit hash or a process-local touch snapshot for that ``expected_mtime``.
+    an explicit hash or a process-local touch snapshot for that ``expected_modified``.
     """
-    has_mtime = expected_mtime is not None
+    has_mtime = expected_modified is not None
     has_region = any(
         x is not None and str(x).strip()
         for x in (
@@ -214,8 +214,8 @@ def check_write_precondition(
     if not has_mtime and not has_region:
         return None
 
-    if has_mtime and actual_mtime is not None:
-        if abs(float(actual_mtime) - float(expected_mtime)) <= 1e-6:
+    if has_mtime and actual_modified is not None:
+        if abs(float(actual_modified) - float(expected_modified)) <= 1e-6:
             return None
 
     # mtime missing/mismatch — try region hashes (explicit or same-mtime cache).
@@ -226,7 +226,7 @@ def check_write_precondition(
     # only (the exact fast path above stays at 1e-6).
     cached: PathTouch | None = None
     if touch is not None and has_mtime and touch.mtime is not None:
-        exp_f = float(expected_mtime)
+        exp_f = float(expected_modified)
         touch_f = float(touch.mtime)
         if abs(touch_f - exp_f) <= _TOUCH_MTIME_TOLERANCE or (
             exp_f.is_integer() and int(touch_f) == int(exp_f)
@@ -234,7 +234,7 @@ def check_write_precondition(
             cached = touch
 
     if content is None:
-        return _stale(path, expected_mtime, actual_mtime, reason="whole_file")
+        return _stale(path, expected_modified, actual_modified, reason="whole_file")
 
     lines = normalize_lines(content)
     current = file_region_hashes(content)
@@ -253,8 +253,8 @@ def check_write_precondition(
             if want_body is None or want_body != current.body_hash:
                 return _stale(
                     path,
-                    expected_mtime,
-                    actual_mtime,
+                    expected_modified,
+                    actual_modified,
                     current=current,
                     reason="body",
                     expected_hash=want_body,
@@ -262,12 +262,12 @@ def check_write_precondition(
                 )
             return None
         if want_fm is None or want_body is None:
-            return _stale(path, expected_mtime, actual_mtime, current=current, reason="whole_file")
+            return _stale(path, expected_modified, actual_modified, current=current, reason="whole_file")
         if want_fm != current.frontmatter_hash:
             return _stale(
                 path,
-                expected_mtime,
-                actual_mtime,
+                expected_modified,
+                actual_modified,
                 current=current,
                 reason="frontmatter",
                 expected_hash=want_fm,
@@ -276,8 +276,8 @@ def check_write_precondition(
         if want_body != current.body_hash:
             return _stale(
                 path,
-                expected_mtime,
-                actual_mtime,
+                expected_modified,
+                actual_modified,
                 current=current,
                 reason="body",
                 expected_hash=want_body,
@@ -291,12 +291,12 @@ def check_write_precondition(
             from_touch=cached.frontmatter_hash if cached else None,
         )
         if want is None:
-            return _stale(path, expected_mtime, actual_mtime, current=current, reason="frontmatter")
+            return _stale(path, expected_modified, actual_modified, current=current, reason="frontmatter")
         if want != current.frontmatter_hash:
             return _stale(
                 path,
-                expected_mtime,
-                actual_mtime,
+                expected_modified,
+                actual_modified,
                 current=current,
                 reason="frontmatter",
                 expected_hash=want,
@@ -309,12 +309,12 @@ def check_write_precondition(
             from_touch=cached.body_hash if cached else None,
         )
         if want is None:
-            return _stale(path, expected_mtime, actual_mtime, current=current, reason="body")
+            return _stale(path, expected_modified, actual_modified, current=current, reason="body")
         if want != current.body_hash:
             return _stale(
                 path,
-                expected_mtime,
-                actual_mtime,
+                expected_modified,
+                actual_modified,
                 current=current,
                 reason="body",
                 expected_hash=want,
@@ -354,12 +354,12 @@ def check_write_precondition(
             ):
                 continue
             if want is None:
-                return _stale(path, expected_mtime, actual_mtime, current=current, reason="section")
+                return _stale(path, expected_modified, actual_modified, current=current, reason="section")
             if want != actual_sec:
                 return _stale(
                     path,
-                    expected_mtime,
-                    actual_mtime,
+                    expected_modified,
+                    actual_modified,
                     current=current,
                     reason="section",
                     expected_hash=want,
@@ -370,7 +370,7 @@ def check_write_precondition(
         try:
             section = find_section(lines, heading)
         except Exception:
-            return _stale(path, expected_mtime, actual_mtime, current=current, reason="section")
+            return _stale(path, expected_modified, actual_modified, current=current, reason="section")
         actual_sec = section_content_hash(lines, section)
         want = None
         if len(distinct_sections) == 1:
@@ -385,12 +385,12 @@ def check_write_precondition(
         ):
             continue
         if want is None:
-            return _stale(path, expected_mtime, actual_mtime, current=current, reason="section")
+            return _stale(path, expected_modified, actual_modified, current=current, reason="section")
         if want != actual_sec:
             return _stale(
                 path,
-                expected_mtime,
-                actual_mtime,
+                expected_modified,
+                actual_modified,
                 current=current,
                 reason="section",
                 expected_hash=want,
@@ -419,8 +419,8 @@ def _body_unchanged(
 
 def _stale(
     path: str,
-    expected_mtime: float | None,
-    actual_mtime: float | None,
+    expected_modified: float | None,
+    actual_modified: float | None,
     *,
     reason: str,
     expected_hash: str | None = None,
@@ -433,8 +433,8 @@ def _stale(
         ),
         "body": "body changed since the precondition; re-read before writing",
         "section": "section/chunk changed since the precondition; re-read before writing",
-        "whole_file": "file modified since expected_mtime; re-read before writing",
-    }.get(reason, "file modified since expected_mtime; re-read before writing")
+        "whole_file": "file modified since expected_modified; re-read before writing",
+    }.get(reason, "file modified since expected_modified; re-read before writing")
     out: dict[str, Any] = {
         "ok": False,
         "path": path,
@@ -442,10 +442,10 @@ def _stale(
         "message": msg,
         "stale_region": reason,
     }
-    if expected_mtime is not None:
-        out["expected_mtime"] = float(expected_mtime)
-    if actual_mtime is not None:
-        out["actual_mtime"] = float(actual_mtime)
+    if expected_modified is not None:
+        out["expected_modified"] = float(expected_modified)
+    if actual_modified is not None:
+        out["actual_modified"] = float(actual_modified)
     if expected_hash is not None:
         out["expected_hash"] = expected_hash
     if actual_hash is not None:
@@ -458,10 +458,10 @@ def _stale(
         sec_hash = actual_hash if reason == "section" else None
         if sec_hash or current.body_hash is not None:
             out["content_hash"] = sec_hash or current.body_hash
-    if actual_mtime is not None:
+    if actual_modified is not None:
         out["tip"] = (
             f"re-read the changed region ({reason}), then retry with "
-            f"expected_mtime={float(actual_mtime)!r}"
+            f"expected_modified={float(actual_modified)!r}"
         )
     return out
 

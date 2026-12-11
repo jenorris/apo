@@ -19,16 +19,16 @@ aliases without an agent-success regression and a docs bump.
 | Text after a specific line | **`patch_note`** `insert_after` (`after` = a copy of the line) |
 | Frontmatter + section mutate in one call | **`patch_note`** (`set_field`, `replace_*`, …) |
 | Append text *while* batching other ops | `patch_note` `append` / `prepend` / `append_eof` |
-| Create / full overwrite | `write_note` (overwrite needs `expected_mtime` or `overwrite=true`) — **no** `append` param (use `append_note`) |
-| JSON / YAML catalog (`.json`, `.yaml`) | `write_note` (raw, no OKF wrapper for `.json`) / **`patch_note`** `set_field` / `delete_field` only; CAS via `expected_mtime` |
+| Create / full overwrite | `write_note` (overwrite needs `expected_modified` or `overwrite=true`) — **no** `append` param (use `append_note`) |
+| JSON / YAML catalog (`.json`, `.yaml`) | `write_note` (raw, no OKF wrapper for `.json`) / **`patch_note`** `set_field` / `delete_field` only; CAS via `expected_modified` |
 | Dual-write (domain + daily) | **Parallel** `append_note` / `patch_note` in one turn |
 | Multi-path patch-only (N≥2) | One **`patch_note`** call per path (no MCP batch); scripts use `apo-local patch --items @file.json` |
-| Move within a vault | **`move_note(src, dst, overwrite?, expected_mtime?)`** |
+| Move within a vault | **`move_note(src, dst, overwrite?, expected_modified?)`** |
 | Host promote / cross-vault copy | `apo_admin` `import_note` (`confirm=true`): copies a host `.md` or `other_vault:path` into the vault; never moves |
 | Status / frontmatter sweeps | `filter_notes(where=…, fields=["status","okf_type","last_checked","title"])` |
 | Browse by mtime / file git log | `history` (`since`/`until`, `preview=first\|last`, `heading=`, `exclude=`, `fields=`, `chunk_hash`; `path=` + git contract → commits) — status sweeps still use `filter_notes` |
 
-Thread `mtime` from read/write into **`expected_mtime`** on the next mutate for
+Thread `mtime` from read/write into **`expected_modified`** on the next mutate for
 the same path (`move_note` guards **src**).
 When file mtime advanced from an *unrelated* edit, scoped writes may still proceed if
 **`expected_frontmatter_hash` / `expected_body_hash` / `expected_content_hash`** match

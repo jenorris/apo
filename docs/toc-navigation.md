@@ -36,7 +36,7 @@ Section reads return a lean `nav` cursor rather than always-on sibling arrays:
 
 - A search/ToC `chunk_hash` that no longer resolves returns a **path + heading fallback** plus a tip to re-search for a fresh hash.
 - After a **table row/table write**, the response returns `reembed: "pending"` — the rewritten rows are on disk but not yet re-indexed. Re-search or wait for the watcher before reading a row by `chunk_hash`; meanwhile address rows by `row_key` / `table_id`.
-- For hot notes, thread `expected_mtime` (and, when editing a section, `expected_content_hash`) from the prior read into the next write.
+- For hot notes, thread `expected_modified` (and, when editing a section, `expected_content_hash`) from the prior read into the next write.
 
 ## Pagination
 

@@ -65,7 +65,7 @@ class SearchSectionMetadataTest(unittest.TestCase):
         out = ops.search("one", limit=5)
         self.assertTrue(out["ok"], out)
         hit = next(r for r in out["results"] if r["path"] == "dup.md")
-        self.assertGreater(hit["file_bytes"], 0)
+        self.assertGreater(hit["bytes"], 0)
         self.assertGreater(hit["section_bytes"], 0)
         self.assertNotIn("start_line", hit)
         self.assertNotIn("end_line", hit)

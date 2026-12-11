@@ -40,12 +40,12 @@ class DeprecationsTest(unittest.TestCase):
         self.assertNotIn("deprecated", out)
         self.assertIn("content_hash", out)
         self.assertNotIn("replaced", (self.vault / "areas" / "n.md").read_text())
-        retry = ops.write_note("areas/n.md", "# N\n\nreplaced\n", expected_mtime=out["actual_mtime"])
+        retry = ops.write_note("areas/n.md", "# N\n\nreplaced\n", expected_modified=out["actual_modified"])
         self.assertTrue(retry["ok"], retry)
 
     def test_guarded_write_has_no_code(self):
-        mt = ops.read_note("areas/n.md")["mtime"]
-        out = ops.write_note("areas/n.md", "# N\n\nok\n", expected_mtime=mt)
+        mt = ops.read_note("areas/n.md")["modified"]
+        out = ops.write_note("areas/n.md", "# N\n\nok\n", expected_modified=mt)
         self.assertNotIn("deprecated", out)
 
     def test_patch_is_strict_by_default(self):
@@ -83,7 +83,7 @@ class DeprecationsTest(unittest.TestCase):
         out = ops.write_note("areas/n.md", "# N\n\nreplaced\n", overwrite=True)
         self.assertTrue(out["ok"], out)
         self.assertNotIn("deprecated", out)
-        self.assertNotIn("without expected_mtime", out.get("warning", ""))
+        self.assertNotIn("without expected_modified", out.get("warning", ""))
         os.environ["APO_STRICT_DEPRECATIONS"] = "1"
         out = ops.write_note("areas/n.md", "# N\n\nagain\n", overwrite=True)
         self.assertTrue(out["ok"], out)  # 1.0 accepts it too

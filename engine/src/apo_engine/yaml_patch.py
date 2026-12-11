@@ -131,11 +131,11 @@ def apply_mapping_patch(
     for i, op in enumerate(ops):
         try:
             detail = apply_op(working, op)
-            results.append({"op": i, "status": "ok", "detail": detail})
+            results.append({"op_index": i, "op": op.get("op"), "status": "ok", "detail": detail})
             applied += 1
         except PatchError as e:
             results.append(
-                {"op": i, "status": "error", "code": e.code, "message": e.message}
+                {"op_index": i, "op": op.get("op"), "status": "error", "code": e.code, "message": e.message}
             )
             all_suggestions.extend(e.suggestions)
             if strict:
@@ -157,7 +157,7 @@ def apply_mapping_patch(
             results=results,
             error=next(
                 (
-                    {"op_index": r["op"], "code": r["code"], "message": r["message"]}
+                    {"op_index": r["op_index"], "code": r["code"], "message": r["message"]}
                     for r in results
                     if r["status"] == "error"
                 ),
@@ -179,7 +179,7 @@ def apply_mapping_patch(
             next(
                 (
                     {
-                        "op_index": r["op"],
+                        "op_index": r["op_index"],
                         "code": r["code"],
                         "message": r["message"],
                     }

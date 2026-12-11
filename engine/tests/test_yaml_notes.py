@@ -189,7 +189,7 @@ class TestYamlOps(YamlVaultTestCase):
                 {"op": "set_field", "field": "status", "value": "done"},
                 {"op": "set_field", "field": "meta.owner", "value": "alice"},
             ],
-            expected_mtime=r["mtime"],
+            expected_modified=r["modified"],
         )
         self.assertTrue(patch["ok"], patch)
         data = parse_yaml_document((self.vault / "records/item.yaml").read_text())

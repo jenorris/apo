@@ -225,7 +225,7 @@ def vault_op(
         "grammar",
     ):
         return _err(
-            error="bad_action",
+            error="bad_request",
             message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|types|clone|export|grammar",
         )
 

@@ -48,7 +48,7 @@ class TelemetryOpsTest(unittest.TestCase):
     def test_telemetry_bad_action(self):
         out = telemetry_ops.telemetry("nope")
         self.assertFalse(out["ok"])
-        self.assertEqual(out["error"], "bad_action")
+        self.assertEqual(out["error"], "bad_request")
 
     def test_telemetry_efficiency_delegates_to_vault_stats(self):
         with tempfile.TemporaryDirectory() as tmp:

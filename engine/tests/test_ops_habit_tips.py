@@ -70,28 +70,27 @@ class HabitTipsTest(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         self.assertNotIn("tip", out)
 
-    def test_search_hits_include_mtime(self):
+    def test_search_hits_include_modified(self):
         out = ops.search("widget", limit=3, folder="areas")
         self.assertTrue(out["ok"], out)
         self.assertTrue(out["results"])
         hit = out["results"][0]
-        self.assertIn("mtime", hit)
-        self.assertIsInstance(hit["mtime"], float)
-        self.assertNotIn("modified", hit)  # 1.0: mtime only
+        self.assertIn("modified", hit)
+        self.assertIsInstance(hit["modified"], float)
 
     def test_second_write_without_mtime_tips(self):
         path = "areas/note.md"
         first = ops.append_note(path, "- one\n")
         self.assertTrue(first["ok"], first)
-        self.assertNotIn("expected_mtime", first.get("tip", ""))
+        self.assertNotIn("expected_modified", first.get("tip", ""))
 
         second = ops.append_note(path, "- two\n")
         self.assertTrue(second["ok"], second)
         tip = second.get("tip", "")
-        self.assertIn("expected_mtime", tip)
+        self.assertIn("expected_modified", tip)
         # The tip names the mtime the next write must send: this write's, not the stale one.
-        self.assertIn(str(second["mtime"]), tip)
-        self.assertNotIn(str(first["mtime"]), tip)
+        self.assertIn(str(second["modified"]), tip)
+        self.assertNotIn(str(first["modified"]), tip)
 
     def test_second_write_with_mtime_skips_tip(self):
         path = "areas/note.md"
@@ -100,10 +99,10 @@ class HabitTipsTest(unittest.TestCase):
         second = ops.append_note(
             path,
             "- b\n",
-            expected_mtime=first["mtime"],
+            expected_modified=first["modified"],
         )
         self.assertTrue(second["ok"], second)
-        self.assertNotIn("expected_mtime", second.get("tip", ""))
+        self.assertNotIn("expected_modified", second.get("tip", ""))
 
     def test_read_then_write_without_mtime_tips(self):
         path = "areas/note.md"
@@ -112,8 +111,8 @@ class HabitTipsTest(unittest.TestCase):
         write = ops.append_note(path, "- after read\n")
         self.assertTrue(write["ok"], write)
         tip = write.get("tip", "")
-        self.assertIn("expected_mtime", tip)
-        self.assertIn(str(write["mtime"]), tip)
+        self.assertIn("expected_modified", tip)
+        self.assertIn(str(write["modified"]), tip)
 
 
 if __name__ == "__main__":

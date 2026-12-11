@@ -1022,7 +1022,7 @@ def run_action(
             return {**rebase_onto_remote(vault_root), "action": "rebase"}
         if action == "run":
             return {**commit_and_push(vault_root, message=message), "action": "run"}
-        return {"ok": False, "error": "bad_action", "message": f"unknown action {action!r}"}
+        return {"ok": False, "error": "bad_request", "message": f"unknown action {action!r}"}
 
 
 class VaultSyncController:

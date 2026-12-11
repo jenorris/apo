@@ -62,7 +62,7 @@ def _build_toc_from_blob(text: str, file_bytes: int) -> dict[str, Any]:
                 "_line": h.line + 1,
             }
         )
-    return {"toc": toc, "file_bytes": file_bytes}
+    return {"toc": toc, "bytes": file_bytes}
 
 
 def _apply_read_frontmatter(
@@ -154,7 +154,7 @@ def _build_toc(rel: str, file_bytes: int) -> dict[str, Any]:
         if c["chunk_kind"] != "section":
             row["chunk_kind"] = c["chunk_kind"]
         toc.append(row)
-    return {"toc": toc, "file_bytes": file_bytes}
+    return {"toc": toc, "bytes": file_bytes}
 
 
 _TOC_HEAD, _TOC_TAIL, _TOC_GROUP = 10, 20, 50
@@ -314,7 +314,7 @@ def _read_from_chunk(
     if full.exists():
         file_text = full.read_text(encoding="utf-8")
         file_mtime = _mtime(full)
-        out_sec["mtime"] = file_mtime
+        out_sec["modified"] = file_mtime
         lines = normalize_lines(file_text)
         section = section_from_chunk(
             lines,
@@ -457,7 +457,7 @@ def _attach_structured_table(
 # Size hints an agent needs before it reads ``content``. Hosts cap tool output
 # (often at a few thousand characters), so a hint emitted after a long body is cut
 # off with the body's tail.
-_HINT_KEYS = ("tip", "preview_truncated", "truncated", "section_bytes", "file_bytes", "size")
+_HINT_KEYS = ("tip", "preview_truncated", "truncated", "section_bytes", "bytes", "size")
 
 
 def _hints_first(out: dict[str, Any]) -> dict[str, Any]:
@@ -589,13 +589,13 @@ def read_note(
                 return err
             raise
         toc_out.update({"ok": True, "path": path_s, "vault": b.name, "scope": "toc",
-                        "mtime": full.stat().st_mtime})
+                        "modified": full.stat().st_mtime})
         return _stamp_qualified(toc_out, vault=b.name, path=path_s)
     out: dict[str, Any] = {
         "ok": True,
         "path": path_s,
-        "mtime": full.stat().st_mtime,
-        "file_bytes": full.stat().st_size,
+        "modified": full.stat().st_mtime,
+        "bytes": full.stat().st_size,
         "vault": b.name,
     }
     try:
@@ -664,13 +664,13 @@ def read_note(
         )
     hint = _history_hint(root, path_s, vault=b.name)
     if hint:
-        out["history_hint"] = hint
+        out["tip"] = f"{out['tip']} | {hint}" if out.get("tip") else hint
 
     attach_region_hashes(out, text, heading=heading)
     _record_path_touch(
         b.name,
         path_s,
-        float(out["mtime"]),
+        float(out["modified"]),
         heading=heading,
         frontmatter_hash=out.get("frontmatter_hash"),
         body_hash=out.get("body_hash"),
@@ -750,7 +750,7 @@ def _read_note_at_ref(
     out: dict[str, Any] = {
         "ok": True,
         "path": path_s,
-        "file_bytes": file_bytes,
+        "bytes": file_bytes,
         "vault": b.name,
         "source": "git_ref",
         "ref": resolved.ref,
@@ -1391,7 +1391,7 @@ def history(
             ))
 
         # No git contract: mtime + optional index first-line preview.
-        modified = datetime.fromtimestamp(full.stat().st_mtime).isoformat(timespec="seconds")
+        modified = full.stat().st_mtime
         preview_text = ""
         chunk_hash = ""
         chunk_heading = ""
@@ -1415,7 +1415,7 @@ def history(
                         (rel_path,),
                     ).fetchone()
                 if db_row:
-                    modified = datetime.fromtimestamp(db_row[0]).isoformat(timespec="seconds")
+                    modified = float(db_row[0])
                     preview_text = (db_row[1] or "").replace("\n", " ").strip()
                     chunk_hash = db_row[2] or ""
                     chunk_heading = db_row[3] or ""
@@ -1494,7 +1494,7 @@ def history(
         note: dict[str, Any] = {
             "path": row["path"],
             "qualified_path": _qualified_path(b.name, row["path"]),
-            "modified": datetime.fromtimestamp(row["mtime"]).isoformat(timespec="seconds"),
+            "modified": float(row["mtime"]),
             "first_line": row.get("first_line") or "",
             "chunk_hash": row.get("chunk_hash") or "",
         }

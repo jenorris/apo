@@ -41,9 +41,9 @@ def shape_search_hits(
             "path": h.path,
             "chunk_hash": h.chunk_hash,
             "heading": h.heading,
-            "mtime": float(mtime) if mtime else None,
+            "modified": float(mtime) if mtime else None,
             "content_hash": content_hash,
-            "file_bytes": int(getattr(h, "file_bytes", 0) or 0),
+            "bytes": int(getattr(h, "file_bytes", 0) or 0),
             "section_bytes": int(getattr(h, "section_bytes", 0) or 0),
         }
         # Table awareness — lean: kind + row_key + table_id (no full columns map).

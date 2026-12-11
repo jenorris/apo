@@ -367,23 +367,23 @@ class PatchNotesItem(BaseModel):
 
     path: str
     ops: Annotated[list[PatchOp], Field(description=OPS_FIELD_DESC)]
-    expected_mtime: float | None = Field(
+    expected_modified: float | None = Field(
         default=None,
         description=(
-            "Optimistic concurrency for this path: pass mtime from a prior read/write. "
+            "Optimistic concurrency for this path: pass modified from a prior read/write. "
             "On stale_write, re-read and retry that item (or pass matching region hashes)."
         ),
     )
     expected_frontmatter_hash: str | None = Field(
         default=None,
         description=(
-            "Allow FM-only ops when file mtime advanced but frontmatter bytes match."
+            "Allow FM-only ops when the file's modified time advanced but frontmatter bytes match."
         ),
     )
     expected_body_hash: str | None = Field(
         default=None,
         description=(
-            "Allow body/section ops when file mtime advanced but body bytes match."
+            "Allow body/section ops when the file's modified time advanced but body bytes match."
         ),
     )
     expected_content_hash: str | None = Field(

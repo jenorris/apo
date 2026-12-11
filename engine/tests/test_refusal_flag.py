@@ -37,6 +37,6 @@ def test_refusal_sets_is_error_and_keeps_the_reply(tmp_path, monkeypatch):
     bad, good = asyncio.run(run())
     assert bad.is_error is True
     assert bad.structured_content["error"] == "overwrite_unconfirmed"
-    assert "actual_mtime" in bad.structured_content
+    assert "actual_modified" in bad.structured_content
     assert good.is_error is False
     assert good.structured_content["ok"] is True

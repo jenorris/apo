@@ -56,7 +56,7 @@ _VALUES: list = [
 _KEYS = ["status", "tags", "count", "date", "items"]
 
 
-def _legacy_filter(db, where, folder="", limit=20, offset=0, sort="mtime", order="desc"):
+def _legacy_filter(db, where, folder="", limit=20, offset=0, sort="modified", order="desc"):
     """Pre-optimization Python path: fetchall, match, full sort, slice."""
     sort_key, order_key = retrieval._normalize_filter_sort(sort, order)
     parts, params = ["frontmatter IS NOT NULL"], []
@@ -178,7 +178,7 @@ class FilterNotesPrefilterParityTest(unittest.TestCase):
         ]
         combos = itertools.product(
             wheres,
-            [("mtime", "desc"), ("mtime", "asc"), ("date", "asc"), ("count", "desc")],
+            [("modified", "desc"), ("modified", "asc"), ("date", "asc"), ("count", "desc")],
             [(3, 0), (5, 4), (0, 0), (1000, 2)],
             ["", "areas", "Projects/"],
         )

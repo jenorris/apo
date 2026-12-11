@@ -17,7 +17,7 @@ Two front ends share one core:
         stdio MCP server pinned to one vault, writes confined to the given
         folder prefixes (for omp and other agent harnesses).
 
-Every write reads the note first, passes its mtime as expected_mtime (so a
+Every write reads the note first, passes its modified time as expected_modified (so a
 concurrent edit fails instead of being clobbered), reads it again, and returns
 the actual body diff, or says plainly that nothing changed.
 
@@ -280,7 +280,7 @@ class Ops:
             if "not found" in str(e).lower() or "no such" in str(e).lower():
                 return None, None
             raise
-        return d["content"], d.get("mtime")
+        return d["content"], d.get("modified")
 
     def _write(self, rel: str, tool: str, args: dict, what: str, allow_create: bool = False,
                based_on: float | None = None) -> str:
@@ -294,7 +294,7 @@ class Ops:
         if based_on is not None:
             mtime = based_on
         if mtime is not None:
-            args["expected_mtime"] = mtime
+            args["expected_modified"] = mtime
         try:
             self.last = apo_call(tool, args) or {}
         except ApoError as e:
@@ -569,7 +569,7 @@ class Ops:
             op = {"op": "set_field", "field": name, "value": value}
         args = {"vault": self.s.vault, "path": rel, "ops": [op]}
         if mtime is not None:
-            args["expected_mtime"] = mtime
+            args["expected_modified"] = mtime
         try:
             self.last_patch = apo_call("patch_note", args)
         except ApoError as e:

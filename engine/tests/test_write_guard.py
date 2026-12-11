@@ -97,7 +97,7 @@ class WriteGuardTest(unittest.TestCase):
 
     def test_stale_mtime_rejects_without_region_match(self):
         read = ops.read_note(self.path)
-        mtime = read["mtime"]
+        mtime = read["modified"]
         # Unrelated body edit
         text = self._full().read_text(encoding="utf-8")
         self._full().write_text(text.replace("- old", "- old\n- other"), encoding="utf-8")
@@ -106,14 +106,14 @@ class WriteGuardTest(unittest.TestCase):
         bad = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "waiting"}],
-            expected_mtime=mtime,
+            expected_modified=mtime,
         )
         self.assertFalse(bad["ok"], bad)
         self.assertEqual(bad["error"], "stale_write")
 
     def test_fm_patch_allowed_when_only_body_changed_via_cache(self):
         read = ops.read_note(self.path)
-        mtime = read["mtime"]
+        mtime = read["modified"]
         # Body-only edit after the read (cache still holds prior FM/body hashes + mtime)
         text = self._full().read_text(encoding="utf-8")
         self._full().write_text(text.replace("- old", "- old\n- other"), encoding="utf-8")
@@ -121,7 +121,7 @@ class WriteGuardTest(unittest.TestCase):
         ok = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "waiting"}],
-            expected_mtime=mtime,
+            expected_modified=mtime,
         )
         self.assertTrue(ok["ok"], ok)
         self.assertIn("waiting", self._full().read_text(encoding="utf-8"))
@@ -135,14 +135,14 @@ class WriteGuardTest(unittest.TestCase):
         ok = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "snoozed"}],
-            expected_mtime=read["mtime"],
+            expected_modified=read["modified"],
             expected_frontmatter_hash=read["frontmatter_hash"],
         )
         self.assertTrue(ok["ok"], ok)
 
     def test_section_append_allowed_when_only_fm_changed(self):
         read = ops.read_note(self.path)
-        mtime = read["mtime"]
+        mtime = read["modified"]
         text = self._full().read_text(encoding="utf-8")
         self._full().write_text(
             text.replace("status: active", "status: waiting"), encoding="utf-8"
@@ -152,14 +152,14 @@ class WriteGuardTest(unittest.TestCase):
             self.path,
             "- new history\n",
             heading="## History",
-            expected_mtime=mtime,
+            expected_modified=mtime,
         )
         self.assertTrue(ok["ok"], ok)
         self.assertIn("- new history", self._full().read_text(encoding="utf-8"))
 
     def test_section_append_rejects_when_same_section_changed(self):
         read = ops.read_note(self.path)
-        mtime = read["mtime"]
+        mtime = read["modified"]
         text = self._full().read_text(encoding="utf-8")
         self._full().write_text(text.replace("- old", "- mutated"), encoding="utf-8")
 
@@ -167,7 +167,7 @@ class WriteGuardTest(unittest.TestCase):
             self.path,
             "- new history\n",
             heading="## History",
-            expected_mtime=mtime,
+            expected_modified=mtime,
         )
         self.assertFalse(bad["ok"], bad)
         self.assertEqual(bad["error"], "stale_write")
@@ -185,7 +185,7 @@ class WriteGuardTest(unittest.TestCase):
             self.path,
             "- kept\n",
             heading="## History",
-            expected_mtime=read["mtime"],
+            expected_modified=read["modified"],
             expected_content_hash=read["content_hash"],
         )
         self.assertTrue(ok["ok"], ok)
@@ -195,7 +195,7 @@ class WriteGuardTest(unittest.TestCase):
         ok = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "active"}],
-            expected_mtime=read["mtime"],
+            expected_modified=read["modified"],
         )
         self.assertTrue(ok["ok"], ok)
 
@@ -211,15 +211,15 @@ class WriteGuardTest(unittest.TestCase):
         # Sub-millisecond digits so rounding to ms really moves the value.
         os.utime(full, ns=(1794236165_123_456_789, 1794236165_123_456_789))
         read = ops.read_note(self.path)
-        rounded = round(read["mtime"], 3)
-        self.assertGreater(abs(rounded - read["mtime"]), 1e-6)
+        rounded = round(read["modified"], 3)
+        self.assertGreater(abs(rounded - read["modified"]), 1e-6)
 
         # Unchanged file: the rounded value misses the exact fast path but
         # matches the cached touch, and the region hashes agree.
         ok = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "waiting"}],
-            expected_mtime=rounded,
+            expected_modified=rounded,
         )
         self.assertTrue(ok["ok"], ok)
 
@@ -233,7 +233,7 @@ class WriteGuardTest(unittest.TestCase):
         bad = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "mine"}],
-            expected_mtime=round(read2["mtime"], 3),
+            expected_modified=round(read2["modified"], 3),
         )
         self.assertFalse(bad["ok"], bad)
         self.assertEqual(bad["error"], "stale_write")
@@ -250,22 +250,22 @@ class WriteGuardTest(unittest.TestCase):
         bad = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "mine"}],
-            expected_mtime=read["mtime"],
+            expected_modified=read["modified"],
         )
         self.assertEqual(bad["error"], "stale_write", bad)
         regions = file_region_hashes(full.read_text(encoding="utf-8"))
         self.assertEqual(bad["frontmatter_hash"], regions.frontmatter_hash)
         self.assertEqual(bad["body_hash"], regions.body_hash)
         self.assertEqual(bad["content_hash"], regions.body_hash)
-        self.assertEqual(bad["actual_mtime"], full.stat().st_mtime)
-        self.assertIn(f"expected_mtime={bad['actual_mtime']!r}", bad["tip"])
+        self.assertEqual(bad["actual_modified"], full.stat().st_mtime)
+        self.assertIn(f"expected_modified={bad['actual_modified']!r}", bad["tip"])
         self.assertIn("re-read", bad["tip"])
 
-        # The tip is sufficient: retrying with actual_mtime goes through.
+        # The tip is sufficient: retrying with actual_modified goes through.
         retry = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "mine"}],
-            expected_mtime=bad["actual_mtime"],
+            expected_modified=bad["actual_modified"],
         )
         self.assertTrue(retry["ok"], retry)
 
@@ -274,13 +274,13 @@ class WriteGuardTest(unittest.TestCase):
         full = self._full()
         os.utime(full, (base_sec + 0.91, base_sec + 0.91))
         read = ops.read_note(self.path)
-        self.assertEqual(int(read["mtime"]), base_sec)
+        self.assertEqual(int(read["modified"]), base_sec)
 
-        # Unchanged file + integer-truncated expected_mtime should succeed via region hashes.
+        # Unchanged file + integer-truncated expected_modified should succeed via region hashes.
         ok = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "waiting"}],
-            expected_mtime=float(base_sec),
+            expected_modified=float(base_sec),
         )
         self.assertTrue(ok["ok"], ok)
 
@@ -294,7 +294,7 @@ class WriteGuardTest(unittest.TestCase):
         bad = ops.patch_note(
             self.path,
             [{"op": "set_field", "field": "status", "value": "mine"}],
-            expected_mtime=float(int(read2["mtime"])),
+            expected_modified=float(int(read2["modified"])),
         )
         self.assertFalse(bad["ok"], bad)
         self.assertEqual(bad["error"], "stale_write")
@@ -307,13 +307,13 @@ class WriteGuardTest(unittest.TestCase):
         # the append must pass, not fail as stale.
         self._full().write_text(_NOTE.replace("## History", "## Change history"), encoding="utf-8")
         read = ops.read_note(self.path, heading="history")
-        mtime = read["mtime"]
+        mtime = read["modified"]
         text = self._full().read_text(encoding="utf-8")
         self._full().write_text(text.replace("- todo", "- todo\n- more"), encoding="utf-8")
         out = ops.patch_note(
             self.path,
             [{"op": "append", "heading": "history", "text": "- newer"}],
-            expected_mtime=mtime,
+            expected_modified=mtime,
         )
         self.assertTrue(out["ok"], out)
         self.assertIn("- old\n- newer", self._full().read_text(encoding="utf-8"))
@@ -321,7 +321,7 @@ class WriteGuardTest(unittest.TestCase):
     def test_word_and_exact_heading_count_as_one_region(self):
         self._full().write_text(_NOTE.replace("## History", "## Change history"), encoding="utf-8")
         read = ops.read_note(self.path, heading="Change history")
-        mtime = read["mtime"]
+        mtime = read["modified"]
         text = self._full().read_text(encoding="utf-8")
         self._full().write_text(text.replace("- todo", "- todo\n- more"), encoding="utf-8")
         out = ops.patch_note(
@@ -330,7 +330,7 @@ class WriteGuardTest(unittest.TestCase):
                 {"op": "append", "heading": "history", "text": "- a"},
                 {"op": "append", "heading": "Change history", "text": "- b"},
             ],
-            expected_mtime=mtime,
+            expected_modified=mtime,
         )
         self.assertTrue(out["ok"], out)
 
@@ -347,7 +347,7 @@ class WriteGuardTest(unittest.TestCase):
         out = ops.write_note(self.path, content=_NOTE + "\nmore\n")
         self.assertFalse(out["ok"], out)
         self.assertEqual(out["error"], "overwrite_unconfirmed")
-        out = ops.write_note(self.path, content=_NOTE + "\nmore\n", expected_mtime=out["actual_mtime"])
+        out = ops.write_note(self.path, content=_NOTE + "\nmore\n", expected_modified=out["actual_modified"])
         self.assertTrue(out["ok"], out)
         out = ops.write_note("areas/new.md", content="# New\n")
         self.assertTrue(out["ok"], out)  # creating is not overwriting

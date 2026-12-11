@@ -99,13 +99,13 @@ class PlaceNoteTest(unittest.TestCase):
         mtime = src.stat().st_mtime
 
         stale = ops.place_note(
-            "inbox/e.md", "archives/e.md", expected_mtime=mtime - 10
+            "inbox/e.md", "archives/e.md", expected_modified=mtime - 10
         )
         self.assertFalse(stale["ok"], stale)
         self.assertEqual(stale["error"], "stale_write")
         self.assertTrue(src.exists(), "rejected move must not touch src")
 
-        moved = ops.place_note("inbox/e.md", "archives/e.md", expected_mtime=mtime)
+        moved = ops.place_note("inbox/e.md", "archives/e.md", expected_modified=mtime)
         self.assertTrue(moved["ok"], moved)
         self.assertEqual(moved["mode"], "move")
         self.assertFalse(src.exists())

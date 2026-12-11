@@ -136,7 +136,7 @@ _TOOL_PARAM_HINTS: dict[str, dict[str, str]] = _unique(
         "filters": "filter_notes uses where= (not filters=).",
         "fields_only": "filter_notes uses fields=[\"key\", ...] to project frontmatter keys.",
         "select": "filter_notes uses fields=[\"key\", ...] to project frontmatter keys.",
-        "order_by": "filter_notes uses sort= (mtime or FM key) and order=asc|desc, not order_by.",
+        "order_by": "filter_notes uses sort= (modified or FM key) and order=asc|desc, not order_by.",
         "branch": (
             "filter_notes uses ref= for a git branch/bookmark tip catalog "
             "(frontmatter only; read-only)."

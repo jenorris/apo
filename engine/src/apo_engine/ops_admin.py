@@ -316,7 +316,7 @@ def git_sync_op(
     act = (action or "status").strip().lower()
     if act not in ("status", "run", "pull", "rebase", "clear_block"):
         return _err(
-            error="bad_action",
+            error="bad_request",
             message="action must be status|run|pull|rebase|clear_block",
             vault=b.name,
         )

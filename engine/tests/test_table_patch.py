@@ -104,7 +104,7 @@ class TablePatchTest(unittest.TestCase):
         """A fresh note mtime or whole-note content_hash from read_note covers every row."""
         r = ops.read_note("maint.md")
         op = {"op": "update_cell", "row_key": "2026-06-07", "column": "Mileage", "value": "111"}
-        by_mtime = ops.patch_note("maint.md", [op], expected_mtime=r["mtime"])
+        by_mtime = ops.patch_note("maint.md", [op], expected_modified=r["modified"])
         self.assertTrue(by_mtime["ok"], by_mtime)
         r = ops.read_note("maint.md")
         by_hash = ops.patch_note("maint.md", [dict(op, value="222")], expected_content_hash=r["content_hash"])
@@ -131,7 +131,7 @@ class TablePatchTest(unittest.TestCase):
 
     def test_update_cell_rejects_stale_note_level_proof(self):
         op = {"op": "update_cell", "row_key": "2026-06-07", "column": "Mileage", "value": "333"}
-        stale = ops.patch_note("maint.md", [op], expected_mtime=1.0)
+        stale = ops.patch_note("maint.md", [op], expected_modified=1.0)
         self.assertFalse(stale["ok"])
         self.assertEqual(stale["error"], "stale_write")
         wrong = ops.patch_note("maint.md", [op], expected_content_hash="deadbeefdeadbeef")

@@ -76,7 +76,7 @@ class ReadHintsFirstTest(unittest.TestCase):
     def test_large_note_auto_read_tip_before_body(self):
         out = ops.read_note("log.md")
         self.assertTrue(out["ok"], out)
-        size_key = "file_bytes" if "file_bytes" in out else "size"  # renamed on develop
+        size_key = "bytes" if "bytes" in out else "size"  # renamed on develop
         self.assertGreater(out[size_key], config.FILE_TIP_BYTES)
         self._before_content(out, "tip", size_key, "truncated")
         self.assertIn("mode=toc", out["tip"])

@@ -344,14 +344,14 @@ def test_patch_note_noop_skips_write_and_keeps_mtime(vault, op):
     mtime = _seed(vault, "areas/n.md")
     full = vault / "areas/n.md"
 
-    out = ops.patch_note("areas/n.md", [op], expected_mtime=mtime)
+    out = ops.patch_note("areas/n.md", [op], expected_modified=mtime)
 
     assert out["ok"] is True and out["noop"] is True, out
     assert out["applied"] == 1
     assert full.read_text(encoding="utf-8") == _NOTE
     assert full.stat().st_mtime == mtime
     # The response still describes the file on disk.
-    assert out["mtime"] == mtime
+    assert out["modified"] == mtime
     assert out["bytes"] == full.stat().st_size
     regions = file_region_hashes(_NOTE)
     assert out["frontmatter_hash"] == regions.frontmatter_hash
@@ -360,7 +360,7 @@ def test_patch_note_noop_skips_write_and_keeps_mtime(vault, op):
     again = ops.patch_note(
         "areas/n.md",
         [{"op": "set_field", "field": "status", "value": "done"}],
-        expected_mtime=mtime,
+        expected_modified=mtime,
     )
     assert again["ok"] is True and "noop" not in again, again
     assert "status: done" in full.read_text(encoding="utf-8")
