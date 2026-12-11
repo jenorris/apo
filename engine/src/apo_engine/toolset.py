@@ -45,10 +45,10 @@ CORE_PATCH_OPS_DESC = (
     "replace_section(heading,text); add_item(heading,item): list item or table row, date order kept; "
     "insert_after(after=line,text)."
 )
-_OP_HIDDEN_KEYS = ("scope", "target", "body_only")
+_OP_HIDDEN_KEYS = ("scope", "body_only")
 
 MORE_DESC = (
-    "Find a specialized Apo tool and get its schema: move_note, patch_table (table cells), backlinks, "
+    "Find a specialized Apo tool and get its schema: move_note, patch_table (table cells), "
     "graph_neighbors, history (recent notes, git log), vault (registry, contracts, stats). "
     "query = tool name or need. Run it with call_more. Engine admin is not on this server."
 )

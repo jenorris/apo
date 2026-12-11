@@ -6,7 +6,7 @@ behavior (concurrency guards, OKF validation, region hashes) matches the MCP
 surface exactly. This is the human/shell-facing sibling of ``apo-engine``
 (index/watch/serve/admin) — it exposes the 10 vault-facing tools:
 read_note, search_notes, write_note, append_note, patch_note, patch_table,
-graph_neighbors, filter_notes, backlinks, history — plus graph-export (the
+graph_neighbors, filter_notes, history — plus graph-export (the
 ``vault(action=export)`` link graph). It does NOT expose
 apo_admin, vault (registry/desk-project), index, serve, watch,
 okf, search-eval, or desk-project — those stay on apo-engine
@@ -188,17 +188,6 @@ def _render(cmd: str, result: dict[str, Any], args: argparse.Namespace) -> None:
                     print(f"    {k}: {v}")
             if result.get("has_more"):
                 print("\n(more — pass --offset)")
-
-    elif cmd == "backlinks":
-        rows = result.get("backlinks", [])
-        if oneline:
-            for r in rows:
-                print(f"{r.get('path', '')}:{r.get('line', '')}")
-        else:
-            if not rows:
-                print("(no backlinks)")
-            for r in rows:
-                print(f"{r.get('path', '')}:{r.get('line', '')}  {_snippet(r.get('text') or '')}")
 
     elif cmd == "graph-neighbors":
         nodes = result.get("nodes", [])
@@ -534,11 +523,6 @@ def _cmd_filter(args: argparse.Namespace) -> int:
     return _emit("filter", result, args)
 
 
-def _cmd_backlinks(args: argparse.Namespace) -> int:
-    result = apo_ops.backlinks(args.path, limit=args.limit, offset=args.offset, vault=args.vault)
-    return _emit("backlinks", result, args)
-
-
 def _cmd_history(args: argparse.Namespace) -> int:
     result = apo_ops.history(
         limit=args.limit,
@@ -721,11 +705,6 @@ def main(argv: list[str] | None = None) -> int:
     pf.add_argument("--ref", default="")
     pf.set_defaults(func=_cmd_filter)
 
-    pb = sub.add_parser("backlinks", parents=[common], help="inbound [[wiki-links]] to a path")
-    pb.add_argument("path")
-    pb.add_argument("--limit", type=int, default=100)
-    pb.add_argument("--offset", type=int, default=0)
-    pb.set_defaults(func=_cmd_backlinks)
 
     ph = sub.add_parser("history", parents=[common], help="browse recent notes, or git log for --path")
     ph.add_argument("--path", default="", help="file-level git history (needs an active git contract)")

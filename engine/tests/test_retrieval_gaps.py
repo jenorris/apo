@@ -145,9 +145,9 @@ class RetrievalGapsTest(unittest.TestCase):
             encoding="utf-8",
         )
         core.index_files([target, source], verbose=False)
-        out = ops.backlinks("areas/threads/unique-target-thread.md")
+        out = ops.graph_neighbors("areas/threads/unique-target-thread.md", direction="in")
         self.assertTrue(out["ok"])
-        paths = [b["path"] for b in out["backlinks"]]
+        paths = [e["from"] for e in out["edges"]]
         self.assertIn("areas/threads/linker-note.md", paths)
 
     def test_search_expanded_applies_slug_boost(self):

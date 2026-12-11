@@ -101,7 +101,7 @@ def test_patch_vs_delete_same_expected_mtime_one_wins(vault, monkeypatch):
     results = _run_two(
         lambda: ops.patch_note(
             "areas/n.md",
-            [{"op": "append_eof", "text": "patched\n"}],
+            [{"op": "replace_text", "find": "old", "replace": "patched"}],
             expected_modified=mtime,
         ),
         lambda: ops.delete_note("areas/n.md", expected_modified=mtime),

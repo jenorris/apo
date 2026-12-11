@@ -20,9 +20,6 @@ from apo_engine.note_format import (
 _YAML_FIELD_OPS = frozenset({"set_field", "delete_field"})
 _YAML_UNSUPPORTED = frozenset(
     {
-        "append",
-        "prepend",
-        "append_eof",
         "replace_text",
         "replace_section",
     }

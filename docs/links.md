@@ -1,7 +1,7 @@
 # Typed links
 
 The index stores every outbound link of a note as a typed, resolved row in
-`backlinks`. `backlinks`, `graph_neighbors` and the search link boosts read it.
+`backlinks` table. `graph_neighbors` and the search link boosts read it.
 One extractor (`engine/src/apo_engine/links.py`) produces the rows.
 
 ## What counts as a link
@@ -123,5 +123,5 @@ apo-local graph-export --path areas/x.md --depth 2 -o /tmp/x-graph.json
 
 - `graph_neighbors(path, kinds=[...])` returns edges with `kind` and `status`.
 - `apo-local graph-neighbors PATH --kind related --kind md_link` is the CLI form.
-- `backlinks(path)` returns inbound links of every kind. Use `graph_neighbors`
-  with `direction=in` to filter by kind.
+- `graph_neighbors(path, direction="in")` returns inbound links of every kind,
+  including links to notes that do not exist yet (`status: dangling`).

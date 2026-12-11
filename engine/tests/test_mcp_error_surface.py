@@ -433,8 +433,10 @@ def test_unknown_op_value_names_index_and_valid_ops(bad, nearest):
         _ops_error([{"op": "set_field", "field": "a"}, {"op": bad, "find": "a"}]),
     )
     assert f"patch_note ops[1]: unknown op {bad!r}; valid ops:" in msg
-    for name in ("set_field", "replace_text", "replace_section", "append_eof"):
+    for name in ("set_field", "replace_text", "replace_section", "add_item", "insert_after"):
         assert name in msg
+    for gone in ("append_eof", "prepend"):
+        assert gone not in msg
     if nearest:
         assert f"Did you mean {nearest!r}?" in msg
     assert "errors.pydantic.dev" not in msg
@@ -446,7 +448,7 @@ def test_value_error_hint_names_the_op():
         _ops_error([{"op": "replace_section", "text": "body"}]),
     )
     assert msg.startswith("patch_note ops[0] (replace_section): ")
-    assert "requires heading|target or chunk_hash" in msg
+    assert "requires heading or chunk_hash" in msg
     empty_find = format_tool_validation_error(
         "patch_note", _ops_error([{"op": "replace_text", "find": ""}])
     )

@@ -18,7 +18,6 @@ aliases without an agent-success regression and a docs bump.
 | One list item or dated log entry | **`patch_note`** `add_item` (keeps date order, renumbers, skips duplicates) |
 | Text after a specific line | **`patch_note`** `insert_after` (`after` = a copy of the line) |
 | Frontmatter + section mutate in one call | **`patch_note`** (`set_field`, `replace_*`, …) |
-| Append text *while* batching other ops | `patch_note` `append` / `prepend` / `append_eof` |
 | Create / full overwrite | `write_note` (overwrite needs `expected_modified` or `overwrite=true`) — **no** `append` param (use `append_note`) |
 | JSON / YAML catalog (`.json`, `.yaml`) | `write_note` (raw, no OKF wrapper for `.json`) / **`patch_note`** `set_field` / `delete_field` only; CAS via `expected_modified` |
 | Dual-write (domain + daily) | **Parallel** `append_note` / `patch_note` in one turn |
@@ -28,7 +27,7 @@ aliases without an agent-success regression and a docs bump.
 | Status / frontmatter sweeps | `filter_notes(where=…, fields=["status","okf_type","last_checked","title"])` |
 | Browse by mtime / file git log | `history` (`since`/`until`, `preview=first\|last`, `heading=`, `exclude=`, `fields=`, `chunk_hash`; `path=` + git contract → commits) — status sweeps still use `filter_notes` |
 
-Thread `mtime` from read/write into **`expected_modified`** on the next mutate for
+Thread `modified` from read/write into **`expected_modified`** on the next mutate for
 the same path (`move_note` guards **src**).
 When file mtime advanced from an *unrelated* edit, scoped writes may still proceed if
 **`expected_frontmatter_hash` / `expected_body_hash` / `expected_content_hash`** match
@@ -40,10 +39,10 @@ spot change, not as a section precondition (take that from `read_note`).
 
 | Role | Meaning | Ops | Wire keys |
 |------|---------|-----|-----------|
-| **target** | Section identity / append location | `replace_section`, `append`, `prepend` | `heading` (canonical), `target` (alias), **`chunk_hash`** (search hit) |
+| **heading** | Section identity | `replace_section` | `heading`, **`chunk_hash`** (search hit) |
 | **scope** | Search bound for find/replace | `replace_text` | `scope.heading` (canonical), top-level `heading` (alias), **`chunk_hash`** / `scope.chunk_hash` |
 
-Conflicting alias pairs (`heading` vs `scope.heading`, or `target` vs `heading`)
+Conflicting pairs (`heading` vs `scope.heading`)
 raise validation / `invalid_op` errors. Prefer canonical keys in new calls.
 
 `chunk_hash` is resolved to a heading before apply. If the hash is missing from
@@ -57,9 +56,7 @@ retries by heading and returns a soft `tip` to re-search.
 | `set_field` | `field` | `value` |
 | `delete_field` | `field` | — |
 | `replace_text` | `find` | `replace`, `count`, `scope.heading` / `heading`, `chunk_hash` / `scope.chunk_hash` |
-| `replace_section` | `heading` \| `target` \| `chunk_hash` | `text` |
-| `append` / `prepend` | `text` | `heading` \| `target` \| `chunk_hash`, `position` |
-| `append_eof` | `text` | — |
+| `replace_section` | `heading` \| `chunk_hash` | `text` |
 | `add_item` | `heading`, `item` | `position` (`auto` \| `first` \| `last`) |
 | `insert_after` | `after` (a copy of the line), `text` | — |
 
@@ -92,32 +89,14 @@ heading to re-send.
 {"op": "replace_section", "heading": "## Summary", "text": "Replacement body\n"}
 ```
 
-```json
-{"op": "append", "heading": "## History", "text": "- 2026-07-24 — note\n"}
-```
+**`text` is body only.** Pass the section via `heading` (or `chunk_hash`). A
+leading markdown heading that repeats the anchor title is stripped on
+`replace_section`, so clients that copy `read_note(..., heading=…)` into `text`
+do not write double headers.
 
-```json
-{"op": "prepend", "heading": "## Session log", "text": "**2026-07-24 08:00 UTC** — …\n\n"}
-```
-
-```json
-{"op": "append_eof", "text": "\n---\nfooter\n"}
-```
-
-**`text` is body only.** Pass the section via `heading` / `target` (or
-`chunk_hash` on `append_note`). A leading markdown heading that repeats the
-anchor title is stripped on `append` / `prepend` / `replace_section` so
-clients that copy `read_note(..., heading=…)` into `text` do not write
-double headers.
-
-**Bare (no heading / target / chunk_hash):**
-
-| Op | Where text lands |
-|----|------------------|
-| `prepend` | Document body start — immediately after YAML frontmatter (or line 0 if none) |
-| `append` / `append_eof` | EOF |
-
-Headed `prepend` still inserts at the start of that section’s body.
+To add text (end or start of a section, or the end of the note), use
+`append_note(path, text, heading=…, position="end"|"start")`. Apo 1.0 removed the
+`append`, `prepend` and `append_eof` patch ops and the `target` alias.
 
 Normalization (`ops_to_dicts` / apply path) strips aliases so the engine sees one
 canonical shape per op.

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from apo_engine import note_lint as N, type_profiles as TP
 from apo_engine.list_items import ListItemError, dated_lists
-from apo_engine.markdown_patch import PatchError, apply_patch, find_section, normalize_lines
+from apo_engine.markdown_patch import PatchError, apply_append, apply_patch, find_section, normalize_lines
 from apo_engine.okf.contract import clear_contract_cache, get_contract
 
 CONTRACT = """okf_version: "0.1"
@@ -108,8 +108,8 @@ class PatchOpsTest(unittest.TestCase):
             find_section(normalize_lines(note), "log")
 
     def test_append_tightens_list_text(self):
-        r = apply_patch("## V\n\n- a\n", [{"op": "append", "heading": "V", "text": "- b\n\n- c"}])
-        self.assertIn("- a\n- b\n- c", r.content)
+        merged, _ = apply_append(normalize_lines("## V\n\n- a\n"), "- b\n\n- c", heading="V")
+        self.assertIn("- a\n- b\n- c", "\n".join(merged))
 
 
 class LintRulesTest(unittest.TestCase):

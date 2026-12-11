@@ -40,7 +40,7 @@ Section reads return a lean `nav` cursor rather than always-on sibling arrays:
 
 ## Pagination
 
-`search_notes`, `history`, and `backlinks` accept **`offset`** and return **`has_more`**:
+`search_notes`, `history`, and `graph_neighbors` accept **`offset`** and return **`has_more`**:
 
 ```
 search_notes(query, limit=10)              # page 1

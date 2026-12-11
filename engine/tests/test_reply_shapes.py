@@ -123,7 +123,7 @@ class ReplyShapesTest(unittest.TestCase):
         out["read_note.missing"] = ops.read_note("areas/nope.md")
         out["search_notes"] = ops.search("procurement redlines")
         out["filter_notes"] = ops.filter_notes({}, folder="areas", limit=2)
-        out["backlinks"] = ops.backlinks("areas/other1.md")
+        out["graph_neighbors.in"] = ops.graph_neighbors("areas/other1.md", direction="in")
         out["graph_neighbors"] = ops.graph_neighbors(p)
         out["history.browse"] = ops.history(limit=2)
         a = ops.append_note(p, "more", heading="Status", expected_modified=mt)

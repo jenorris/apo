@@ -189,7 +189,7 @@ class JsonPatchTests(JsonCatalogBase):
         self._write()
         section = ops.patch_note(
             "inbox/widget.json",
-            [{"op": "append", "text": "nope", "heading": "Log"}],
+            [{"op": "replace_section", "text": "nope", "heading": "Log"}],
             vault="meta",
         )
         self.assertFalse(section["ok"])
@@ -233,7 +233,7 @@ class ApplyJsonPatchUnitTests(unittest.TestCase):
             src,
             [
                 {"op": "set_field", "field": "a", "value": 2},
-                {"op": "append", "text": "x"},
+                {"op": "replace_section", "heading": "Log", "text": "x"},
             ],
             strict=True,
         )

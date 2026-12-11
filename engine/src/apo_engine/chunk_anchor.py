@@ -206,13 +206,13 @@ def materialize_ops_chunk_hashes(
             out.append(op)
             continue
 
-        if kind not in ("append", "prepend", "replace_section", "replace_text"):
+        if kind not in ("replace_section", "replace_text"):
             return {
                 "ok": False,
                 "error": "bad_request",
                 "message": (
                     f"op[{i}] {kind!r} does not accept chunk_hash "
-                    "(use append/prepend/replace_section/replace_text)"
+                    "(use replace_section or replace_text; append_note takes chunk_hash for additions)"
                 ),
                 "path": note_path,
                 "op_index": i,

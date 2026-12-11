@@ -7,7 +7,7 @@ launchd watcher. SQLite WAL allows concurrent readers but **only one writer** at
 
 | Process | Reads `index.db` | Writes `index.db` |
 |---------|------------------|-------------------|
-| **MCP** (`apo-mcp`) | Yes — search, read, backlinks | Only via `apo_admin(reindex)` **when no watcher is live** (see below) |
+| **MCP** (`apo-mcp`) | Yes — search, read, graph | Only via `apo_admin(reindex)` **when no watcher is live** (see below) |
 | **CLI** (`apo-engine index`) | Yes | Only via `--inline`/`--force-inline`, or automatically **when no watcher is live** |
 | **Watcher** (`apo-engine watch`) | Yes | **Sole writer whenever it is running** |
 

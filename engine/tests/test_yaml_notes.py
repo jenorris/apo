@@ -198,7 +198,7 @@ class TestYamlOps(YamlVaultTestCase):
 
         reject = apply_yaml_patch(
             "title: x\n",
-            [{"op": "append", "text": "nope"}],
+            [{"op": "replace_section", "heading": "Log", "text": "nope"}],
         )
         self.assertFalse(reject.ok)
         self.assertEqual(reject.error["code"], "unsupported_format")

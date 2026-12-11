@@ -1,4 +1,4 @@
-"""offset/has_more paging for search_notes, history, backlinks."""
+"""offset/has_more paging for search_notes, history, graph_neighbors."""
 
 from __future__ import annotations
 

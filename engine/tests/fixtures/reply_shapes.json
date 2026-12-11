@@ -12,22 +12,6 @@
   "path": "string",
   "vault": "string"
  },
- "backlinks": {
-  "backlinks": [
-   {
-    "line": "number",
-    "path": "string",
-    "qualified_path": "string",
-    "text": "string",
-    "title": "string"
-   }
-  ],
-  "has_more": "bool",
-  "ok": "bool",
-  "path": "string",
-  "total": "number",
-  "vault": "string"
- },
  "delete_note": {
   "index_purged": "bool",
   "ok": "bool",
@@ -51,6 +35,32 @@
   "vault": "string"
  },
  "graph_neighbors": {
+  "depth": "number",
+  "direction": "string",
+  "edges": [
+   {
+    "direction": "string",
+    "from": "string",
+    "hop": "number",
+    "kind": "string",
+    "line": "number",
+    "qualified_from": "string",
+    "qualified_to": "string",
+    "status": "string",
+    "text": "string",
+    "to": "string"
+   }
+  ],
+  "has_more": "bool",
+  "nodes": [
+   "string"
+  ],
+  "ok": "bool",
+  "path": "string",
+  "total_edges": "number",
+  "vault": "string"
+ },
+ "graph_neighbors.in": {
   "depth": "number",
   "direction": "string",
   "edges": [

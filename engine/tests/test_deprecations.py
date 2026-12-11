@@ -50,7 +50,7 @@ class DeprecationsTest(unittest.TestCase):
 
     def test_patch_is_strict_by_default(self):
         out = ops.patch_note("areas/n.md", [
-            {"op": "append", "heading": "Log", "text": "- b"},
+            {"op": "add_item", "heading": "Log", "item": "- b"},
             {"op": "replace_section", "heading": "Nowhere", "text": "x"},
         ])
         self.assertFalse(out["ok"], out)
@@ -60,7 +60,7 @@ class DeprecationsTest(unittest.TestCase):
 
     def test_no_strict_is_best_effort_without_a_code(self):
         out = ops.patch_note("areas/n.md", [
-            {"op": "append", "heading": "Log", "text": "- b"},
+            {"op": "add_item", "heading": "Log", "item": "- b"},
             {"op": "replace_section", "heading": "Nowhere", "text": "x"},
         ], strict=False)
         self.assertTrue(out["partial"], out)
@@ -73,7 +73,7 @@ class DeprecationsTest(unittest.TestCase):
         self.assertEqual(out["error"], "overwrite_unconfirmed")
         self.assertNotIn("clobber", (self.vault / "areas" / "n.md").read_text())
         out = ops.patch_note("areas/n.md", [
-            {"op": "append", "heading": "Log", "text": "- b"},
+            {"op": "add_item", "heading": "Log", "item": "- b"},
             {"op": "replace_section", "heading": "Nowhere", "text": "x"},
         ])
         self.assertFalse(out["ok"], out)  # strict default: nothing applied
@@ -89,7 +89,7 @@ class DeprecationsTest(unittest.TestCase):
         self.assertTrue(out["ok"], out)  # 1.0 accepts it too
 
     def test_explicit_best_effort_is_not_deprecated(self):
-        ops_ = [{"op": "append", "heading": "Log", "text": "- b"},
+        ops_ = [{"op": "add_item", "heading": "Log", "item": "- b"},
                 {"op": "replace_section", "heading": "Nowhere", "text": "x"}]
         out = ops.patch_note("areas/n.md", ops_, strict=False)
         self.assertTrue(out["partial"], out)

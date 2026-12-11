@@ -128,10 +128,10 @@ def classify_patch_regions(ops: list[dict[str, Any]], *, yaml_note: bool = False
         if kind in ("set_field", "delete_field"):
             fm = True
             continue
-        if kind in ("append_eof", "add_item", "insert_after"):
+        if kind in ("add_item", "insert_after"):
             body = True
             continue
-        if kind in ("append", "prepend", "replace_section"):
+        if kind == "replace_section":
             heading = _target_heading_from_op(op)
             if heading:
                 key = _normalize_heading(heading)

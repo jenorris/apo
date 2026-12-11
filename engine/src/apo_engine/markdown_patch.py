@@ -118,7 +118,7 @@ def find_section(
         raise PatchError(
             "anchor_not_found",
             f"heading anchor required (got {heading!r}); "
-            "pass heading=\"Section title\" for section ops, or use append_eof / omit heading for EOF append",
+            "pass heading=\"Section title\" for section ops, or append_note without heading for EOF append",
         )
 
     if level is None:
@@ -589,36 +589,13 @@ def _scope_heading_from_op(op: dict[str, Any]) -> str | None:
 
 
 def _target_heading_from_op(op: dict[str, Any]) -> str | None:
-    """Resolve section target from ``heading`` or ``target`` alias."""
+    """The section an op names (``heading``)."""
     heading = op.get("heading")
-    target = op.get("target")
-    if target is not None and heading is not None and str(target) != str(heading):
-        raise PatchError(
-            "invalid_op",
-            f"conflicting target and heading: {target!r} vs {heading!r}",
-        )
-    if heading is not None:
-        return str(heading)
-    if target is not None:
-        return str(target)
-    return None
+    return str(heading) if heading is not None else None
 
 
 def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
     kind = op.get("op")
-    if kind in ("append", "prepend"):
-        heading = _target_heading_from_op(op)
-        position = "start" if kind == "prepend" or op.get("position") == "start" else "end"
-        section = op.get("_section")
-        if section and isinstance(section, dict):
-            section = Section(**section)
-        return apply_append(
-            lines,
-            op.get("text", ""),
-            heading=heading,
-            section=section,
-            position=position,
-        )
     if kind == "set_field":
         field = op.get("field")
         if not field:
@@ -654,11 +631,9 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
         if not heading:
             raise PatchError(
                 "invalid_op",
-                "replace_section requires heading or target (section title)",
+                "replace_section requires heading (section title)",
             )
         return apply_replace_section(lines, heading, str(op.get("text", "")))
-    if kind == "append_eof":
-        return apply_append(lines, op.get("text", ""), heading=None, section=None, position="end")
     if kind in ("add_item", "insert_after"):
         from .list_items import ListItemError, apply_add_item, apply_insert_after
 
@@ -681,13 +656,13 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
     raise PatchError(
         "invalid_op",
         f"unknown op {kind!r}; allowed: set_field, delete_field, replace_text, "
-        "replace_section, append, prepend, append_eof, add_item, insert_after",
+        "replace_section, add_item, insert_after (add prose with append_note)",
     )
 
 
 def _inexact_resolution(lines: list[str], op: dict[str, Any]) -> str | None:
     """``'## Title'`` when an additive op's heading matched only by its words."""
-    if op.get("op") not in ("append", "prepend", "add_item") or op.get("_section"):
+    if op.get("op") != "add_item" or op.get("_section"):
         return None
     try:
         heading = _target_heading_from_op(op)
@@ -721,7 +696,7 @@ def apply_patch(content: str, ops: list[dict[str, Any]], *, strict: bool = False
             resolved = _inexact_resolution(lines, op)
             lines, detail = apply_op(lines, op)
             added = max(0, len(lines) - before_len)
-            if op.get("op") in ("append", "prepend", "append_eof"):
+            if op.get("op") in ("add_item", "insert_after"):
                 lines_added += added
             row: dict[str, Any] = {"op_index": i, "op": op.get("op"), "status": "ok", "detail": detail}
             if resolved:

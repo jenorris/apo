@@ -14,6 +14,8 @@ One rule for notes that change over time: the **body says what is true now**, an
 
 A vault opts in through its OKF contract. With no `class` anywhere, nothing changes.
 
+**Markdown notes only.** Sidecars belong to `.md` notes. A `class` that matches a YAML or JSON note has no effect: such notes are never stamped, and `move_note`, `delete_note` and `history(path)` on them never touch a sidecar (`x.yaml` and `x.md` would otherwise share `x.history.yaml`).
+
 ## Where the class comes from
 
 ```yaml
@@ -66,12 +68,12 @@ The note is written first. A stamp that fails (a sidecar that does not parse, a 
 
 ## Reading history
 
-`history(path=<note>)` adds `milestones` (the newest `limit`, oldest first; empty fields dropped) next to `commits` (git contract) or the `mtime` metadata, plus `milestones_total` when `limit` cut some off. A sidecar that does not parse gives `milestones_error` and the call still succeeds. `history(path=<x>.history.yaml)` is refused with the note's path as a suggestion. `read_note` does not include history.
+`history(path=<note>)` adds `milestones` (the newest `limit`, oldest first; empty fields dropped) next to `commits` (git contract) or the `modified` metadata, plus `milestones_total` when `limit` cut some off. A sidecar that does not parse gives `milestones_error` and the call still succeeds. `history(path=<x>.history.yaml)` is refused with the note's path as a suggestion. `read_note` does not include history.
 
 "What was X before?" is a `history` question; search only sees current facts.
 
-`read_note` on a note with milestones adds `history_hint`: one line with the count and
-the `history(path=…)` call. Bench B2 showed agents on the core toolset did not look for
+`read_note` on a note with milestones adds a line to `tip` with the count and the
+`history(path=…)` call. Bench B2 showed agents on the core toolset did not look for
 `history` (it sits behind `more_tools`); with the hint they answered "what was it
 before?" questions 9/9 instead of 4/9. Tool schemas are unchanged.
 

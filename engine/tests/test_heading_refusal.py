@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from apo_engine import type_profiles as TP
-from apo_engine.markdown_patch import PatchError, apply_patch, find_section, normalize_lines
+from apo_engine.markdown_patch import PatchError, apply_append, apply_patch, find_section, normalize_lines
 from apo_engine.okf.contract import clear_contract_cache
 
 NOTE = """# Acme renewal thread
@@ -129,36 +129,37 @@ class ServerOutputRoundTripTest(unittest.TestCase):
 class AddsResolveByWordsTest(unittest.TestCase):
     def test_hash_line_in_code_is_not_a_subsection(self):
         note = "## Log\n\n```sh\n# comment\n```\n\n## Other\n\nx\n"
-        r = apply_patch(note, [{"op": "append", "heading": "Logs", "text": "more"}], strict=True)
-        self.assertTrue(r.ok, r.results)
+        merged, _ = apply_append(normalize_lines(note), "more", heading="Logs")
+        self.assertIn("```\n\nmore\n\n## Other", "\n".join(merged))
 
-    def test_append_reports_resolved_heading(self):
-        r = apply_patch(NOTE, [{"op": "append", "heading": "Decision", "text": "- 2026-12-03 more"}])
-        self.assertTrue(r.ok, r.results)
-        self.assertEqual(r.results[0]["resolved_heading"], "## Decision log")
-        self.assertIn("matched '## Decision log' by its words", r.results[0]["detail"])
-        self.assertIn("- 2026-12-02 chose plan B\n- 2026-12-03 more", r.content)
+    def test_append_resolves_heading_by_words(self):
+        lines = normalize_lines(NOTE)
+        hit = find_section(lines, "Decision")
+        self.assertFalse(hit.exact)
+        self.assertEqual(f"{'#' * hit.level} {hit.title}", "## Decision log")
+        merged, _ = apply_append(lines, "- 2026-12-03 more", heading="Decision")
+        self.assertIn("- 2026-12-02 chose plan B\n- 2026-12-03 more", "\n".join(merged))
 
     def test_prepend_resolves(self):
-        r = apply_patch(NOTE, [{"op": "prepend", "heading": "status", "text": "Top."}])
-        self.assertTrue(r.ok, r.results)
-        self.assertEqual(r.results[0]["resolved_heading"], "## Status history")
+        lines = normalize_lines(NOTE)
+        self.assertEqual(find_section(lines, "status").title, "Status history")
+        merged, _ = apply_append(lines, "Top.", heading="status", position="start")
+        self.assertIn("## Status history\n\nTop.\n", "\n".join(merged))
 
     def test_add_item_resolves(self):
         r = apply_patch(NOTE, [{"op": "add_item", "heading": "decision", "item": "- 2026-12-05 c"}])
         self.assertTrue(r.ok, r.results)
         self.assertEqual(r.results[0]["resolved_heading"], "## Decision log")
 
-    def test_exact_append_has_no_resolved_heading(self):
-        r = apply_patch(NOTE, [{"op": "append", "heading": "Decision log", "text": "- x"}])
-        self.assertNotIn("resolved_heading", r.results[0])
+    def test_exact_heading_is_exact(self):
+        self.assertTrue(find_section(normalize_lines(NOTE), "Decision log").exact)
 
     def test_end_append_refuses_word_match_on_section_with_subsections(self):
-        r = apply_patch(NOTE, [{"op": "append", "heading": "renewal", "text": "lost?"}], strict=True)
-        self.assertFalse(r.ok)
-        self.assertEqual(r.error["code"], "anchor_inexact")
-        r = apply_patch(NOTE, [{"op": "append", "heading": "Notes", "text": "after sub"}], strict=True)
-        self.assertTrue(r.ok, r.results)  # exact heading: caller's choice
+        with self.assertRaises(PatchError) as e:
+            apply_append(normalize_lines(NOTE), "lost?", heading="renewal")
+        self.assertEqual(e.exception.code, "anchor_inexact")
+        merged, _ = apply_append(normalize_lines(NOTE), "after sub", heading="Notes")  # exact: caller's choice
+        self.assertIn("after sub", "\n".join(merged))
 
 
 CONTRACT = """okf_version: "0.1"

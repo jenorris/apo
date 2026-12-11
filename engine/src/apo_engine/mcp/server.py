@@ -996,17 +996,6 @@ async def filter_notes(
 
 
 @mcp.tool(annotations=_RO)
-async def backlinks(
-    path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
-    limit: int = 100,
-    offset: int = 0,
-    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
-) -> dict:
-    """Index-backed inbound [[wiki-links]] to this path/stem/title (target need not exist on disk)."""
-    return await asyncio.to_thread(apo_ops.backlinks, path, limit=limit, offset=offset, vault=vault)
-
-
-@mcp.tool(annotations=_RO)
 async def history(
     limit: int = 10,
     offset: Annotated[

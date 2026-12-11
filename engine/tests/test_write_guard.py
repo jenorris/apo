@@ -310,11 +310,7 @@ class WriteGuardTest(unittest.TestCase):
         mtime = read["modified"]
         text = self._full().read_text(encoding="utf-8")
         self._full().write_text(text.replace("- todo", "- todo\n- more"), encoding="utf-8")
-        out = ops.patch_note(
-            self.path,
-            [{"op": "append", "heading": "history", "text": "- newer"}],
-            expected_modified=mtime,
-        )
+        out = ops.append_note(self.path, text="- newer", heading="history", expected_modified=mtime)
         self.assertTrue(out["ok"], out)
         self.assertIn("- old\n- newer", self._full().read_text(encoding="utf-8"))
 
@@ -324,14 +320,9 @@ class WriteGuardTest(unittest.TestCase):
         mtime = read["modified"]
         text = self._full().read_text(encoding="utf-8")
         self._full().write_text(text.replace("- todo", "- todo\n- more"), encoding="utf-8")
-        out = ops.patch_note(
-            self.path,
-            [
-                {"op": "append", "heading": "history", "text": "- a"},
-                {"op": "append", "heading": "Change history", "text": "- b"},
-            ],
-            expected_modified=mtime,
-        )
+        out = ops.append_note(self.path, text="- a", heading="history", expected_modified=mtime)
+        self.assertTrue(out["ok"], out)
+        out = ops.append_note(self.path, text="- b", heading="Change history", expected_modified=out["modified"])
         self.assertTrue(out["ok"], out)
 
     def test_append_note_reports_words_match(self):
@@ -354,7 +345,7 @@ class WriteGuardTest(unittest.TestCase):
 
     def test_partial_patch_warning_names_strict(self):
         out = ops.patch_note(self.path, [
-            {"op": "append", "heading": "Next", "text": "- a"},
+            {"op": "add_item", "heading": "Next", "item": "- a"},
             {"op": "replace_section", "heading": "Nowhere", "text": "x"},
         ], strict=False)
         self.assertTrue(out["partial"], out)

@@ -62,9 +62,9 @@ Successful write / `vault(request={action: "lint"})` / opt-in `read_note(lint=tr
 
 See [library-scribe.md](library-scribe.md).
 
-Search hits include **`file_bytes`** and **`section_bytes`** — check before expand; never bare `read_note(heading=)` after search (duplicate headings). Anchor via **`chunk_hash`** only.
+Search hits include **`bytes`** and **`section_bytes`** — check before expand; never bare `read_note(heading=)` after search (duplicate headings). Anchor via **`chunk_hash`** only.
 
-Do not treat `tip` as failure; `warning` remains for watcher / path issues. Search hits include float **`mtime`** for threading into writes.
+Do not treat `tip` as failure; `warning` remains for watcher / path issues. Search hits include float **`modified`** for threading into writes.
 
 ## Tables + ToC flow (0.6)
 
@@ -127,5 +127,5 @@ Before the final reply on an Apo turn:
 1. `folder=` / `folders=` on search/filter when known?
 2. `fields=` on status sweeps?
 3. Parallel dual-write same `vault=`?
-4. `mtime` → `expected_modified` on follow-up writes?
+4. `modified` → `expected_modified` on follow-up writes?
 5. Regenerating a whole JSON/YAML blob? Prefer `patch_note(set_field)` on the `.json` / `.yaml` path with `expected_modified`.

@@ -1,4 +1,4 @@
-"""Ops read surface: read_note, expand_chunk, backlinks, graph export/neighbors,
+"""Ops read surface: read_note, expand_chunk, graph export/neighbors,
 and history."""
 
 from __future__ import annotations
@@ -1039,59 +1039,6 @@ def _note_by_name(path: str, root: Path, full: Path) -> tuple[str, set[str], dic
     if isinstance(title, str) and title.strip():
         keys.add(title.strip().lower())
     return found[0], keys, None
-
-
-def backlinks(path: str, *, limit: int = 100, offset: int = 0, vault: str = "") -> dict[str, Any]:
-    try:
-        b, path = _resolve_binding_and_rel(path, vault)
-        root = b.resolved().root
-        full = _safe_resolve(root, path)
-    except OpsError as e:
-        return _err(path=path, error=e.code, message=e.message)
-    except ValueError as e:
-        return _err(path=path, error="bad_path", message=str(e))
-    if offset < 0:
-        return _err(path=path, error="bad_request", message="offset must be >= 0")
-
-    with vaults.bind(b):
-        exclude_source, targets, refusal = _note_by_name(path, root, full)
-        if refusal:
-            return refusal
-        # Over-fetch one past the page for exact has_more.
-        rows = core.list_backlinks(
-            targets, exclude_source, limit + offset + 1, target_path=exclude_source or None
-        )
-        has_more = len(rows) > offset + limit
-        rows = rows[offset : offset + limit]
-        # Each linking note's title (index-cached frontmatter), so an agent can name the
-        # dependents without reading each one. Omitted when the note has no title.
-        titles: dict[str, str] = {}
-        for src in {r[0] for r in rows}:
-            t = core.frontmatter_field(src, "title")
-            if isinstance(t, str) and t.strip():
-                titles[src] = t.strip()
-    hits = [
-        {
-            "path": src,
-            "qualified_path": _qualified_path(b.name, src),
-            **({"title": titles[src]} if src in titles else {}),
-            "line": line,
-            "text": text,
-        }
-        for src, line, text in rows
-    ]
-    out_path = exclude_source or path  # the note a stem/title resolved to, when it did
-    out = {
-        "ok": True,
-        "path": out_path,
-        "total": len(hits),
-        "has_more": has_more,
-        "backlinks": hits,
-        "vault": b.name,
-    }
-    if offset:
-        out["offset"] = offset
-    return _stamp_qualified(out, vault=b.name, path=out_path)
 
 
 def _unresolved_node(row: dict[str, Any]) -> str:

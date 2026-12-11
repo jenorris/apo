@@ -779,7 +779,7 @@ _MEMORY_VERB_MAP: list[tuple[str, str]] = [
     ("append fact", "`append_note`"),
     ("surgical edit", "`patch_note`"),
     ("new note", "`write_note`"),
-    ("inbound links", "`backlinks(path=…)`"),
+    ("inbound links", "`graph_neighbors(path=…, direction=\"in\")`"),
     ("link graph", "`graph_neighbors(path=…, depth=1..3)`"),
     ("registry / contracts", "`vault(request={action: project, vaults: [id]})`"),
 ]

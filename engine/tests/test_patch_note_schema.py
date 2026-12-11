@@ -201,9 +201,6 @@ class PatchNoteSchemaTest(unittest.TestCase):
                 "add_item",
                 "insert_after",
                 "replace_section",
-                "append",
-                "prepend",
-                "append_eof",
             },
         )
         props = _tool_params(tool)
@@ -244,18 +241,17 @@ class PatchNoteSchemaTest(unittest.TestCase):
                 "scope": {"heading": "## B"},
             })
 
-    def test_replace_section_target_alias(self):
+    def test_replace_section_target_is_refused(self):
         from apo_engine.patch_ops import ReplaceSectionOp, ops_to_dicts
 
-        dumped = ops_to_dicts([
+        from pydantic import ValidationError
+
+        with self.assertRaises(ValidationError):
             ReplaceSectionOp.model_validate({
                 "op": "replace_section",
                 "target": "## Summary",
                 "text": "New",
             })
-        ])
-        self.assertEqual(dumped[0]["heading"], "## Summary")
-        self.assertNotIn("target", dumped[0])
 
 
 if __name__ == "__main__":
