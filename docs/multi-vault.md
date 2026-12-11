@@ -11,7 +11,7 @@ Separate indexes are intentional: isolation (no cross-vault ranking bleed), inde
 | `APO_VAULTS_ROOT` / `--vaults-root` | **Primary autoconfigure** — parent directory of vaults. Each immediate child with a usage-contract `vault_id` is registered. Non-vault siblings (e.g. `Wiki/`) are skipped. |
 | `--vault-path PATH` (MCP; `--vault` is a back-compat alias — do not confuse with `apo-engine`/`apo-local`'s unrelated `--vault NAME`) / `APO_VAULT_PATHS` | Explicit roots (colon-separated). Workbench escape hatch for non-sibling trees (e.g. `compliance`). |
 | `APO_DEFAULT_VAULT` / `--default-vault` (`--default` back-compat alias) | Default `vault=` when empty (required when more than one vault and no unique `memory.default_vault` claim). |
-| `APO_VAULTS` | JSON file/object — **roots only**; object keys and `collection` are ignored. Names come from usage `vault_id`. Optional `index` still honored. Also the only way to register a **read-only** vault (`"read_only": true`) — how `apo-engine okf ingest` mounts a foreign OKF bundle. Prefer `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` for ordinary (writable) registration; using `APO_VAULTS` for that emits a one-shot stderr note. |
+| `APO_VAULTS` | JSON file/object — **roots only**; `collection` is ignored. Names come from usage `vault_id`; a root with **no** usage contract takes its JSON key as the name. Optional `index` still honored. Optional `remote` (`owner/repo` or a GitHub URL) overrides the git `origin` used for [cross-repo links](#cross-repo-links-github-urls). Also the only way to register a **read-only** vault (`"read_only": true`) — how `apo-engine okf ingest` mounts a foreign OKF bundle. Prefer `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` for ordinary (writable) registration; using `APO_VAULTS` for that emits a one-shot stderr note. |
 | `APO_NOTES_ROOT` | Legacy single-root when nothing above is set. |
 
 A path is a vault iff it has a readable usage contract with non-empty `vault_id` and is not marked `system/contracts/.apo-disabled`. Duplicate `vault_id` across roots → hard fail.
@@ -93,6 +93,33 @@ Successful reads and writes also return **`qualified_path`** (`vault:rel`) for c
 v1 `patch_note` batches (`items[]`): all prefixed paths must resolve to the **same** vault_id.
 
 Each vault may ship contracts under `system/contracts/` (see [contracts/](./contracts/)).
+
+## Cross-repo links (GitHub URLs)
+
+When several vaults are git repos, notes often link to each other with GitHub
+URLs. Apo reads those as links between vaults.
+
+- **Remote map.** Each registered vault gets a remote: `git remote get-url origin`
+  on its root, normalized to `owner/repo` (or the `remote` field of its
+  `APO_VAULTS` entry). The vault's path prefix is its root relative to the git
+  toplevel: empty for a repo root, `docs/` for a vault rooted at `<repo>/docs`.
+- **Matching.** A markdown link or a link-field value of the form
+  `https://github.com/<owner>/<repo>/(blob|tree)/<ref>/<prefix><path>`, where
+  `<path>` ends in a note suffix, becomes a `foreign` link with `target_vault`.
+  The ref is ignored, `#anchor` is the heading, and the longest prefix wins.
+  A URL to the note's own vault is an ordinary path link. Any other URL keeps
+  the old behavior: dropped from the body, `external` in link fields. Bare URLs
+  and URLs inside code are not links.
+- **Backfill.** The remote map is part of `links_schema_version`. A registry
+  change re-extracts links on the next scan without re-embedding.
+- **Reading.** `graph_neighbors` resolves `foreign` outlinks in the target
+  vault's index (exact path, else a unique stem or title: `resolved`,
+  `ambiguous` or `dangling`). Inbound, it opens every other registered index
+  read-only and fans in the rows that point at the note. Notes in other vaults
+  are named `vault:path` and are not traversed further. Nothing is written
+  across indexes.
+
+Legacy single-root mode has no remote map; links behave as before.
 
 ## Cloning across vaults
 

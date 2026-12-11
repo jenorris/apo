@@ -10,8 +10,9 @@ Discovery (preferred → fallback):
    each immediate child with a usage-contract ``vault_id`` is registered.
 2. ``APO_VAULT_PATHS`` / repeatable ``--vault-path PATH`` — explicit roots
    (Workbench escape hatch for non-sibling trees such as ``compliance``).
-3. ``APO_VAULTS`` JSON registry — **roots only**; object keys and any
-   ``collection`` field are ignored (names come from usage ``vault_id``).
+3. ``APO_VAULTS`` JSON registry — **roots only**; any ``collection`` field is
+   ignored (names come from usage ``vault_id``; the JSON key names a root with no
+   usage contract). Optional ``remote`` pins the GitHub ``owner/repo``.
    Still the only way to mark a vault ``read_only`` — this is how
    ``apo-engine okf ingest`` mounts a foreign OKF bundle. Prefer
    ``APO_VAULTS_ROOT`` / ``APO_VAULT_PATHS`` for ordinary (writable)
@@ -30,6 +31,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -72,6 +74,8 @@ class VaultBinding:
     index: Path
     collection: str
     read_only: bool = False
+    # ``owner/repo`` override for cross-repo GitHub links; empty → git origin.
+    remote: str = ""
 
     def resolved(self) -> VaultBinding:
         return VaultBinding(
@@ -80,6 +84,7 @@ class VaultBinding:
             index=self.index.expanduser().resolve(),
             collection=self.collection,
             read_only=self.read_only,
+            remote=self.remote,
         )
 
 
@@ -527,6 +532,7 @@ def _bindings_from_apo_vaults_shim(data: dict) -> tuple[dict[str, VaultBinding],
             index=index_path,
             collection=compute_collection_id(root_path),
             read_only=bool(spec.get("read_only") or spec.get("readonly")),
+            remote=normalize_remote(str(spec.get("remote") or "")),
         ).resolved()
         _add_binding(out, b, source="APO_VAULTS")
     json_default = str(data.get("default") or "").strip() or None
@@ -608,9 +614,11 @@ def _bindings_fingerprint() -> str:
 
 def invalidate_bindings_cache() -> None:
     """Drop the cached registry — next :func:`load_bindings` call rebuilds it."""
-    global _bindings_cache
+    global _bindings_cache, _remote_map_cache
     with _bindings_cache_lock:
         _bindings_cache = None
+    _remote_map_cache = None
+    _git_remote_cache.clear()
 
 
 def load_bindings(*, force: bool = False) -> tuple[str, dict[str, VaultBinding]]:
@@ -871,3 +879,100 @@ def apply_discovery_namespace(ns: Any) -> None:
         parts = [p for p in existing.split(":") if p.strip()] if existing else []
         parts.extend(str(Path(v).expanduser()) for v in paths)
         os.environ["APO_VAULT_PATHS"] = ":".join(parts)
+
+
+# --- Cross-repo remotes (GitHub URL → vault) -------------------------------------
+
+_GITHUB_REMOTE = re.compile(
+    r"^(?:(?:https?|ssh|git)://(?:[^@/]+@)?github\.com/|[^@/\s]+@github\.com:)?"
+    r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$",
+    re.IGNORECASE,
+)
+_git_remote_cache: dict[str, tuple[str, str]] = {}
+_remote_map_cache: dict[str, Any] | None = None
+
+
+def normalize_remote(url: str) -> str:
+    """``owner/repo`` (lowercase) for a GitHub remote URL or bare ``owner/repo``; else ``""``."""
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    if "://" in raw or "@" in raw:
+        if "github.com" not in raw.lower():
+            return ""
+    elif raw.count("/") != 1:
+        return ""
+    m = _GITHUB_REMOTE.match(raw)
+    return f"{m.group(1)}/{m.group(2)}".lower() if m else ""
+
+
+def _git_remote_and_prefix(root: Path) -> tuple[str, str]:
+    """(normalized origin remote, root path relative to the git toplevel with ``/``)."""
+    key = str(root)
+    hit = _git_remote_cache.get(key)
+    if hit is not None:
+        return hit
+    remote, prefix = "", ""
+    try:
+        top = subprocess.run(
+            ["git", "-C", key, "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True, timeout=5,
+        )
+        if top.returncode == 0 and top.stdout.strip():
+            rel = os.path.relpath(key, Path(top.stdout.strip()).resolve())
+            prefix = "" if rel == "." else rel.replace(os.sep, "/").strip("/") + "/"
+            url = subprocess.run(
+                ["git", "-C", key, "remote", "get-url", "origin"],
+                capture_output=True, text=True, timeout=5,
+            )
+            if url.returncode == 0:
+                remote = normalize_remote(url.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _git_remote_cache[key] = (remote, prefix)
+    return remote, prefix
+
+
+def _remote_and_prefix(b: VaultBinding) -> tuple[str, str]:
+    git_remote, prefix = _git_remote_and_prefix(b.root)
+    return (b.remote or git_remote), prefix
+
+
+def remote_map() -> dict[str, tuple[tuple[str, str], ...]]:
+    """``{"owner/repo": ((path_prefix, vault_id), ...)}`` for registered vaults, longest prefix first.
+
+    Empty in legacy single-root mode or when the registry fails to load. Cached on the
+    same fingerprint as :func:`load_bindings`.
+    """
+    global _remote_map_cache
+    if not discovery_active():
+        return {}
+    fp = _bindings_fingerprint()
+    cached = _remote_map_cache
+    if cached is not None and cached["fp"] == fp:
+        return cached["map"]
+    try:
+        _default, bindings = load_bindings()
+    except (OSError, ValueError):
+        return {}
+    grouped: dict[str, list[tuple[str, str]]] = {}
+    for b in bindings.values():
+        remote, prefix = _remote_and_prefix(b)
+        if remote:
+            grouped.setdefault(remote, []).append((prefix, b.name))
+    out = {
+        r: tuple(sorted(entries, key=lambda e: (-len(e[0]), e[1])))
+        for r, entries in sorted(grouped.items())
+    }
+    _remote_map_cache = {"fp": fp, "map": out}
+    return out
+
+
+def remote_map_fingerprint(remotes: dict[str, tuple[tuple[str, str], ...]]) -> str:
+    """Short stable hash of a remote map (``""`` when empty) for ``links_schema_version``."""
+    if not remotes:
+        return ""
+    import hashlib
+
+    blob = json.dumps(remotes, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]

@@ -7,6 +7,10 @@ A note links out three ways:
 * frontmatter fields the OKF contract declares as link fields (``related``,
   ``supersedes``, ``sources.resource``, ``resource`` by default).
 
+A GitHub ``blob``/``tree`` URL to a note in a registered vault (``remotes``) is a
+cross-repo link: ``foreign`` with ``target_vault``, or a local path link when it
+points at the note's own vault (``self_vault``). The ref is ignored.
+
 Extraction is pure: it returns :class:`Link` rows and never touches the index.
 Resolution to a real vault path happens later, set-based, in
 ``core.resolve_links`` — so a target created after its source still resolves.
@@ -27,7 +31,7 @@ from apo_engine import fm_path
 
 # Bump when extraction semantics change; ``core`` re-extracts every indexed note
 # (links only, no re-embed) when the stored version differs.
-LINKS_SCHEMA_VERSION = "1"
+LINKS_SCHEMA_VERSION = "2"
 
 # Default link fields when the vault's OKF contract declares none (or has no contract).
 DEFAULT_LINK_FIELDS: tuple[tuple[str, str], ...] = (
@@ -51,6 +55,12 @@ _WIKILINK = re.compile(r"!?\[\[([^\[\]\n]+?)\]\]")
 _MD_LINK = re.compile(r"(?<![!\]\\])\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\]\(\s*(<[^>\n]+>|[^)\s]+)(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 # vault:path — no space or slash after the colon, so "[[Note: title]]" stays a name.
+# https://github.com/<owner>/<repo>/(blob|tree)/<ref>/<path>
+_GITHUB_URL = re.compile(
+    r"^https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s]+)/(?:blob|tree)/[^/\s]+/(.+)$", re.IGNORECASE
+)
+# {"owner/repo": ((path_prefix, vault_id), ...)} — longest prefix first.
+Remotes = dict[str, tuple[tuple[str, str], ...]]
 _VAULT_PREFIX = re.compile(r"^([a-zA-Z0-9][a-zA-Z0-9_-]{0,63}):(?![/\s])(.+)$")
 _KIND_SLUG = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 # ![[embed]] targets that are attachments, not notes.
@@ -95,17 +105,24 @@ def extract_links(
     link_fields: Iterable[tuple[str, str]] = DEFAULT_LINK_FIELDS,
     body: bool = True,
     known_vaults: frozenset[str] | None = None,
+    remotes: Remotes | None = None,
+    self_vault: str | None = None,
 ) -> list[Link]:
-    """All outbound links of one note. ``body=False`` for YAML notes (fields only)."""
+    """All outbound links of one note. ``body=False`` for YAML notes (fields only).
+
+    ``remotes`` maps ``owner/repo`` to registered vaults so GitHub URLs to their notes
+    become cross-repo links; ``self_vault`` is the note's own vault id.
+    """
     src_dir = posixpath.dirname(rel.replace("\\", "/"))
+    gh = _GithubCtx(remotes, self_vault) if remotes else None
     out: list[Link] = []
     fm_end = 0
     if body:
         lines = text.splitlines()
         fm_end = _frontmatter_end(lines)
-        out.extend(_body_links(lines, fm_end, src_dir, known_vaults))
+        out.extend(_body_links(lines, fm_end, src_dir, known_vaults, gh))
     if frontmatter:
-        out.extend(_field_links(text, frontmatter, link_fields, src_dir, known_vaults))
+        out.extend(_field_links(text, frontmatter, link_fields, src_dir, known_vaults, gh))
     return out[:MAX_LINKS_PER_FILE]
 
 
@@ -119,8 +136,51 @@ def _frontmatter_end(lines: list[str]) -> int:
     return 0
 
 
+@dataclass(frozen=True)
+class _GithubCtx:
+    remotes: Remotes
+    self_vault: str | None
+
+
+def _github_link(
+    href: str, kind: str, line: int, text: str, gh: _GithubCtx | None
+) -> Link | None:
+    """A GitHub URL to a note of a registered vault, else None (caller keeps old behavior)."""
+    if gh is None:
+        return None
+    m = _GITHUB_URL.match(href.strip())
+    if not m:
+        return None
+    repo = m.group(2)
+    repo = repo[:-4] if repo.lower().endswith(".git") else repo
+    entries = gh.remotes.get(f"{m.group(1)}/{repo}".lower())
+    if not entries:
+        return None
+    rest, _, heading = m.group(3).partition("#")
+    path = unquote(rest.split("?", 1)[0]).strip().strip("/")
+    if not path.lower().endswith(NOTE_SUFFIXES):
+        return None
+    heading = unquote(heading).strip() or None
+    for prefix, vault_id in entries:
+        if prefix and not path.startswith(prefix):
+            continue
+        rel = posixpath.normpath(path[len(prefix):])
+        if not rel or rel == "." or rel.startswith("../"):
+            continue
+        if gh.self_vault and vault_id == gh.self_vault:
+            return Link(kind=kind, target_key=link_key(rel), mode="path", line=line, text=text,
+                        heading=heading)
+        return Link(kind=kind, target_key=link_key(rel), mode="path", line=line, text=text,
+                    status="foreign", heading=heading, target_vault=vault_id)
+    return None
+
+
 def _body_links(
-    lines: list[str], start: int, src_dir: str, known_vaults: frozenset[str] | None
+    lines: list[str],
+    start: int,
+    src_dir: str,
+    known_vaults: frozenset[str] | None,
+    gh: _GithubCtx | None = None,
 ) -> Iterable[Link]:
     fence: str | None = None
     for idx in range(start, len(lines)):
@@ -146,7 +206,9 @@ def _body_links(
             href = md.group(1)
             if href.startswith("<") and href.endswith(">"):
                 href = href[1:-1]
-            link = _href_link(href, "md_link", lineno, snippet, src_dir, body=True)
+            link = _github_link(href, "md_link", lineno, snippet, gh) or _href_link(
+                href, "md_link", lineno, snippet, src_dir, body=True
+            )
             if link is not None:
                 yield link
 
@@ -226,6 +288,7 @@ def _field_links(
     link_fields: Iterable[tuple[str, str]],
     src_dir: str,
     known_vaults: frozenset[str] | None,
+    gh: _GithubCtx | None = None,
 ) -> Iterable[Link]:
     for field, kind in link_fields:
         values = _flatten(fm_path.resolve_values(frontmatter, field))
@@ -244,7 +307,9 @@ def _field_links(
                 or _SCHEME.match(value)
                 or value.lower().endswith(NOTE_SUFFIXES)
             ):
-                link = _href_link(value, kind, line, snippet, src_dir, body=False)
+                link = _github_link(value, kind, line, snippet, gh) or _href_link(
+                    value, kind, line, snippet, src_dir, body=False
+                )
             else:
                 link = _wikilink(value, kind, line, snippet, known_vaults)
             if link is not None:
