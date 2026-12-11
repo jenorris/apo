@@ -150,6 +150,24 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Fixed
 
+- **`read_note` size hints came after the body.** On a note over 8 KB, the
+  `tip` pointing to `mode=toc` was the last key, after `content`. Hosts cap tool
+  output, so an agent reading a 200 KB thread never saw it: on the long-notes
+  benchmark, 266 of 272 whole-note reads of threads of 25 KB or more were cut,
+  and the hint with them. `tip`, `truncated`, `preview_truncated`,
+  `section_bytes` and the byte count (`size` / `file_bytes`) now come before
+  `content` in path, `heading=`, `ref=` and `chunk_hash` reads. Same keys and
+  values; only the order changed.
+
+- **Search hit previews cut short sections mid-way.** A keyword hit's `content`
+  was a 24-token FTS window. For a 352-byte dated log section that window was
+  about 150 characters and ended in a bare `…`, so the section's last bullet was
+  never shown. On the long-notes benchmark, agents answered "what was decided on
+  <date>" from the fragment and made up a decision (2 of 6 passed at 200 KB). A
+  section whose cleaned text fits within twice `snippet_chars` now comes back
+  whole: up to 480 characters at the default 240. Longer sections are previewed
+  as before. A `snippet_chars` below 240 stays a hard cap. Same reply keys.
+
 - **`patch_table` row edits accept a prior `read_note` as proof.** An agent that
   read the note and then sent `update_cell` (or `update_row`, `delete_row`) without
   a hash or `expected_mtime` was refused with `precondition_required` and had to
