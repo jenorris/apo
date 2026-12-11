@@ -316,7 +316,7 @@ Minimum to boot: set `APO_NOTES_ROOT` (and usually `APO_INDEX`) in `.env`.
 | `APO_DOC_PREFIX` / `APO_QUERY_PREFIX` | EmbeddingGemma's `title: none \| text: ` / `task: search result \| query: ` for `embeddinggemma*` models, else empty | Passage / query prefixes |
 | `APO_EMBED_DIM` | `0` (native) | Matryoshka truncation (EmbeddingGemma 2: 128/256/512/768) |
 | `OLLAMA_KEEP_ALIVE` | `5m` | Ollama backend only: keep the embed model warm; `0` = unload when idle |
-| `APO_WATCH_INTERVAL` | `30` | Periodic mtime scan (seconds); deprecated alias: `WATCH_INTERVAL` |
+| `APO_WATCH_INTERVAL` | `30` | Periodic mtime scan (seconds); the pre-1.0 name `WATCH_INTERVAL` is no longer read |
 | `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; deprecated alias: `WATCH_RECONCILE_INTERVAL` |
 | `APO_WATCH_DEBOUNCE` | `2` | Quiet seconds before re-embedding a path |
 
@@ -339,6 +339,7 @@ Tuning: [docs/index-concurrency.md](docs/index-concurrency.md).
 | [docs/search-quality.md](docs/search-quality.md) | Eval harness, measured hit@k / MRR, reranker guidance |
 | [docs/library-scribe.md](docs/library-scribe.md) | Library scribe: `flaws[]`, trailing-WS auto-fix, `vault(request={action: "lint"})` |
 | [docs/contracts/archival.md](docs/contracts/archival.md) | Archival contract (suggest shipped; auto deferred) |
+| [docs/contracts/history-sidecar.md](docs/contracts/history-sidecar.md) | Living vs record notes, `<stem>.history.yaml` milestones, `history(path)`, migration |
 | [docs/contracts/](docs/contracts/) | Contract templates (PARA, llm-wiki, OKF bundle) |
 | [docs/contracts/okf-bundle.md](docs/contracts/okf-bundle.md) | OKF conformance table, `apo-engine okf` CLI, type/provenance policies |
 | [docs/multi-vault.md](docs/multi-vault.md) | Multi-index vault registry (`APO_VAULTS_ROOT` / `APO_VAULT_PATHS`) |

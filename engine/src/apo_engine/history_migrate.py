@@ -267,6 +267,9 @@ def apply_bundle(root: Path, bundle: Path) -> dict[str, Any]:
     applied, skipped = [], []
     for n in manifest.get("notes") or []:
         rel = str(n["path"])
+        if not hs.has_sidecar(rel) or root not in (root / rel).resolve().parents:
+            skipped.append({"path": rel, "reason": "path is not a Markdown note inside this vault"})
+            continue
         side_rel = hs.sidecar_for(rel)
         note_src, side_src = bundle / "notes" / rel, bundle / "notes" / side_rel
         if not note_src.is_file() or not side_src.is_file():

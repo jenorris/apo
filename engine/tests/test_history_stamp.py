@@ -265,3 +265,46 @@ def test_tools_refuse_sidecar_paths(vault):
     ):
         assert not out["ok"] and out["error"] == "engine_managed", out
     assert (vault / side).read_text() == before
+
+
+
+def test_non_markdown_twin_never_touches_the_notes_sidecar(vault):
+    """billing.yaml and billing.md map to one sidecar path; only the .md note owns it."""
+    _set("resources/billing.md", "owner", "Blake")
+    side = vault / "resources/billing.history.yaml"
+    before = side.read_text(encoding="utf-8")
+    (vault / "resources/billing.yaml").write_text("a: 1\n", encoding="utf-8")
+    assert "milestones" not in ops.history(path="resources/billing.yaml")
+    assert ops.move_note("resources/billing.yaml", "resources/moved.yaml")["ok"]
+    assert ops.delete_note("resources/moved.yaml")["ok"]
+    assert side.read_text(encoding="utf-8") == before
+
+
+def test_undecodable_sidecar_moves_as_is(vault):
+    _set("resources/billing.md", "owner", "Blake")
+    (vault / "resources/billing.history.yaml").write_bytes(b"\xff\xfe junk\n")
+    out = ops.move_note("resources/billing.md", "archives/billing.md")
+    assert out["ok"] and "moved as is" in out.get("warning", ""), out
+    assert (vault / "archives/billing.history.yaml").read_bytes() == b"\xff\xfe junk\n"
+    assert "milestones_error" in ops.history(path="archives/billing.md")
+
+
+def test_partial_patch_keeps_the_stamp_warning(vault):
+    (vault / "resources/billing.history.yaml").write_text("milestones: [", encoding="utf-8")
+    out = ops.patch_note("resources/billing.md", [
+        {"op": "set_field", "field": "owner", "value": "Blake"},
+        {"op": "replace_text", "find": "no such text", "replace": "x"},
+    ], strict=False)
+    assert out["ok"] and "history not stamped" in out["warning"] and "partial patch" in out["warning"], out
+
+
+def test_send_note_overwrite_stamps_a_living_note(vault, tmp_path):
+    inbox = tmp_path / "incoming"
+    inbox.mkdir()
+    src = inbox / "billing.md"
+    src.write_text(REF.replace("Avery", "Casey"), encoding="utf-8")
+    with mock.patch.object(config, "SEND_ALLOW_ROOTS", str(inbox)):
+        out = ops.send_note(str(src), "resources/billing.md", overwrite=True)
+    assert out["ok"] and out["action"] == "overwrote", out
+    doc = _side(vault)
+    assert doc and len(doc["milestones"]) == 1

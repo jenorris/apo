@@ -193,6 +193,17 @@ class TablePatchTest(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         self.assertIn("Tires", (self.vault / "maint.md").read_text())
 
+    def test_strict_false_applies_the_rest(self):
+        good = {"op": "append_row", "row": {"Date": "2026-08-01", "Mileage": "116000", "Service": "Tires"}}
+        bad = {"op": "append_row", "row": {"Date": "2026-08-02", "Bogus": "x"}}
+        strict = ops.patch_note("maint.md", [bad, good])
+        self.assertFalse(strict["ok"])
+        self.assertNotIn("Tires", (self.vault / "maint.md").read_text())
+        loose = ops.patch_note("maint.md", [bad, good], strict=False)
+        self.assertFalse(loose["ok"], loose)
+        self.assertTrue(loose["partial"] and loose["applied"] == 1, loose)
+        self.assertIn("Tires", (self.vault / "maint.md").read_text())
+
     def test_append_row_unknown_column_rejected(self):
         out = ops.patch_note(
             "maint.md",

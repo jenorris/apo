@@ -1157,7 +1157,7 @@ def patch_note(
                 return _err(path=path, error="unsupported_format", message="table ops are markdown-only")
             return _apply_table_ops(
                 b, root, full, path, content, dict_ops,
-                strict=strict if strict else True,  # table ops default strict=true
+                strict=strict,
                 dry_run=dry_run,
                 expected_mtime=expected_mtime,
                 expected_note_hashes=(expected_content_hash, expected_body_hash),
@@ -1314,10 +1314,10 @@ def patch_note(
         if failed and isinstance(result.error, dict):
             # Partial apply keeps ok=true; surface the first failure at top level
             # so it is not only visible inside results[].
-            out["warning"] = (
+            out["warning"] = _join_warning(out, (
                 f"partial patch: {failed} of {len(result.results)} op(s) failed "
                 "and were not applied (strict=false); see first_error / results[]."
-            )
+            ))
             out["first_error"] = {
                 "code": str(result.error.get("code") or "patch_failed"),
                 "message": str(result.error.get("message") or "patch failed"),

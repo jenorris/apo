@@ -71,6 +71,18 @@ What changes for each caller, and what to do about it. Release notes are in
   `APO_YAML_MAX_CHARS`, `APO_OVERLAP` → `APO_YAML_OVERLAP`. `WATCH_INTERVAL` and
   `WATCH_RECONCILE_INTERVAL` are ignored (use `APO_WATCH_*`). `apo_admin status`
   drops `deprecated_env`.
+- **History sidecars** (docs/contracts/history-sidecar.md). Files named
+  `*.history.yaml` are engine-managed: the index skips them and the write tools
+  refuse them (`engine_managed`). Rename any of your own files that use that
+  suffix before upgrading. Writes to notes the contract classes as `living`
+  stamp a milestone in `<stem>.history.yaml`; `move_note` and `delete_note`
+  carry or remove it; `history(path)` adds `milestones` and `read_note` adds
+  `history_hint`. Only Markdown notes have sidecars. With no `class` in the OKF
+  contract nothing is stamped.
+- **`patch_table`** publishes `strict=true` as its default (the engine already
+  ran table ops strict). `strict=false` now applies the rows that succeed and
+  reports `partial`, as `patch_note` does.
+- Warnings joined in one reply use ` | ` throughout (the watcher tip used `; `).
 
 ### Write defaults
 

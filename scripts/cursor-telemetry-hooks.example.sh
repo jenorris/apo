@@ -15,10 +15,9 @@ import time
 from pathlib import Path
 
 APO_MCP_TOOLS = {
-    "search_notes", "expand_chunk", "read_note", "write_note", "append_note",
-    "patch_note", "place_note", "filter_notes", "backlinks", "history", "vault",
-    "session_stats", "active_session", "reload_config", "memory_status",
-    "reindex_deferred", "reindex", "delete_note", "tool_stats", "git_sync",
+    "search_notes", "read_note", "filter_notes", "write_note", "append_note",
+    "patch_note", "patch_table", "move_note", "delete_note", "backlinks",
+    "graph_neighbors", "history", "vault", "apo_admin", "more_tools", "call_more",
 }
 
 

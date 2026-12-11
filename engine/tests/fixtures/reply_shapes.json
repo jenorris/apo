@@ -28,6 +28,12 @@
   "total": "number",
   "vault": "string"
  },
+ "delete_note": {
+  "index_purged": "bool",
+  "ok": "bool",
+  "path": "string",
+  "vault": "string"
+ },
  "filter_notes": {
   "has_more": "bool",
   "limit": "number",
@@ -83,6 +89,32 @@
    }
   ],
   "ok": "bool",
+  "vault": "string"
+ },
+ "history.file": {
+  "first_line": "string",
+  "milestones": [
+   {
+    "author": "string",
+    "date": "string",
+    "id": "string",
+    "source": "string",
+    "summary": "string",
+    "version": "number"
+   }
+  ],
+  "mode": "string",
+  "modified": "string",
+  "ok": "bool",
+  "path": "string",
+  "vault": "string"
+ },
+ "move_note": {
+  "dst": "string",
+  "index_purged": "bool",
+  "mtime": "number",
+  "ok": "bool",
+  "src": "string",
   "vault": "string"
  },
  "patch_note.failed": {
@@ -227,6 +259,24 @@
   },
   "frontmatter_hash": "string",
   "heading": "string",
+  "mtime": "number",
+  "ok": "bool",
+  "path": "string",
+  "start_line": "number",
+  "truncated": "bool",
+  "vault": "string"
+ },
+ "read_note.history_hint": {
+  "body_hash": "string",
+  "content": "string",
+  "content_hash": "string",
+  "end_line": "number",
+  "file_bytes": "number",
+  "frontmatter": {
+   "title": "string"
+  },
+  "frontmatter_hash": "string",
+  "history_hint": "string",
   "mtime": "number",
   "ok": "bool",
   "path": "string",

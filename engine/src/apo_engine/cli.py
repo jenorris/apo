@@ -577,7 +577,7 @@ def main(argv: list[str] | None = None) -> int:
     pdoc.set_defaults(func=_cmd_doctor)
 
     pw = sub.add_parser("watch", help="watch vault + consume deferred queues (sole index writer)")
-    pw.add_argument("--interval", type=float, default=None, help="poll interval seconds (default from WATCH_INTERVAL)")
+    pw.add_argument("--interval", type=float, default=None, help="poll interval seconds (default from APO_WATCH_INTERVAL)")
     pw.add_argument("--poll-only", action="store_true", help="disable fsevents; poll on interval only")
     pw.set_defaults(func=_cmd_watch)
 

@@ -166,10 +166,17 @@ def stamp_after_write(root: Path, rel: str, before: str | None, after: str) -> s
 
 
 def carry_on_move(root: Path, src: str, dst: str) -> str | None:
-    """Move ``src``'s sidecar beside ``dst`` and rewrite ``document``. Call inside the move's lock."""
+    """Move ``src``'s sidecar beside ``dst`` and rewrite ``document``. Call inside the move's lock.
+
+    Sidecars belong to Markdown notes only: ``x.yaml`` and ``x.md`` would share one.
+    """
+    if not hs.has_sidecar(src):
+        return None
     s = root / hs.sidecar_for(src)
     if not s.exists():
         return None
+    if not hs.has_sidecar(dst):
+        return f"history sidecar left at {hs.sidecar_for(src)}: {dst} is not a Markdown note"
     d = root / hs.sidecar_for(dst)
     try:
         doc = hs.load(s.read_text(encoding="utf-8"), document=dst)
@@ -177,7 +184,7 @@ def carry_on_move(root: Path, src: str, dst: str) -> str | None:
         atomic_write_text(d, hs.dump(doc))
         s.unlink()
         return None
-    except hs.SidecarError:
+    except ValueError:  # SidecarError or undecodable bytes
         try:  # not ours to rewrite: move the bytes, lint reports the shape
             os.replace(s, d)
             return f"history sidecar moved as is: {hs.sidecar_for(dst)} is not a valid sidecar"
@@ -189,6 +196,8 @@ def carry_on_move(root: Path, src: str, dst: str) -> str | None:
 
 def remove_with_note(root: Path, rel: str) -> str | None:
     """Delete the note's sidecar (git keeps it). Call inside the delete's lock."""
+    if not hs.has_sidecar(rel):
+        return None
     s = root / hs.sidecar_for(rel)
     try:
         s.unlink(missing_ok=True)

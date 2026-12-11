@@ -157,6 +157,20 @@ class ReplyShapesTest(unittest.TestCase):
         out["write_note.overwrite_unconfirmed"] = ops.write_note("areas/new.md", "# New\n\nmore\n")
         out["write_note.overwrite"] = ops.write_note("areas/new.md", "# New\n\nmore\n", overwrite=True)
         out["vault.list"] = ops.vault_op("list")
+
+        # History sidecars (docs/contracts/history-sidecar.md): a note with milestones.
+        from apo_engine import history_sidecar as hs
+
+        root = config.NOTES_ROOT
+        (root / "areas/living.md").write_text("---\ntitle: Living\n---\n# Living\n\nOwner is B.\n", encoding="utf-8")
+        doc = hs.empty("areas/living.md")
+        doc["milestones"].append({"id": "apo-1", "source": "apo", "version": 1, "date": "2026-12-01T10:00:00Z",
+                                  "author": "cli", "reviewer": "", "summary": "owner: A \u2192 B", "git_anchor": None})
+        (root / "areas/living.history.yaml").write_text(hs.dump(doc), encoding="utf-8")
+        out["read_note.history_hint"] = ops.read_note("areas/living.md")
+        out["history.file"] = ops.history(path="areas/living.md")
+        out["move_note"] = ops.move_note("areas/living.md", "areas/moved.md")
+        out["delete_note"] = ops.delete_note("areas/moved.md")
         return out
 
     def test_reply_shapes_match_fixture(self):

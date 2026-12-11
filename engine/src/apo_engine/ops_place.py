@@ -302,8 +302,10 @@ def move_note(
         from apo_engine import history_sidecar as _hs
         from apo_engine.history_stamp import carry_on_move
 
+        md_move = _hs.has_sidecar(src) and _hs.has_sidecar(dst)
         if (
-            (root / _hs.sidecar_for(dst)).exists()
+            md_move
+            and (root / _hs.sidecar_for(dst)).exists()
             and not (root / _hs.sidecar_for(src)).exists()
             and not overwrite
         ):
@@ -319,7 +321,7 @@ def move_note(
             os.replace(src_full, dst_full)
         except OSError as e:
             return _io_error(e, dst_full, dst, src=src, dst=dst)
-        if overwrite and not (root / _hs.sidecar_for(src)).exists():
+        if md_move and overwrite and not (root / _hs.sidecar_for(src)).exists():
             # The replaced note's history goes with it.
             (root / _hs.sidecar_for(dst)).unlink(missing_ok=True)
         hist_warn = carry_on_move(root, src, dst)
@@ -413,6 +415,10 @@ def _copy_into_vault(
             fields_applied = [str(k) for k in fields]
 
         existed = dst_full.exists()
+        try:
+            prior = dst_full.read_text(encoding="utf-8") if existed else None
+        except (OSError, UnicodeDecodeError):
+            prior = None
         parts = Path(dst.replace("\\", "/")).parts
         new_top = len(parts) > 1 and not (root / parts[0]).exists()
 
@@ -437,6 +443,9 @@ def _copy_into_vault(
         except OSError as e:
             return _io_error(e, dst_full, dst, src=src_display, dst=dst)
         _enqueue_index(b, dst_full)
+        from apo_engine.history_stamp import stamp_after_write
+
+        hist_warn = stamp_after_write(root, dst, prior, to_write)
 
         out: dict[str, Any] = {
             "ok": True,
@@ -455,6 +464,10 @@ def _copy_into_vault(
                 f"created new top-level directory {parts[0]!r} — "
                 f"existing top-level dirs: {_top_level_dirs(root)}"
             )
+        if hist_warn:
+            from apo_engine.ops_mutate import _join_warning
+
+            out["warning"] = _join_warning(out, hist_warn)
         return _finalize_write(
             out, vault=b.name, path=dst, expected_mtime=expected_mtime, content=to_write
         )

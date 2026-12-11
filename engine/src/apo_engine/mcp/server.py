@@ -690,7 +690,7 @@ async def delete_note(
 async def patch_table(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     ops: Annotated[list[TablePatchOp], Field(description=TABLE_OPS_FIELD_DESC)],
-    strict: bool = False,
+    strict: bool = True,
     dry_run: bool = False,
     verbose: bool = False,
     expected_mtime: Annotated[
@@ -744,7 +744,7 @@ async def read_note(
         Field(
             description=(
                 "Path mode: byte-exact file text (or line slice). "
-                "Default returns body only with frontmatter sidecar."
+                "Default returns the body, with frontmatter as a separate key."
             ),
         ),
     ] = False,

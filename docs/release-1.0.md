@@ -1,6 +1,6 @@
 # Apo 1.0 release plan
 
-Status: planning. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
+Status: D1–D9 merged on `develop`; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
 
 1.0 is a surface contract: one way to do each thing, safe write defaults, one
 error channel, one key per concept in replies. It is run as **expand on `main`,

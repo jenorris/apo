@@ -75,7 +75,7 @@ def index_visibility(*, woken: bool = True, running: bool | None = None) -> dict
       op) — ``APO_WATCH_DEBOUNCE`` seconds, since the wake file makes the
       watcher drain queues immediately and the per-path debounce timer is the
       only thing left in the way.
-    * watcher running, wake missed / fs-event-only — add ``WATCH_INTERVAL``,
+    * watcher running, wake missed / fs-event-only — add ``APO_WATCH_INTERVAL``,
       the periodic hash scan.
     * watcher not running — unbounded. Nothing consumes the queue.
 
@@ -243,7 +243,7 @@ def _attach_watcher_tip(out: dict[str, Any]) -> dict[str, Any]:
     if watcher_status().get("running"):
         return out
     existing = out.get("warning")
-    out["warning"] = f"{existing}; {_WATCHER_TIP}" if existing else _WATCHER_TIP
+    out["warning"] = f"{existing} | {_WATCHER_TIP}" if existing else _WATCHER_TIP
     return out
 
 

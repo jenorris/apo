@@ -1233,12 +1233,14 @@ def _sidecar_milestones(root: Path, rel: str, limit: int) -> dict[str, Any]:
     """
     from apo_engine import history_sidecar as _hs
 
+    if not _hs.has_sidecar(rel):
+        return {}
     side = root / _hs.sidecar_for(rel)
     if not side.is_file():
         return {}
     try:
         ms = _hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"]
-    except (OSError, _hs.SidecarError) as e:
+    except (OSError, ValueError) as e:  # SidecarError or undecodable bytes
         return {"milestones_error": f"{_hs.sidecar_for(rel)}: {e}"}
     keep = ms[-limit:] if limit and limit > 0 else ms
     out: dict[str, Any] = {"milestones": [{k: m[k] for k in m if m[k] not in (None, "")} for m in keep]}
