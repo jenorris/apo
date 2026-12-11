@@ -406,11 +406,19 @@ def _build_snippet(
         excerpt = excerpts.get(rid)
     elif db is not None and match and fts_rowids and rid in fts_rowids:
         excerpt = _fts_snippet_excerpt(db, match, rid)
-    source = excerpt if excerpt else _collapse_full_tables(text)
-    cleaned = _SEP_ROW_RE.sub("", source)
-    cleaned = _strip_markdown_decoration(cleaned)
-    cleaned = _BLANK_RUN_RE.sub("\n\n", cleaned).strip()
-    return _truncate_word_boundary(cleaned, snippet_chars)
+    whole = _clean_snippet_source(_collapse_full_tables(text))
+    if _fits_whole(whole, snippet_chars):
+        return whole
+    return _truncate_word_boundary(_clean_snippet_source(excerpt) if excerpt else whole, snippet_chars)
+
+
+def _clean_snippet_source(source: str) -> str:
+    return _BLANK_RUN_RE.sub("\n\n", _strip_markdown_decoration(_SEP_ROW_RE.sub("", source))).strip()
+
+
+def _fits_whole(text: str, snippet_chars: int) -> bool:
+    # Whole up to 2x: a 24-token FTS window hides a short section's tail. Below 240, a hard cap.
+    return snippet_chars >= 240 and len(text) <= snippet_chars * 2
 
 
 def _hits_for_ids(
@@ -811,7 +819,7 @@ def search_expanded(
         h.score = round(fused[chash] / top, 4)
         if exclude and _path_excluded(h.path, excl_prefixes, excl_globs):
             continue
-        if snippet_chars > 0:
+        if snippet_chars > 0 and not _fits_whole(h.text, snippet_chars):
             h.text = _truncate_word_boundary(h.text, snippet_chars)
         if explain:
             h.explain = {
