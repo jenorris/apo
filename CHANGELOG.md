@@ -10,6 +10,14 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **`read_note(mode=toc)` pages long outlines.** A 655-heading thread log
+  returned a 56 KB outline, over a host's output cap; on the long-notes
+  benchmark agents almost never used toc (15 of 672 reads). Past 60 headings the
+  reply keeps the first 10 and last 20 entries, folds the rest into `toc_groups`
+  line ranges, and adds `toc_total` and a `tip`; `start_line`/`end_line` with
+  `mode=toc` return one range (existing parameters, no new ones). The 200 KB
+  thread's outline drops from 56 KB to about 4 KB. See UPGRADING.md.
+
 - **`apo-engine history migrate`** (history-sidecar plan, S2b). A dry run writes a
   review bundle for one folder (proposed note, proposed sidecar and diff per living
   note with body history, plus a flagged manifest) outside the vault; `--apply`

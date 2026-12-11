@@ -157,6 +157,11 @@ class ReplyShapesTest(unittest.TestCase):
         out["write_note.overwrite_unconfirmed"] = ops.write_note("areas/new.md", "# New\n\nmore\n")
         out["write_note.overwrite"] = ops.write_note("areas/new.md", "# New\n\nmore\n", overwrite=True)
         out["vault.list"] = ops.vault_op("list")
+        log = "# Log\n" + "".join(f"\n## Entry {i}\n\n- item {i}\n" for i in range(80))
+        ops.write_note("areas/log.md", log)
+        core.index_vault(verbose=False)
+        out["read_note.toc_long"] = ops.read_note("areas/log.md", mode="toc")
+        out["read_note.toc_page"] = ops.read_note("areas/log.md", mode="toc", start_line=1, end_line=40)
         return out
 
     def test_reply_shapes_match_fixture(self):
