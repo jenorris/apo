@@ -76,6 +76,9 @@ class VaultBinding:
     read_only: bool = False
     # ``owner/repo`` override for cross-repo GitHub links; empty → git origin.
     remote: str = ""
+    # Contracts overlay directory (``APO_VAULTS`` ``contracts``): wins per file
+    # over ``<root>/system/contracts/``.
+    contracts: Path | None = None
 
     def resolved(self) -> VaultBinding:
         return VaultBinding(
@@ -85,6 +88,7 @@ class VaultBinding:
             collection=self.collection,
             read_only=self.read_only,
             remote=self.remote,
+            contracts=self.contracts.expanduser().resolve() if self.contracts else None,
         )
 
 
@@ -533,6 +537,7 @@ def _bindings_from_apo_vaults_shim(data: dict) -> tuple[dict[str, VaultBinding],
             collection=compute_collection_id(root_path),
             read_only=bool(spec.get("read_only") or spec.get("readonly")),
             remote=normalize_remote(str(spec.get("remote") or "")),
+            contracts=_path(spec["contracts"]) if spec.get("contracts") else None,
         ).resolved()
         _add_binding(out, b, source="APO_VAULTS")
     json_default = str(data.get("default") or "").strip() or None
@@ -976,3 +981,37 @@ def remote_map_fingerprint(remotes: dict[str, tuple[tuple[str, str], ...]]) -> s
 
     blob = json.dumps(remotes, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
+
+
+# --- Contracts overlay -------------------------------------------------------------
+
+_overlay_guard = threading.local()
+
+
+def contracts_overlay_dir(vault_root: Path) -> Path | None:
+    """The registered contracts overlay directory for ``vault_root``, or None.
+
+    Uses the active binding when it is this root; otherwise looks the root up in the
+    registry (multi-vault mode only). Re-entrant calls from inside registry loading
+    return None, so contract lookups during discovery see only the vault's own files.
+    """
+    try:
+        root = Path(vault_root).expanduser().resolve()
+    except OSError:
+        return None
+    b = _binding.get()
+    if b is not None and b.root == root:
+        return b.contracts
+    if not discovery_active() or getattr(_overlay_guard, "busy", False):
+        return None
+    _overlay_guard.busy = True
+    try:
+        _default, bindings = load_bindings()
+    except (OSError, ValueError):
+        return None
+    finally:
+        _overlay_guard.busy = False
+    for cand in bindings.values():
+        if cand.root == root:
+            return cand.contracts
+    return None
