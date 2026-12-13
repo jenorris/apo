@@ -301,7 +301,26 @@ def _record_cli_metrics(cmd: str, args: argparse.Namespace, result: dict[str, An
         pass
 
 
+def _guard(args: argparse.Namespace) -> float | None:
+    """--expected-modified, or its 0.45 name --expected-mtime (forward_compat)."""
+    from apo_engine import forward_compat
+
+    value, refused, old = forward_compat.resolve_guard(
+        args.expected_mtime, getattr(args, "expected_modified", None)
+    )
+    if refused is not None:
+        _print_json(refused)
+        raise SystemExit(1)
+    args.old_guard_name = old
+    return value
+
+
 def _emit(cmd: str, result: dict[str, Any], args: argparse.Namespace) -> int:
+    from apo_engine import deprecations, forward_compat
+
+    forward_compat.add_reply_twins(result)
+    if getattr(args, "old_guard_name", False) and isinstance(result, dict):
+        deprecations.mark(result, "write_guard.expected_mtime", tool=cmd, surface="cli")
     if getattr(args, "text", False) or getattr(args, "oneline", False):
         _render(cmd, result, args)
     else:
@@ -379,7 +398,7 @@ def _cmd_write(args: argparse.Namespace) -> int:
         content,
         sections=sections,
         frontmatter=frontmatter,
-        expected_mtime=args.expected_mtime,
+        expected_mtime=_guard(args),
         expected_frontmatter_hash=args.expected_frontmatter_hash,
         expected_body_hash=args.expected_body_hash,
         expected_content_hash=args.expected_content_hash,
@@ -402,7 +421,7 @@ def _cmd_append(args: argparse.Namespace) -> int:
         chunk_hash=args.chunk_hash,
         position=args.position,
         create=args.create,
-        expected_mtime=args.expected_mtime,
+        expected_mtime=_guard(args),
         expected_frontmatter_hash=args.expected_frontmatter_hash,
         expected_body_hash=args.expected_body_hash,
         expected_content_hash=args.expected_content_hash,
@@ -452,7 +471,7 @@ def _cmd_patch(args: argparse.Namespace) -> int:
         strict=args.strict,
         dry_run=args.dry_run,
         verbose=args.verbose,
-        expected_mtime=args.expected_mtime,
+        expected_mtime=_guard(args),
         expected_frontmatter_hash=args.expected_frontmatter_hash,
         expected_body_hash=args.expected_body_hash,
         expected_content_hash=args.expected_content_hash,
@@ -474,7 +493,7 @@ def _cmd_patch_table(args: argparse.Namespace) -> int:
         strict=args.strict,
         dry_run=args.dry_run,
         verbose=args.verbose,
-        expected_mtime=args.expected_mtime,
+        expected_mtime=_guard(args),
         expected_content_hash=args.expected_content_hash,
         vault=args.vault,
     )
@@ -632,13 +651,14 @@ def main(argv: list[str] | None = None) -> int:
     pw.add_argument("--content", default=None, help="note body ('-' or omitted with piped stdin reads stdin)")
     pw.add_argument("--sections", default=None, help="JSON [{heading,content,content_type}] (XOR --content)")
     pw.add_argument("--frontmatter", default=None, help="JSON object (XOR --content)")
-    pw.add_argument("--expected-mtime", type=float, default=None)
+    pw.add_argument("--expected-modified", type=float, default=None, help="modified from your last read (write guard)")
+    pw.add_argument("--expected-mtime", type=float, default=None, help="0.45 name of --expected-modified")
     pw.add_argument("--expected-frontmatter-hash", default=None)
     pw.add_argument("--expected-body-hash", default=None)
     pw.add_argument("--expected-content-hash", default=None)
     pw.add_argument("--no-diff", action="store_true", help="skip the before/after read used to print a diff")
     pw.add_argument("--overwrite", action="store_true",
-                    help="replace an existing note without --expected-mtime (1.0 requires one of the two)")
+                    help="replace an existing note without --expected-modified (1.0 requires one of the two)")
     pw.set_defaults(func=_cmd_write)
 
     pa = sub.add_parser("append", parents=[common], help="append text to a note (session log / History)")
@@ -649,7 +669,8 @@ def main(argv: list[str] | None = None) -> int:
     pa.add_argument("--chunk-hash", default=None)
     pa.add_argument("--position", default="end", choices=["end", "start"])
     pa.add_argument("--create", action="store_true", help="create the note if missing")
-    pa.add_argument("--expected-mtime", type=float, default=None)
+    pa.add_argument("--expected-modified", type=float, default=None, help="modified from your last read (write guard)")
+    pa.add_argument("--expected-mtime", type=float, default=None, help="0.45 name of --expected-modified")
     pa.add_argument("--expected-frontmatter-hash", default=None)
     pa.add_argument("--expected-body-hash", default=None)
     pa.add_argument("--expected-content-hash", default=None)
@@ -670,7 +691,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="best-effort: apply the ops that succeed (today's default)")
     pp.add_argument("--dry-run", action="store_true")
     pp.add_argument("--verbose", action="store_true")
-    pp.add_argument("--expected-mtime", type=float, default=None)
+    pp.add_argument("--expected-modified", type=float, default=None, help="modified from your last read (write guard)")
+    pp.add_argument("--expected-mtime", type=float, default=None, help="0.45 name of --expected-modified")
     pp.add_argument("--expected-frontmatter-hash", default=None)
     pp.add_argument("--expected-body-hash", default=None)
     pp.add_argument("--expected-content-hash", default=None)
@@ -683,7 +705,8 @@ def main(argv: list[str] | None = None) -> int:
     pt.add_argument("--strict", action="store_true")
     pt.add_argument("--dry-run", action="store_true")
     pt.add_argument("--verbose", action="store_true")
-    pt.add_argument("--expected-mtime", type=float, default=None)
+    pt.add_argument("--expected-modified", type=float, default=None, help="modified from your last read (write guard)")
+    pt.add_argument("--expected-mtime", type=float, default=None, help="0.45 name of --expected-modified")
     pt.add_argument("--expected-content-hash", default=None)
     pt.add_argument("--no-diff", action="store_true", help="skip the before/after read used to print a diff")
     pt.set_defaults(func=_cmd_patch_table)

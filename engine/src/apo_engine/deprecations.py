@@ -26,8 +26,16 @@ log = logging.getLogger("apo.deprecation")
 # code -> what 1.0 does instead (one sentence, shown to agents and operators).
 CODES: dict[str, str] = {
     "write_note.blind_overwrite": (
-        "1.0 refuses overwriting an existing note without expected_mtime, a region hash, or overwrite=true"
+        "1.0 refuses overwriting an existing note without expected_modified, a region hash, or overwrite=true"
     ),
+    # 0.45.2: 1.0 removals that had no 0.45 warning (D11, D12); see forward_compat.
+    "write_guard.expected_mtime": "1.0 renames the write guard expected_mtime to expected_modified and refuses the old name",
+    "mcp.backlinks": '1.0 removes the backlinks tool: use graph_neighbors(path, direction="in")',
+    "patch_note.append_ops": (
+        "1.0 removes the append, prepend and append_eof patch ops: use append_note(path, text, heading=, position=)"
+    ),
+    "patch_note.target_alias": "1.0 removes the target alias on patch ops: pass heading",
+    "filter_notes.sort_mtime": '1.0 renames filter_notes sort="mtime" to sort="modified" and refuses the old name',
     "replace_text.frontmatter_default": (
         "1.0 makes unscoped replace_text body-only; pass body_only=true now, or scope.heading"
     ),

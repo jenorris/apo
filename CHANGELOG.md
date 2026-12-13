@@ -4,6 +4,33 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+### Added
+
+- **The 1.0 names work on 0.45** (forward compatibility). 1.0 renames the write
+  guard and reply keys with no dual-emit (D11) and removes `backlinks`, the
+  `append`/`prepend`/`append_eof` patch ops, the `target` alias and
+  `sort="mtime"` (D12), all decided after 0.45 shipped. 0.45 knew none of the
+  new names, so a caller could not be written to work on both, and the
+  deprecation counter could not see callers that would break: a script that
+  passes `expected_mtime` and reads `mtime` fails every write on 1.0 while
+  showing zero deprecations on 0.45. Now:
+  - Every write tool (`write_note`, `append_note`, `patch_note`, `move_note`,
+    `delete_note`, `patch_table`) takes `expected_modified`, and `apo-local`
+    takes `--expected-modified`. `expected_mtime` still works but is no longer
+    published in the tool schemas, and is counted as `write_guard.expected_mtime`.
+    Both with different values is a `bad_request`.
+  - Write and `read_note` replies carry the 1.0 key next to the 0.45 one:
+    `modified` (float) beside `mtime`, `bytes` beside `size`/`file_bytes`,
+    `actual_modified`/`expected_modified` in `stale_write`, `git_tip_modified`.
+    Top-level keys only: nested hit and row keys are unchanged.
+  - `filter_notes(sort="modified")` sorts by file mtime and is the default;
+    `sort="mtime"` still works and is counted (`filter_notes.sort_mtime`). As on
+    1.0, a frontmatter field named `modified` can no longer be a sort key.
+  - New deprecation codes `mcp.backlinks`, `patch_note.append_ops` and
+    `patch_note.target_alias`. `APO_STRICT_DEPRECATIONS=1` refuses all five, as
+    1.0 does.
+  See UPGRADING.md.
+
 ### Fixed
 
 - **`append_note` said a new section went "under" the old one.** Appending
