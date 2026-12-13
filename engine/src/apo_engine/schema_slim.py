@@ -16,6 +16,21 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
 _NULL = {"type": "null"}
 
+# 0.45.2: params still accepted (validation runs on the function signature) but
+# no longer published, so agents learn the 1.0 name. expected_mtime is
+# expected_modified's 0.45 name (forward_compat).
+HIDDEN_PARAMS = frozenset({"expected_mtime"})
+
+
+def hide_params(schema: dict) -> dict:
+    """Drop ``HIDDEN_PARAMS`` from a tool's top-level ``properties``."""
+    props = schema.get("properties")
+    if isinstance(props, dict) and HIDDEN_PARAMS & props.keys():
+        schema["properties"] = {k: v for k, v in props.items() if k not in HIDDEN_PARAMS}
+        if isinstance(schema.get("required"), list):
+            schema["required"] = [r for r in schema["required"] if r not in HIDDEN_PARAMS]
+    return schema
+
 
 def slim_schema(node: Any) -> Any:
     """Return ``node`` with nullable-optional unions collapsed (recursively)."""
@@ -41,6 +56,6 @@ class SchemaSlimMiddleware(Middleware):
         for t in tools:
             params = getattr(t, "parameters", None)
             if isinstance(params, dict):
-                t = t.model_copy(update={"parameters": slim_schema(copy.deepcopy(params))})
+                t = t.model_copy(update={"parameters": hide_params(slim_schema(copy.deepcopy(params)))})
             out.append(t)
         return out

@@ -216,6 +216,7 @@ from apo_engine.ops_mutate import (
     _PATCH_NOTES_MAX_ITEMS,
     _op_to_dict,
     _all_place_ops,
+    _patch_entry,
     _dispatch_place_op,
     patch_entry,
     patch_notes,
