@@ -110,7 +110,7 @@ Idle vault scans no longer commit when nothing changed.
 | `APO_WATCH_LOCK_BACKOFF_START` | `2` | Initial watcher sleep after sqlite lock/busy (seconds) |
 | `APO_WATCH_LOCK_BACKOFF_MAX` | `60` | Cap on watcher lock-error exponential backoff (seconds) |
 | `APO_WATCH_INTERVAL` | `30` | Periodic full hash scan (seconds); the pre-1.0 name `WATCH_INTERVAL` is no longer read |
-| `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; deprecated alias: `WATCH_RECONCILE_INTERVAL` |
+| `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; the pre-1.0 `WATCH_RECONCILE_INTERVAL` is ignored |
 | `APO_WATCH_EVENTS` | `1` | fsevents via `watchdog` (`0` = poll-only) |
 | `APO_WATCH_DEBOUNCE` | `2` | Quiet-seconds before embedding a touched path (FS + deferred queue) |
 | `APO_SEARCH_CANDIDATES` | `24` | Floor for hybrid vec/FTS candidate pool (`max(k*4, this)`) |

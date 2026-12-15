@@ -23,6 +23,19 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Fixed
 
+- **1.0 surface fixes from the 2026-12-15 review.** The vault CLI refuses to
+  write when a read reply has no `modified` (a 0.45 engine), instead of writing
+  unguarded. `apo_admin lint_fix` refuses a `read_only` vault. `patch_table
+  strict=false` returns `ok: true` with `partial` and `first_error` when some
+  rows were written (it set `isError` for a call that changed the note); a
+  strict failure marks earlier rows `rolled_back`. Vault-scoped tokens can call
+  `move_note` and `delete_note`, with `src`/`dst`/`path` prefixes checked.
+  `move_note` is annotated destructive (`overwrite=true` replaces `dst` unseen).
+  `vault stats` reports `write_habits.expected_modified_set`. A stale
+  `chunk_hash` on `read_note` says how to recover. Docs, the Dockerfile and the
+  archival contract no longer teach removed names, and
+  `check_stale_vocabulary.py` now rejects the 1.0 removals in docs.
+
 - **Core toolset finds backlinks again.** Removing `backlinks` (D12) also dropped
   the word from the `more_tools` description, so core agents asked "which notes link
   to X" never looked it up and read files instead (agent-success `backlinks` 0/3

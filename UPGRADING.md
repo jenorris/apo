@@ -41,8 +41,9 @@ What changes for each caller, and what to do about it. Release notes are in
   `patch_note` requires `path` and `ops`. Lint `suggested_op` for archive and
   misfiled notes is now `{tool: "move_note", src, dst}`.
 - **D4** `vault` is read-only (`readOnlyHint: true`). Its `lint` action drops
-  `fix`/`confirm`, and `clone` is gone; a vault-route call that asks for either
-  gets `error: "moved_to_admin"`. Use `apo_admin invoke lint_fix` and
+  `fix`/`confirm`, and `clone` is gone. Over MCP the published `vault` schema
+  has neither, so the host gets a schema `ToolError`; the in-process and CLI
+  routes reply `error: "moved_to_admin"`. Use `apo_admin invoke lint_fix` and
   `vault_clone`. `apo_admin delete_note` is gone: use the `delete_note` tool.
   `apo_admin` has 10 capabilities. Hosts may now auto-allow `vault`.
 - **D5** The hidden tool aliases `read`, `search`, `write`, `append`, `patch`
@@ -61,7 +62,7 @@ What changes for each caller, and what to do about it. Release notes are in
   frontmatter is `match_not_found` with a pointer to `set_field`;
   `body_only=false` restores whole-file replace. `history(path=)` with
   `since`, `until`, `preview`, `heading`, `exclude` or `fields` is refused
-  (`bad_request`), and its reply says `mode: git|mtime` (was `source`).
+  (`bad_request`), and its reply says `mode: git|modified` (was `source`).
 - **D9a** `apo_admin memory_status` (use `status`, 9 capabilities), the
   `memory://vaults` resource (use `apo://vaults`), and the venv-only `apo`
   console script (`apo_engine.cli_apo`) are gone. The `apo` on PATH is the
@@ -132,8 +133,9 @@ What changes for each caller, and what to do about it. Release notes are in
   `APO_SERVER_URL` and `APO_TOKEN` with the new name (`--server-url`,
   `--bearer-token`, `APO_MCP_URL`, `APO_MCP_TOKEN`), as the engine does (D9b).
 - **Errors that are not `{ok:false}`.** A retired tool name, an argument the
-  schema rejects (unknown key, wrong type) and the core toolset's `call_more`
-  guard fail at the protocol level: the host gets a text `ToolError`
+  schema rejects (unknown key, wrong type), the core toolset's `call_more`
+  guard and a vault-scoped token's `vault_out_of_scope` refusal fail at the
+  protocol level: the host gets a text `ToolError`
   (`isError=true`), not a JSON reply with `error`. Every other refusal is
   `{ok:false, error, message}`.
 - **History sidecars** (docs/contracts/history-sidecar.md). Files named
@@ -190,6 +192,7 @@ MCP `isError` flag.
 | `read_note(ref=)` | `git_tip_mtime` | `git_tip_modified` |
 | `history(path=)` without git | `mode: "mtime"` | `mode: "modified"` |
 | `vault lint`, `apo_admin lint_fix` | `total_flaws` | `flaws_total` |
+| `vault stats` `write_habits` | `expected_mtime_set` | `expected_modified_set` |
 
 No reply carries both names. Use the 1.0 vault CLI with a 1.0 engine (see step 3). Omitted
 default-valued keys: D6b above.

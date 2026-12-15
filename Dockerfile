@@ -14,7 +14,7 @@
 # Run:    docker run -p 127.0.0.1:8878:8878 \
 #           -v /path/to/vault:/vaults/myvault:rw \
 #           -v apo-state:/home/apo \
-#           -e APO_COLLECTION_ROOT=/vaults \
+#           -e APO_VAULTS_ROOT=/vaults \
 #           -e APO_DEFAULT_VAULT=myvault \
 #           -e APO_EMBED_BACKEND=ollama -e APO_OLLAMA_URL=http://host.docker.internal:11434 \
 #           apo-engine

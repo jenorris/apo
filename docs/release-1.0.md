@@ -23,7 +23,7 @@ see **Soak coverage**.
 | Reply renames | Flip without dual-emit; the vault CLI reads both forms from 0.45 for D6 keys. For D11 (`modified`) the 1.0 CLI refuses to write against a 0.45 engine rather than write unguarded |
 | Soak | Cut `release/1.0` after 7 days of zero deprecation counts, launchd jobs under `APO_STRICT_DEPRECATIONS=1` |
 | 0.45 after 1.0 | 30 days of critical fixes on `maint/0.45` |
-| Reply keys (2026-12-11) | One name per concept: `bytes` (file size), `modified` (float epoch; the write guard is `expected_modified`), `tip` (all advice), `op_index` on result rows, `bad_request` for every bad argument. No dual-emit |
+| Reply keys (2026-12-11) | One name per concept: `bytes` (file size), `modified` (float epoch; the write guard is `expected_modified`), `tip` (all advice), `op_index` on result rows, `bad_request` for a malformed argument (specific codes such as `bad_path`, `bad_vault`, `bad_name` remain where they name the fix). No dual-emit |
 | Duplicate surface (2026-12-11) | 1.0 ships with the new surface only, no deprecation: `backlinks` (use `graph_neighbors(direction="in")`), the `append`/`prepend`/`append_eof` patch ops (use `append_note`) and the `target` alias are removed |
 | Error channel (2026-12-11) | Retired tool names, schema validation failures and the `call_more` guard stay protocol-level `ToolError`s (text), not `{ok:false}` replies |
 

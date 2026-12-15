@@ -223,7 +223,10 @@ def _read_from_chunk(
     if not chunk:
         return _err(
             error="anchor_not_found",
-            message=f"chunk_hash {chunk_hash!r} not found in index",
+            message=(
+                f"chunk_hash {chunk_hash!r} not found in index (the note changed or was "
+                "reindexed); re-run search_notes for a fresh chunk_hash, or read by path and heading"
+            ),
         )
 
     rel = (chunk.get("path") or "").replace("\\", "/")
