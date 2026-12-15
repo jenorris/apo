@@ -20,7 +20,7 @@ install/upgrade checkpoint.
 | Branch | Holds | Version |
 |--------|-------|---------|
 | `main` | Always releasable. Fixes, additions, deprecation warnings. | `0.4x.y` |
-| `develop` | The next major: removals and default flips only, each warned about on `main` first. | `1.0.0.devN` |
+| `develop` | The next major: removals, default flips, and features that depend on them. | `1.0.0.devN` |
 | `release/X.Y` | Stabilization of a major cut from `develop`; rc tags. Merged to `main` at `X.Y.0`. | `X.Y.0rcN` |
 | `maint/X.Y` | Critical fixes for the previous minor after a major ships (30 days). | `X.Y.z` |
 
@@ -28,7 +28,10 @@ Rules:
 
 - **Expand on `main`, contract on `develop`.** A new name ships on `main` beside
   the old one; the old one works and carries a `deprecated` code for one minor;
-  `develop` deletes it. Nothing breaks without a warning first.
+  `develop` deletes it. Aim for nothing breaking without a warning first; when
+  an operator decision removes a name with no `main` warning (1.0: D11, D12),
+  record it in the release plan and in `UPGRADING.md`, and say how the soak
+  gate covers it.
 - Fixes land on `main` first. After every `main` tag, merge `main` into `develop`
   (`chore/sync-main-into-develop`). Never cherry-pick `develop` to `main`.
   `CHANGELOG.md` uses `merge=union` on `develop`.
@@ -78,7 +81,8 @@ gh release create vX.Y.Z --repo jenorris/apo --title "vX.Y.Z" --latest --notes-f
 
 `release/X.Y` is cut from `develop` when the soak criterion holds (for 1.0: seven
 days of zero deprecation counts in `vault(action=stats)`, launchd jobs under
-`APO_STRICT_DEPRECATIONS=1`). Tag `vX.Y.0-rc.N` from it, dogfood, fix on the
+`APO_STRICT_DEPRECATIONS=1`). The gate sees only names that carry a warning
+code on `main`; see the release plan for removals it does not cover. Tag `vX.Y.0-rc.N` from it, dogfood, fix on the
 release branch (and back-merge), then tag `vX.Y.0` and merge to `main`.
 
 ## Hygiene

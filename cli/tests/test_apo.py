@@ -361,6 +361,22 @@ class LineAndFieldOpsTest(unittest.TestCase):
         self.assertIn("(theirs)", self.note)
         self.assertNotIn("(mine)", self.note)
 
+    def test_old_engine_reply_without_modified_refuses_to_write(self):
+        """A 0.45 engine replies `mtime`, not `modified`: refuse rather than write unguarded."""
+        real = self.eng.__call__
+
+        def old_engine(tool, args):
+            out = real(tool, args)
+            if tool == "read_note" and args.get("raw"):
+                out = {"content": out["content"], "mtime": out.pop("modified")}
+            return out
+
+        A.apo_call = old_engine
+        with self.assertRaises(A.ApoError) as e:
+            self.ops.edit_lines("n.md", 3, None, "line a (mine)")
+        self.assertIn("different major versions", str(e.exception))
+        self.assertNotIn("(mine)", self.note)
+
     def test_read_numbers_body_lines_and_shows_fields(self):
         out = self.ops.read("n.md", numbered=True)
         self.assertIn('title: "T"', out)

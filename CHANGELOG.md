@@ -4,8 +4,10 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
-Development toward 1.0.0 on `develop`: removals and default flips only, each
-behind a 0.45 deprecation. Plan: [docs/release-1.0.md](docs/release-1.0.md).
+Development toward 1.0.0 on `develop`: removals, default flips and the
+features built on them. Most removals sit behind a 0.45 deprecation; D11 and
+D12 do not (see the release plan's soak coverage). Plan:
+[docs/release-1.0.md](docs/release-1.0.md).
 Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Changed

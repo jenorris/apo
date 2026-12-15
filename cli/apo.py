@@ -283,7 +283,15 @@ class Ops:
             if "not found" in str(e).lower() or "no such" in str(e).lower():
                 return None, None
             raise
-        return d["content"], d.get("modified")
+        modified = d.get("modified")
+        if modified is None:
+            # A 0.45 engine replies `mtime`. Without a freshness token every write
+            # would go out unguarded, so refuse rather than write blind.
+            raise ApoError(
+                f"read of '{rel}' returned no 'modified' time: the engine and this CLI "
+                "are different major versions; upgrade both together (see UPGRADING.md)"
+            )
+        return d["content"], modified
 
     def _write(self, rel: str, tool: str, args: dict, what: str, allow_create: bool = False,
                based_on: float | None = None) -> str:
