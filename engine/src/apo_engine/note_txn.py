@@ -5,7 +5,8 @@ a multi-note change is a small write-ahead journal:
 
 1. **Stage.** Each new content goes to a same-directory temp, fsynced. Each
    file the change will replace, rename over or delete is hard-linked to a
-   backup first, so its old bytes survive the swap (no copy).
+   backup first, so its old bytes survive the swap (a copy where the
+   filesystem has no hard links).
 2. **Journal.** ``<runtime dir>/txn/<id>.json`` names every staged path and
    records ``state: prepared``, then ``applying``. The journal lives outside
    the vault, like the note locks, so git sync and the watcher never see it.
@@ -28,9 +29,11 @@ so one process never rolls back another process's live change.
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import os
+import shutil
 import secrets
 import stat
 from dataclasses import dataclass, field
@@ -179,7 +182,7 @@ class NoteTxn:
             # this same transaction already has a backup of its original bytes.
             if op.target.exists() and not self._has_backup_for(op.target, before=op):
                 op.backup = self._staged_name(op.target, "bak")
-                os.link(op.target, op.backup)
+                _backup(op.target, op.backup)
         for parent in {op.target.parent for op in self.ops}:
             _fsync_parent_directory(parent)
 
@@ -227,6 +230,27 @@ class NoteTxn:
         txn_dir().mkdir(parents=True, exist_ok=True)
         doc = {"id": self.id, "state": state, "applied": self._applied, "ops": [o.to_json() for o in self.ops]}
         atomic_write_text(self._journal_path(), json.dumps(doc, indent=1))
+
+
+_NO_HARDLINK = {errno.EPERM, errno.EXDEV, errno.EMLINK, errno.ENOSYS,
+                getattr(errno, "ENOTSUP", errno.EPERM), getattr(errno, "EOPNOTSUPP", errno.EPERM)}
+
+
+def _backup(src: Path, dst: Path) -> None:
+    """Keep ``src``'s current bytes at ``dst``: a hard link, or a durable copy where
+    the filesystem has none (exFAT, some network and sync mounts)."""
+    try:
+        os.link(src, dst)
+        return
+    except OSError as e:
+        if e.errno not in _NO_HARDLINK:
+            raise
+    shutil.copy2(src, dst)
+    fd = os.open(dst, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _undo(op: _Op) -> None:

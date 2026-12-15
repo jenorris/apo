@@ -293,6 +293,28 @@ def move_note(
     except OpsError as e:
         return _err(src=src, dst=dst, error=e.code, message=e.message)
 
+    from apo_engine import vaults
+
+    # The planner reads the vault's ignore list and link-field contract through
+    # the bound vault: bind b, or a move in a non-default vault uses the default's.
+    with vaults.bind(b):
+        return _move_bound(b, root, src, dst, src_full, dst_full,
+                           overwrite=overwrite, expected_modified=expected_modified,
+                           rewrite_links=rewrite_links)
+
+
+def _move_bound(
+    b: "vaults.VaultBinding",
+    root: Path,
+    src: str,
+    dst: str,
+    src_full: Path,
+    dst_full: Path,
+    *,
+    overwrite: bool,
+    expected_modified: float | None,
+    rewrite_links: bool,
+) -> dict[str, Any]:
     from apo_engine import link_rewrite, note_txn
 
     recovered = note_txn.recover()

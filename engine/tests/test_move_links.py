@@ -308,6 +308,32 @@ class AtomicityTest(MoveLinksBase):
             note_txn._unlock(txn.id, fd)
         self.assertEqual([r["action"] for r in note_txn.recover()], ["rolled_back"])
 
+    def test_filesystem_without_hard_links_falls_back_to_copies(self):
+        import errno
+        import os
+
+        before = self.snapshot()
+        real_apply = note_txn.NoteTxn._apply_one
+        calls = {"n": 0}
+
+        def flaky(self_, op):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise PermissionError(13, "Permission denied")
+            return real_apply(self_, op)
+
+        def no_link(*_a, **_k):
+            raise OSError(errno.EXDEV, "Cross-device link")
+
+        with mock.patch.object(os, "link", no_link), mock.patch.object(note_txn.NoteTxn, "_apply_one", flaky):
+            out = self.move("s/src.md", "d/src.md")
+        self.assertEqual(out["error"], "io_error")
+        self.assertEqual(self.snapshot(), before)  # copies restored every file
+        with mock.patch.object(os, "link", no_link):
+            out = self.move("s/src.md", "d/src.md")
+        self.assertTrue(out["ok"], out)
+        self._no_staging_left()
+
     def test_history_sidecar_moves_inside_the_transaction(self):
         self.put("s/src.history.yaml", "document: s/src.md\nmilestones: []\n")
         out = self.move("s/src.md", "d/src.md")
@@ -315,6 +341,33 @@ class AtomicityTest(MoveLinksBase):
         self.assertFalse((self.vault / "s/src.history.yaml").exists())
         self.assertTrue((self.vault / "d/src.history.yaml").exists())
         self._no_staging_left()
+
+
+class OtherVaultMoveTest(unittest.TestCase):
+    """A move in a non-default vault uses that vault's ignore list and contract."""
+
+    def test_planner_reads_the_moved_vaults_rules(self):
+        from apo_engine import ops_common, vaults
+
+        tmp = Path(tempfile.mkdtemp(prefix="apo-move-other-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        a, b = tmp / "a", tmp / "b"
+        for root in (a, b):
+            (root / "n").mkdir(parents=True)
+            (root / "n" / "t.md").write_text("# T\n", encoding="utf-8")
+        (b / "scratch").mkdir()
+        (b / "scratch" / "ignored.md").write_text("# I\n\n[[n/t]]\n", encoding="utf-8")
+        (b / "keep.md").write_text("# K\n\n[[n/t]]\n", encoding="utf-8")
+        (b / ".indexignore").write_text("scratch/*\n", encoding="utf-8")
+        ba = vaults.VaultBinding("a", a, tmp / "a.db", "a")
+        bb = vaults.VaultBinding("b", b, tmp / "b.db", "b")
+        with mock.patch.object(ops_common.vaults, "load_bindings", return_value=("a", {"a": ba, "b": bb})), \
+                mock.patch.object(config, "NOTES_ROOT", a), mock.patch.object(config, "INDEX_PATH", tmp / "a.db"):
+            out = ops.move_note("n/t.md", "m/t.md", vault="b")
+        self.assertTrue(out["ok"], out)
+        self.assertIn("[[m/t]]", (b / "keep.md").read_text(encoding="utf-8"))
+        # b's .indexignore hides scratch/: not a note to the index, so not edited.
+        self.assertIn("[[n/t]]", (b / "scratch" / "ignored.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

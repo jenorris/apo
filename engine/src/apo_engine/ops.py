@@ -231,6 +231,7 @@ from apo_engine.ops_place import (
     _resolve_send_src,
     place_note,
     move_note,
+    _move_bound,
     _index_reader,
     _move_locked,
     _foreign,
