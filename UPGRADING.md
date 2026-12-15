@@ -148,6 +148,11 @@ What changes for each caller, and what to do about it. Release notes are in
   ran table ops strict). `strict=false` now applies the rows that succeed and
   reports `partial`, as `patch_note` does.
 - Warnings joined in one reply use ` | ` throughout (the watcher tip used `; `).
+- **Vault-scoped tokens** (`apo_vaults` claim) can call `move_note` and
+  `delete_note`; `src`, `dst` and `path` prefixes are checked against the token's
+  vaults. 0.45 scoped clients moved notes with the `place` op, which D3 removed.
+  `more_tools` and `call_more` stay refused for scoped tokens, so register
+  scoped clients with the `full` toolset.
 
 ### Write defaults
 

@@ -38,6 +38,14 @@ def _server() -> FastMCP:
         return {"vault": vault, "path": path}
 
     @m.tool
+    def move_note(src: str, dst: str, vault: str = "") -> dict:
+        return {"vault": vault, "src": src, "dst": dst}
+
+    @m.tool
+    def delete_note(path: str, vault: str = "") -> dict:
+        return {"vault": vault, "path": path}
+
+    @m.tool
     def vault(request: dict) -> dict:
         return request
 
@@ -77,6 +85,20 @@ def _tools(token):
 
 class ScopedClientTest(unittest.TestCase):
     tok = _token(["atlas", "grid"])
+
+    def test_move_and_delete_are_listed_and_pinned_to_the_default(self):
+        self.assertIn("move_note", _tools(self.tok))
+        self.assertIn("delete_note", _tools(self.tok))
+        self.assertEqual(_call(self.tok, "move_note", {"src": "a.md", "dst": "b.md"})["vault"], "atlas")
+        self.assertEqual(_call(self.tok, "delete_note", {"path": "a.md"})["vault"], "atlas")
+
+    def test_move_refuses_an_out_of_scope_prefix_on_src_or_dst(self):
+        for args in ({"src": "lyra:a.md", "dst": "b.md"}, {"src": "a.md", "dst": "family:b.md"}):
+            with self.assertRaises(ToolError) as ctx:
+                _call(self.tok, "move_note", args)
+            self.assertIn("vault_out_of_scope", str(ctx.exception))
+        with self.assertRaises(ToolError):
+            _call(self.tok, "delete_note", {"path": "lyra:a.md"})
 
     def test_omitted_vault_becomes_client_default_not_server_default(self):
         self.assertEqual("atlas", _call(self.tok, "search_notes", {"query": "x"})["vault"])
@@ -118,7 +140,7 @@ class ScopedClientTest(unittest.TestCase):
             _call(self.tok, "apo_admin", {})
         with self.assertRaisesRegex(ToolError, "some_future_tool"):
             _call(self.tok, "some_future_tool", {})
-        self.assertEqual(["read_note", "search_notes", "vault"], _tools(self.tok))
+        self.assertEqual(["delete_note", "move_note", "read_note", "search_notes", "vault"], _tools(self.tok))
 
     def test_explicit_default_vault(self):
         tok = _token(["atlas", "grid"], default="grid")

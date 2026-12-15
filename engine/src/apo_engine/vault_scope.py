@@ -32,10 +32,12 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 VAULT_ARG_TOOLS = frozenset({
     "write_note", "append_note", "patch_note", "patch_table", "read_note",
     "search_notes", "graph_neighbors", "filter_notes", "history",
+    "move_note", "delete_note",
 })
 # ``vault`` tool actions whose request takes ``vaults=[...]`` rather than one vault.
 MULTI_VAULT_ACTIONS = frozenset({"list", "merge", "project"})
-PREFIXABLE_ARGS = ("path", "folder")
+# ``src``/``dst``: ``move_note`` takes both at top level; each may carry a prefix.
+PREFIXABLE_ARGS = ("path", "folder", "src", "dst")
 DENIED_TOOLS = frozenset({"apo_admin"})
 
 
