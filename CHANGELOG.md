@@ -6,6 +6,19 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ### Fixed
 
+- **A table edit stripped backslashes from rows it did not touch.** Any table
+  op (`update_cell`, `update_row`, `append_row`, `delete_row`, `replace_table`,
+  `alter_table_schema`) rewrote `C:\Users\jn` as `C:Usersjn` and `\d+` as `d+`
+  in every row, and replied `ok: true`. The parser now unescapes only `\|`, as
+  GFM does, and keeps every other backslash literally; writes escape pipes only.
+
+- **Vault writes could create host-tool configuration.** The path guard refused
+  only `.git`, `.env*` and `.apo`, so `write_note` could create
+  `.claude/settings.json`, `.mcp.json`, `.github/workflows/*.yml` or
+  `.pre-commit-config.yaml` inside a vault, which hosts, hooks and git sync then
+  run or push. Reads, writes, deletes and the index now refuse every path
+  segment that starts with a dot (`bad_path`).
+
 - **`append_note` said a new section went "under" the old one.** Appending
   text that opens its own heading (`## 2026-12-08 …`) after the last section,
   by `chunk_hash` or `heading`, put it in the right place but replied
