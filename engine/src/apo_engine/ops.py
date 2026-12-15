@@ -13,7 +13,8 @@ role modules, and every old name is re-exported here so ``ops.write_note``,
 - ``ops_search``  search fan-out, filter_notes
 - ``ops_read``    read_note, expand_chunk, graph, history
 - ``ops_mutate``  write_note, append_note, patch_note/patch_entry/patch_notes, table ops
-- ``ops_place``   place_note, move_note, send_note, delete_note
+- ``ops_place``   place_note, send_note, delete_note
+- ``ops_move``    move_note (D14: links follow moves)
 - ``ops_vault``   vault_op and its lint sweep cache
 """
 
@@ -126,6 +127,8 @@ from apo_engine.ops_common import (
 from apo_engine.ops_admin import (
     WATCH_PID_FILE,
     _WATCHER_TIP,
+    _watch_dir,
+    watch_lock_held,
     watcher_status,
     index_visibility,
     reindex,
@@ -230,14 +233,16 @@ from apo_engine.ops_place import (
     _send_allow_roots,
     _resolve_send_src,
     place_note,
+    _copy_into_vault,
+    send_note,
+    delete_note,
+)
+from apo_engine.ops_move import (
     move_note,
     _move_bound,
     _index_reader,
     _move_locked,
     _foreign,
-    _copy_into_vault,
-    send_note,
-    delete_note,
 )
 from apo_engine.ops_vault import (
     _lint_sweep_cache,

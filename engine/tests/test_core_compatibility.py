@@ -24,6 +24,7 @@ from apo_engine import (
     ops_admin,
     ops_common,
     ops_guard,
+    ops_move,
     ops_mutate,
     ops_place,
     ops_read,
@@ -113,6 +114,7 @@ def test_no_replacement_god_module() -> None:
         ops_read: 1700,
         ops_mutate: 1800,
         ops_place: 700,
+        ops_move: 300,
         ops_vault: 800,
     }
     for module, limit in limits.items():
@@ -130,6 +132,7 @@ def test_ops_reexports_role_module_functions() -> None:
         ops_search,
         ops_read,
         ops_mutate,
+        ops_move,
         ops_place,
         ops_vault,
     )

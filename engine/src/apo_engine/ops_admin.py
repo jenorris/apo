@@ -19,7 +19,41 @@ from apo_engine import (
 from apo_engine.ops_common import _binding, _err, _sqlite_index_err, OpsError
 
 
-WATCH_PID_FILE = Path.home() / ".apo" / "watch.pid"
+def _watch_dir() -> Path:
+    raw = os.environ.get("WATCH_PID_DIR") or os.environ.get("APO_WATCH_PID_DIR")
+    return Path(raw) if raw else Path.home() / ".apo"
+
+
+# Display only: the launchd wrapper writes it, a hand-started watcher does not.
+WATCH_PID_FILE = _watch_dir() / "watch.pid"
+
+
+def watch_lock_held() -> bool:
+    """True when some process holds ``watch.lock`` (the watcher's single-instance lock).
+
+    This is the authoritative liveness signal: the kernel drops the lock when the
+    watcher dies, and every watcher takes it however it was started.
+    """
+    import fcntl
+
+    from apo_engine.watch import watch_lock_path
+
+    path = watch_lock_path()
+    if not path.exists():
+        return False
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0))
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)  # also drops our probe lock if it was granted
+    return False
 
 _WATCHER_TIP = (
     "watcher not running — write is on disk and enqueued, but search won't "
@@ -34,8 +68,16 @@ def watcher_status() -> dict[str, Any]:
     and the PID was later recycled by an unrelated process, that check false-positives.
     Cross-check /proc/<pid>/cmdline where available (Linux); degrade to existence-only
     elsewhere rather than fail the check outright.
+
+    ``watch.lock`` comes first: a held lock means a watcher is alive however it was
+    started. The pid file can only add a positive (never clear one), so a stale pid
+    errs toward "running", which refuses an inline second index writer.
     """
     status: dict[str, Any] = {"pid_file": str(WATCH_PID_FILE), "running": False}
+    if watch_lock_held():
+        # A watcher started by hand (just watch-fg) writes no pid file but holds the lock.
+        status["running"] = True
+        status["source"] = "watch.lock"
     try:
         pid = int(WATCH_PID_FILE.read_text().strip())
     except (OSError, ValueError):
