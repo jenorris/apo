@@ -318,6 +318,8 @@ Minimum to boot: set `APO_NOTES_ROOT` (and usually `APO_INDEX`) in `.env`.
 | `OLLAMA_KEEP_ALIVE` | `5m` | Ollama backend only: keep the embed model warm; `0` = unload when idle |
 | `APO_WATCH_INTERVAL` | `30` | Periodic mtime scan (seconds); the pre-1.0 name `WATCH_INTERVAL` is no longer read |
 | `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; the pre-1.0 `WATCH_RECONCILE_INTERVAL` is ignored |
+| `APO_NOTE_LOCK_WAIT_S` | `10` | How long a bulk writer (`lint_fix`, hygiene, `okf fix`/`linkify`, contract migrate) waits for one note's lock before skipping it as busy |
+| `APO_SYNC_LOCK_WAIT_S` | `30` | How long git sync waits for in-flight note writes before a merge, rebase or commit; on timeout it reports `busy` and retries next cycle |
 | `APO_WATCH_DEBOUNCE` | `2` | Quiet seconds before re-embedding a path |
 
 Optional ONNX: `APO_EMBED_BACKEND=fastembed`, `APO_MODEL=BAAI/bge-large-en-v1.5`, then `just reindex`. Vectors are not interchangeable across models.

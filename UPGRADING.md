@@ -164,6 +164,15 @@ What changes for each caller, and what to do about it. Release notes are in
   none), `links_retargeted` (with `overwrite=true`, links that named the
   replaced note) and `links_not_rewritten` (links from other vaults). Pass
   `rewrite_links=false` for the 0.45 behaviour.
+- **Writers outside the ops layer take note locks.** `lint_fix`, hygiene,
+  `okf fix`, `okf linkify` and `contracts migrate` rewrite each note under its
+  lock and re-fix it from current text if an agent changed it meanwhile; a note
+  still busy after `APO_NOTE_LOCK_WAIT_S` (10 s) is skipped and listed
+  (`skipped_busy` on `lint_fix`). Git sync runs merge, rebase and commit under
+  every note lock, rolls back crashed move transactions first, and never
+  commits engine staging files; if writes do not finish within
+  `APO_SYNC_LOCK_WAIT_S` (30 s) it returns `error: "busy"` (not a block) and
+  retries. `pull` is now `git fetch` then `git merge --ff-only @{u}`.
 - **Vault-scoped tokens** (`apo_vaults` claim) can call `move_note` and
   `delete_note`; `src`, `dst` and `path` prefixes are checked against the token's
   vaults. 0.45 scoped clients moved notes with the `place` op, which D3 removed.

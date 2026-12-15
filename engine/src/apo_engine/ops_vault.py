@@ -316,8 +316,8 @@ def vault_op(
         lim = 50 if limit is None else int(limit)
         off = int(offset)
         if fix and not confirm:
-            # fix=true rewrites every note with an auto-fixable flaw, in place: no note
-            # locks, no index enqueue, and a git-synced vault commits and pushes it.
+            # fix=true rewrites every note with an auto-fixable flaw, in place, each under
+            # its note lock; no index enqueue, and a git-synced vault commits and pushes it.
             preview = _vault_lint_merged_payload(b, folder_s=folder_s, fix=False, known_skills=known_skills)
             auto = {
                 f.get("path")
@@ -327,9 +327,9 @@ def vault_op(
             return _err(
                 error="confirm_required",
                 message=(
-                    f"lint fix=true would rewrite {len(auto)} file(s) in place (no note locks, no index "
-                    "enqueue; a git-synced vault commits and pushes them). Stop other writers, then "
-                    "re-send with confirm=true."
+                    f"lint fix=true would rewrite {len(auto)} file(s) in place, each under its note "
+                    "lock (a note busy for APO_NOTE_LOCK_WAIT_S is skipped and listed); no index "
+                    "enqueue, and a git-synced vault commits and pushes them. Re-send with confirm=true."
                 ),
                 files=len(auto),
                 counts_by_code=preview["counts_by_code"],

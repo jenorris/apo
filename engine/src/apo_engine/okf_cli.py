@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from apo_engine import okf, vaults
-from apo_engine.atomic_io import atomic_write_text
+from apo_engine.atomic_io import atomic_write_text, rewrite_note_locked
 
 DEFAULT_ROOTS = ("inbox", "projects", "areas", "resources", "archives", "system")
 RESERVED_NAMES = ("index.md", "log.md")
@@ -197,7 +197,16 @@ def fix_vault(
         if not result.stamped or result.content == content:
             continue
         if not dry_run:
-            atomic_write_text(note, result.content)
+            def _restamp(fresh: str, rel: str = rel) -> str:
+                again = okf.process_concept(vault_root=root, rel_path=rel, content=fresh)
+                return again.content if again.ok and again.stamped else fresh
+
+            outcome = rewrite_note_locked(note, content, result.content, _restamp)
+            if outcome == "busy":
+                failed.append({"path": rel, "error": "busy", "message": "note lock busy; re-run to stamp it"})
+                continue
+            if outcome == "unchanged":
+                continue
         fixed.append({"path": rel, "stamped": result.stamped})
 
     return {
@@ -665,8 +674,16 @@ def linkify_note(root: Path, path: Path) -> bool:
         new += "\n"
     if new == text:
         return False
-    atomic_write_text(path, new)
-    return True
+    return rewrite_note_locked(path, text, new, lambda fresh: _linkified(root, path, fresh)) == "written"
+
+
+def _linkified(root: Path, path: Path, text: str) -> str:
+    section = build_okf_links(root, path, text)
+    if _OKF_LINKS_RE.search(text):
+        new = _OKF_LINKS_RE.sub(lambda _m: section.rstrip() + "\n", text)
+    else:
+        new = text.rstrip() + "\n\n" + section
+    return new if new.endswith("\n") else new + "\n"
 
 
 def linkify_vault(root: Path, paths: list[Path]) -> dict[str, Any]:

@@ -35,8 +35,9 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
     "lint_fix": {
         "description": (
             "Apply every write-time auto-fix to a vault's notes in place (whitespace, block "
-            "spacing, wikilink .md, table pipes, YAML quoting). No note locks or index "
-            "enqueue; a git-synced vault commits and pushes. Stop other writers first."
+            "spacing, wikilink .md, table pipes, YAML quoting). Each note is rewritten under "
+            "its note lock (busy notes are skipped and listed); no index enqueue, and a "
+            "git-synced vault commits and pushes."
         ),
         "read_only": False,
         "destructive": True,

@@ -12,7 +12,7 @@ from typing import Any, Iterable
 
 from . import note_lint
 from . import vaults as vault_reg
-from .atomic_io import atomic_write_text
+from .atomic_io import rewrite_note_locked
 from .links import split_wikilink
 from .okf.frontmatter import set_fields
 
@@ -257,9 +257,20 @@ def hygiene_folder(
         if new_content == content:
             continue
         entry = {"path": rel, **report}
-        changed.append(entry)
         if not dry_run:
-            atomic_write_text(p, new_content)
+            def _refix(fresh: str, rel: str = rel) -> str:
+                return apply_hygiene_to_note(
+                    fresh, path=rel, vault=vault_name, vault_root=vault_root,
+                    vault_roots=vault_roots, foreign_idx_cache=foreign_idx_cache,
+                    fix_frontmatter=fix_frontmatter, fix_links=fix_links, fix_dialect=fix_dialect,
+                )[0]
+
+            outcome = rewrite_note_locked(p, content, new_content, _refix)
+            if outcome == "unchanged":
+                continue
+            if outcome == "busy":
+                entry["skipped"] = "busy"
+        changed.append(entry)
     return {
         "ok": True,
         "folder": folder_n,

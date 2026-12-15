@@ -23,6 +23,15 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Fixed
 
+- **Every vault writer takes the note lock; git sync waits for writes.**
+  `lint_fix`, hygiene, `okf fix`/`linkify` and contract migrate wrote with no
+  lock and could overwrite an agent's edit. They now rewrite each note under its
+  lock, re-fix from current text if it changed, and skip a note still busy after
+  `APO_NOTE_LOCK_WAIT_S`. Git sync's merge, rebase and commit hold every note
+  lock (`APO_SYNC_LOCK_WAIT_S`, then `busy` and a retry), roll back crashed
+  move transactions first, and never commit engine staging files. This also
+  serializes sync across the watcher and MCP processes (review finding 13).
+
 - **1.0 surface fixes from the 2026-12-15 review.** The vault CLI refuses to
   write when a read reply has no `modified` (a 0.45 engine), instead of writing
   unguarded. `apo_admin lint_fix` refuses a `read_only` vault. `patch_table

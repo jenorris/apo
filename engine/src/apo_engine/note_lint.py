@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable, Literal
 
 from . import vaults as vault_reg
-from .atomic_io import atomic_write_text
+from .atomic_io import atomic_write_text, rewrite_note_locked
 from .links import split_wikilink
 
 Remediation = Literal["auto", "llm", "human"]
@@ -1468,6 +1468,7 @@ def lint_folder(
         except Exception:
             vault_roots = None
     all_flaws: list[dict[str, Any]] = []
+    skipped_busy: list[str] = []
     paths: list[Path] = []
     for pat in ("*.md", "*.yaml", "*.yml"):
         paths.extend(sorted(base.rglob(pat)))
@@ -1501,8 +1502,17 @@ def lint_folder(
             auto_fix=fix,
         )
         if fix and new_content != content:
+            def _refix(fresh: str, rel: str = rel) -> str:
+                return lint_note(
+                    fresh, path=rel, vault_root=vault_root, vault=vault_name,
+                    include_links=include_links, include_usage=True, include_format=True,
+                    wiki_index=wiki_index, vault_roots=vault_roots,
+                    foreign_idx_cache=foreign_idx_cache, known_skills=known_skills, auto_fix=True,
+                )[0]
+
             try:
-                atomic_write_text(p, new_content)
+                if rewrite_note_locked(p, content, new_content, _refix) == "busy":
+                    skipped_busy.append(rel)
             except OSError:
                 pass
         all_flaws.extend(note_flaws)
@@ -1527,6 +1537,8 @@ def lint_folder(
         "folder": folder_n,
         "source": "note_lint",
     }
+    if skipped_busy:  # an agent held the note past APO_NOTE_LOCK_WAIT_S; re-run to fix it
+        out["skipped_busy"] = skipped_busy
     return out
 
 
