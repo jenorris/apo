@@ -304,7 +304,8 @@ def vault_op(
             )
         key = (vault or "").strip()
         try:
-            b = _binding(key) if key else _binding("")
+            # fix=true rewrites files: honour a read_only mount like every mutator.
+            b = _binding(key, write=bool(fix))
         except OpsError as e:
             return _err(error=e.code, message=e.message)
         if limit is not None and limit < 0:

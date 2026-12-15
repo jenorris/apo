@@ -37,5 +37,32 @@ class AdminCapabilitiesTest(unittest.TestCase):
         self.assertNotIn("reindex_deferred", apo_admin.ADMIN_NAMES)
 
 
+
+class LintFixReadOnlyTest(unittest.TestCase):
+    """lint fix=true honours a read_only mount, like every other mutator."""
+
+    def test_fix_on_read_only_vault_is_refused_and_files_untouched(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from apo_engine import ops_common, vaults
+        from apo_engine.ops_vault import vault_op
+
+        tmp = Path(tempfile.mkdtemp(prefix="apo-ro-lint-"))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        root = tmp / "ro"
+        root.mkdir()
+        note = root / "n.md"
+        note.write_text("---\ntitle: n\n---\n\nbody   \n", encoding="utf-8")
+        before = note.read_bytes()
+        binding = vaults.VaultBinding("ro", root, tmp / "ro.db", "ro", read_only=True)
+        with mock.patch.object(ops_common.vaults, "load_bindings", return_value=("ro", {"ro": binding})):
+            out = vault_op("lint", vault="ro", fix=True, confirm=True, _route="admin")
+        self.assertFalse(out.get("ok"), out)
+        self.assertEqual(out.get("error"), "read_only_vault")
+        self.assertEqual(note.read_bytes(), before)
+
 if __name__ == "__main__":
     unittest.main()
