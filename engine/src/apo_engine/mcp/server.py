@@ -670,11 +670,13 @@ async def move_note(
     dst: Annotated[str, Field(description="New path, same vault.")],
     overwrite: Annotated[bool, Field(description="Replace a note at dst.")] = False,
     expected_modified: Annotated[float | None, Field(description="src modified from your last read.")] = None,
+    rewrite_links: Annotated[bool, Field(description="Rewrite links the move would break (default).")] = True,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
-    """Move or rename a note inside its vault (backlinks are not rewritten)."""
+    """Move or rename a note inside its vault. Links to it are rewritten in the same atomic change."""
     return await asyncio.to_thread(
-        apo_ops.move_note, src, dst, overwrite=overwrite, expected_modified=expected_modified, vault=vault
+        apo_ops.move_note, src, dst, overwrite=overwrite, expected_modified=expected_modified,
+        rewrite_links=rewrite_links, vault=vault,
     )
 
 

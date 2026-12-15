@@ -97,16 +97,49 @@ def extract_links(
     known_vaults: frozenset[str] | None = None,
 ) -> list[Link]:
     """All outbound links of one note. ``body=False`` for YAML notes (fields only)."""
+    spans = extract_link_spans(
+        rel, text, frontmatter, link_fields=link_fields, body=body, known_vaults=known_vaults
+    )
+    return [link for link, _ in spans][:MAX_LINKS_PER_FILE]
+
+
+@dataclass(frozen=True)
+class LinkSpan:
+    """Where a link's target text sits, so a rewriter can replace exactly it.
+
+    Body links: ``line_index`` (0-based, ``str.splitlines`` numbering) and the
+    ``start``/``end`` columns of the wikilink inner text or the markdown href.
+    Field links: ``field`` and the ``raw`` string value as written in YAML.
+    """
+
+    form: str  # wikilink | md_link | field
+    line_index: int = -1
+    start: int = -1
+    end: int = -1
+    field: str = ""
+    raw: str = ""
+    embed: bool = False
+
+
+def extract_link_spans(
+    rel: str,
+    text: str,
+    frontmatter: dict | None,
+    *,
+    link_fields: Iterable[tuple[str, str]] = DEFAULT_LINK_FIELDS,
+    body: bool = True,
+    known_vaults: frozenset[str] | None = None,
+) -> list[tuple[Link, LinkSpan]]:
+    """:func:`extract_links` plus each link's location (same links, same order)."""
     src_dir = posixpath.dirname(rel.replace("\\", "/"))
-    out: list[Link] = []
-    fm_end = 0
+    out: list[tuple[Link, LinkSpan]] = []
     if body:
         lines = text.splitlines()
         fm_end = _frontmatter_end(lines)
         out.extend(_body_links(lines, fm_end, src_dir, known_vaults))
     if frontmatter:
         out.extend(_field_links(text, frontmatter, link_fields, src_dir, known_vaults))
-    return out[:MAX_LINKS_PER_FILE]
+    return out
 
 
 def _frontmatter_end(lines: list[str]) -> int:
@@ -121,7 +154,7 @@ def _frontmatter_end(lines: list[str]) -> int:
 
 def _body_links(
     lines: list[str], start: int, src_dir: str, known_vaults: frozenset[str] | None
-) -> Iterable[Link]:
+) -> Iterable[tuple[Link, LinkSpan]]:
     fence: str | None = None
     for idx in range(start, len(lines)):
         line = lines[idx]
@@ -139,16 +172,17 @@ def _body_links(
         snippet = line.strip()[:200]
         lineno = idx + 1
         for w in _WIKILINK.finditer(scan):
-            link = _wikilink(w.group(1), "wikilink", lineno, snippet, known_vaults)
+            inner = line[w.start(1):w.end(1)]
+            link = _wikilink(inner, "wikilink", lineno, snippet, known_vaults)
             if link is not None:
-                yield link
+                yield link, LinkSpan("wikilink", idx, w.start(1), w.end(1), embed=w.group(0).startswith("!"))
         for md in _MD_LINK.finditer(scan):
-            href = md.group(1)
+            href = line[md.start(1):md.end(1)]
             if href.startswith("<") and href.endswith(">"):
                 href = href[1:-1]
             link = _href_link(href, "md_link", lineno, snippet, src_dir, body=True)
             if link is not None:
-                yield link
+                yield link, LinkSpan("md_link", idx, md.start(1), md.end(1))
 
 
 def split_wikilink(inner: str) -> tuple[str, str, str]:
@@ -226,7 +260,7 @@ def _field_links(
     link_fields: Iterable[tuple[str, str]],
     src_dir: str,
     known_vaults: frozenset[str] | None,
-) -> Iterable[Link]:
+) -> Iterable[tuple[Link, LinkSpan]]:
     for field, kind in link_fields:
         values = _flatten(fm_path.resolve_values(frontmatter, field))
         if not values:
@@ -248,7 +282,7 @@ def _field_links(
             else:
                 link = _wikilink(value, kind, line, snippet, known_vaults)
             if link is not None:
-                yield link
+                yield link, LinkSpan("field", field=field, raw=value)
 
 
 def _flatten(values: list[Any]) -> list[Any]:

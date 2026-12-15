@@ -150,6 +150,20 @@ What changes for each caller, and what to do about it. Release notes are in
   ran table ops strict). `strict=false` now applies the rows that succeed and
   reports `partial`, as `patch_note` does.
 - Warnings joined in one reply use ` | ` throughout (the watcher tip used `; `).
+- **D14 Links follow moves.** `move_note` rewrites every in-vault link the
+  move would break or retarget: wikilinks by path, relative Markdown links,
+  link fields in frontmatter and YAML notes, and the moved note's own relative
+  links. A link that still resolves (for example `[[name]]` after a folder
+  move) is left as written; `#heading`, `|alias`, `\|` in tables, `!` embeds,
+  `%20` and `<…>` are kept. If the move makes a name ambiguous, those links get
+  the full path. The note, its history sidecar and every rewritten note change
+  in one transaction: on any failure nothing changes (`io_error`), and a crash
+  is rolled back by the next move or watcher start. If a link cannot be
+  rewritten safely the move is refused (`link_rewrite_failed`, with
+  `problems`). The reply adds `links_rewritten: [{path, links}]` (omitted when
+  none), `links_retargeted` (with `overwrite=true`, links that named the
+  replaced note) and `links_not_rewritten` (links from other vaults). Pass
+  `rewrite_links=false` for the 0.45 behaviour.
 - **Vault-scoped tokens** (`apo_vaults` claim) can call `move_note` and
   `delete_note`; `src`, `dst` and `path` prefixes are checked against the token's
   vaults. 0.45 scoped clients moved notes with the `place` op, which D3 removed.
@@ -168,7 +182,7 @@ What changes for each caller, and what to do about it. Release notes are in
 
 | Old | New (available in 0.45) |
 |---|---|
-| `patch_note(ops=[{op: place, src, dst}])` (in-vault move) | `move_note(src, dst, overwrite?, expected_modified?)` |
+| `patch_note(ops=[{op: place, src, dst}])` (in-vault move) | `move_note(src, dst, overwrite?, expected_modified?, rewrite_links?)` |
 | `place` with a host file or another vault | `apo_admin invoke import_note` (`confirm=true`) |
 | `apo_admin invoke delete_note` | `delete_note(path, expected_modified?)` |
 | `vault(action=lint, fix=true, confirm=true)` | `apo_admin invoke lint_fix` (`confirm=true`) |

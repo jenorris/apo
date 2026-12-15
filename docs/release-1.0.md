@@ -26,6 +26,7 @@ see **Soak coverage**.
 | Reply keys (2026-12-11) | One name per concept: `bytes` (file size), `modified` (float epoch; the write guard is `expected_modified`), `tip` (all advice), `op_index` on result rows, `bad_request` for a malformed argument (specific codes such as `bad_path`, `bad_vault`, `bad_name` remain where they name the fix). No dual-emit |
 | Duplicate surface (2026-12-11) | 1.0 ships with the new surface only, no deprecation: `backlinks` (use `graph_neighbors(direction="in")`), the `append`/`prepend`/`append_eof` patch ops (use `append_note`) and the `target` alias are removed |
 | Error channel (2026-12-11) | Retired tool names, schema validation failures and the `call_more` guard stay protocol-level `ToolError`s (text), not `{ok:false}` replies |
+| D14 Links follow moves (2026-12-15) | `move_note` rewrites every in-vault link a move would break or retarget, on by default (`rewrite_links=false` opts out); the reply lists each note changed. A link that still resolves to the moved note is left as written. If the move makes a name ambiguous, those links get the full path; `#heading`, `\|alias` and `!` embeds are kept. Referrers are re-read and re-parsed under the note locks, never edited from index line numbers alone. The note, its sidecar and every referrer change in **one transaction**: staged, journaled under `~/.apo`, then applied; a failure rolls every file back, and a crash is rolled back on the next move or watcher start. Cross-vault and cross-repo links are reported, not rewritten |
 
 ## Soak coverage
 
@@ -96,8 +97,8 @@ D0 setup · D1 strict default (M4) · D2 refuse blind overwrite (M4) · D3 remov
 from MCP (M5, M6) · D4 `vault` read-only, remove `apo_admin delete_note` (M5, M6) ·
 D5 remove tool aliases (M11) · D6a reply renames (M2, M10) · D6b reply omissions ·
 D7 `isError` on refusals · D8 body-only `replace_text`, `history` refusal (M7, M11) ·
-D9 remove `memory_status`, `memory://`, env aliases, `cli_apo` (M6, M11) · D10
-`release/1.0`, rc.1.
+D9 remove `memory_status`, `memory://`, env aliases, `cli_apo` (M6, M11) · D14
+links follow moves (one transaction) · D10 `release/1.0`, rc.1.
 
 ## Deprecation timeline
 

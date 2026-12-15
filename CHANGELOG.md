@@ -60,6 +60,15 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **Links follow moves (D14).** `move_note` rewrites every in-vault link the
+  move would break or retarget, including the moved note's own relative links
+  and frontmatter link fields, and leaves links that still resolve as written.
+  The note, its sidecar and all rewritten notes change in one journaled
+  transaction (`note_txn`): a failure restores every file, and a crash is rolled
+  back on the next move or watcher start. A link it cannot rewrite safely
+  refuses the move (`link_rewrite_failed`). `rewrite_links=false` opts out. On a
+  3,200-note vault, a move that rewrites 640 links takes about one second.
+
 - **History milestones link to git.** In git mode `history(path)` adds
   `commit_after` to each milestone: the note's first commit at or after its date,
   for `read_note(path, ref=…)`. `history migrate` sets `git_anchor` on imported

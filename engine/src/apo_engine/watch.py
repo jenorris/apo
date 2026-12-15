@@ -363,6 +363,11 @@ def run_watch(
             "another apo-engine watch holds %s; exiting", watch_lock_path()
         )
         raise SystemExit(0)
+    # A move that crashed mid-transaction left a journal: roll it back before indexing.
+    from apo_engine import note_txn
+
+    for row in note_txn.recover():
+        logger.warning("note transaction recovery: %s", row)
     hook_factories = (*hook_factories, *watch_hooks.load_entry_point_factories())
 
     _default, bindings = vaults.load_bindings()
