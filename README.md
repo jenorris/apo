@@ -292,6 +292,7 @@ Minimum to boot: set `APO_NOTES_ROOT` (and usually `APO_INDEX`) in `.env`.
 | `APO_NOTES_ROOT` | (required) | Absolute path to the vault root |
 | `APO_INDEX` | `engine/index.db` | sqlite-vec database path — recommend `~/.apo/index.db` (survives clean checkouts; multi-vault defaults there) |
 | `APO_RUNTIME_COLLECTION` | `notes_global` | Deferred-queue / runtime namespace |
+| `APO_SURFACE` | `apo` | Author recorded on history milestones (the MCP server sets `mcp`, the CLIs `cli`) |
 | `APO_DEFERRED_DIR` | `~/.apo` | Runtime dir for queues + tool metrics (tests/sandboxes override) |
 | `APO_TOOL_METRICS` | `1` | Record MCP tool-use events in `~/.apo/metrics.sqlite` (SQLite, WAL) (`0`/`false`/`no`/`off` disables) |
 | `APO_WATCH_EVENTS` | `1` | `apo-engine watch` uses filesystem events (`0`/`false`/`no`/`off` falls back to poll-only) |

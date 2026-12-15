@@ -1,9 +1,10 @@
-# Watcher scheduler separation — design note (proposal, not implemented)
+# Watcher scheduler separation — design note (implemented)
 
-**Status:** proposal for review. No code changed as part of this note — the watcher is a
-currently-running production daemon (see `docs/index-concurrency.md`: it's the **sole**
-`index.db` writer) and this is exactly the kind of change that shouldn't land without the maintainer
-picking the direction first.
+**Status (2026-12-15):** implemented. `engine/src/apo_engine/watch_hooks.py` runs each
+peripheral hook (git sync, desk reprojection, `apo.watch_hooks` plugins) on its own daemon
+worker (`HookWorker`, coalescing triggers), with health in `watch_health.py`. One job is still
+inline on the writer loop: `vault_project.maybe_reproject` when contract files change
+(`watch.py`, the `contracts_changed` branch). The rest of this note is the original proposal.
 
 ## Problem
 
@@ -92,6 +93,6 @@ work is confirmed done in that worktree.
 per hook (`git_sync`, `desk_reproject`, and any plugin hook) in a small per-vault
 `.apo/watch-hooks.json`, read by `core.index_health()` (`hooks` field + `hook_error:*` /
 `hook_stale:*` flags) and printed by `apo-engine doctor`. The thread-per-hook scheduler above
-(direction 1–3) was **not** built — reviewed and rejected as overbuilt for a solo-maintainer loop
+was at first **not** built (it later was; see the status at the top) — reviewed and rejected as overbuilt for a solo-maintainer loop
 whose peripheral calls are already either subprocess-timeout-bounded (`git_sync`) or cheap local
 I/O; a stall is now visible instead of invisible, which was the actual ask.
