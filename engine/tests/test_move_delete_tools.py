@@ -16,7 +16,8 @@ class MoveDeleteToolsTest(unittest.TestCase):
     def test_registered_with_the_right_annotations(self):
         _mod, tools = _list_tools_lean(collection="move_delete_tools")
         by = {t.name: t for t in tools}
-        self.assertFalse(by["move_note"].annotations.destructiveHint)
+        # overwrite=true replaces dst unseen, so move_note is destructive too.
+        self.assertTrue(by["move_note"].annotations.destructiveHint)
         self.assertTrue(by["delete_note"].annotations.destructiveHint)
         self.assertEqual(set(by["move_note"].parameters["required"]), {"src", "dst"})
 

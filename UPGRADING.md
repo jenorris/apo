@@ -196,8 +196,10 @@ default-valued keys: D6b above.
 
 ### Host configuration
 
-- Allow-lists: add `move_note` if you want it auto-approved. Never auto-allow
-  `delete_note`, `vault` (until 1.0), or `apo_admin`.
+- Allow-lists: never auto-allow `move_note`, `delete_note`, `vault` (until
+  1.0), or `apo_admin`. `move_note` is annotated destructive: `overwrite=true`
+  replaces the note at `dst` and its history sidecar, and only `src` is
+  checked against `expected_modified`.
 - After any upgrade with schema changes, fully quit and reopen MCP hosts.
 - Optional, new in 1.0: register everyday agents and small models with
   `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`). It lists 7 tools (including

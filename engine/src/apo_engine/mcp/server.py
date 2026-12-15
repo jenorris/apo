@@ -662,7 +662,9 @@ async def patch_note(
     )
 
 
-@mcp.tool(annotations=_WRITE)
+# Destructive: overwrite=true replaces the note at dst (and its history sidecar)
+# with no proof the caller read it.
+@mcp.tool(annotations=_MUTATE)
 async def move_note(
     src: str,
     dst: Annotated[str, Field(description="New path, same vault.")],
