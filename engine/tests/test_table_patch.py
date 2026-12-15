@@ -196,12 +196,16 @@ class TablePatchTest(unittest.TestCase):
     def test_strict_false_applies_the_rest(self):
         good = {"op": "append_row", "row": {"Date": "2026-08-01", "Mileage": "116000", "Service": "Tires"}}
         bad = {"op": "append_row", "row": {"Date": "2026-08-02", "Bogus": "x"}}
-        strict = ops.patch_note("maint.md", [bad, good])
+        strict = ops.patch_note("maint.md", [good, bad])
         self.assertFalse(strict["ok"])
+        self.assertEqual([r["status"] for r in strict["results"]], ["rolled_back", "error"])
         self.assertNotIn("Tires", (self.vault / "maint.md").read_text())
         loose = ops.patch_note("maint.md", [bad, good], strict=False)
-        self.assertFalse(loose["ok"], loose)
+        # The file changed, so this is not a refusal (no isError), as patch_note partial.
+        self.assertTrue(loose["ok"], loose)
         self.assertTrue(loose["partial"] and loose["applied"] == 1, loose)
+        self.assertEqual(loose["first_error"]["code"], "unknown_column")
+        self.assertEqual(loose["op_index"], 0)
         self.assertIn("Tires", (self.vault / "maint.md").read_text())
 
     def test_append_row_unknown_column_rejected(self):

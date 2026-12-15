@@ -1044,6 +1044,10 @@ def _apply_table_ops(
                  **e.extra}
             )
             if strict:
+                # Nothing was written: rows that applied in memory were undone too.
+                for r in results:
+                    if r.get("status") == "ok":
+                        r["status"] = "rolled_back"
                 return _err(
                     path=rel, applied=0, results=results, error=e.code,
                     message=e.message, suggestions=e.suggestions or None, **e.extra,
@@ -1078,7 +1082,9 @@ def _apply_table_ops(
 
     failed = sum(1 for r in results if r["status"] == "error")
     out = {
-        "ok": failed == 0,
+        # The file was written: a partial apply is ok=true (as patch_note), not a
+        # refusal, so hosts do not show isError and agents do not retry the rows.
+        "ok": True,
         "path": rel,
         "applied": applied,
         "failed": failed,
@@ -1091,6 +1097,15 @@ def _apply_table_ops(
     }
     if hist_warn:
         out["warning"] = _join_warning(out, hist_warn)
+    if failed:
+        first = next(r for r in results if r["status"] == "error")
+        out["warning"] = _join_warning(out, (
+            f"partial patch: {failed} of {len(results)} table op(s) failed and were not "
+            "applied (strict=false); see first_error / results[]."
+        ))
+        out["first_error"] = {"code": first.get("code") or "table_op_failed",
+                              "message": first.get("message") or "table op failed"}
+        out["op_index"] = first["op_index"]
     out = _finalize_write(out, vault=b.name, path=rel, expected_modified=expected_modified, content=new_content)
     return _attach_tip(
         out,
