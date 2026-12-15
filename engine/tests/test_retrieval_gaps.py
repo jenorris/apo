@@ -33,20 +33,20 @@ class RetrievalGapsTest(unittest.TestCase):
         self.vault = self.tmp / "vault"
         threads = self.vault / "areas" / "threads"
         threads.mkdir(parents=True)
-        (threads / "itops-713-rippling-stripe-scim.md").write_text(
-            "---\ntitle: ITOPS-713 Rippling SCIM\nokf_type: Thread\n---\n\n# ITOPS-713\n\nscim stripe rippling integration\n",
+        (threads / "ops-713-directory-billing-scim.md").write_text(
+            "---\ntitle: OPS-713 Directory SCIM\nokf_type: Thread\n---\n\n# OPS-713\n\nscim billing directory integration\n",
             encoding="utf-8",
         )
-        (threads / "core-api-rippling-scim.md").write_text(
-            "---\ntitle: Core API Rippling SCIM\n---\n\n# Core API\n\nscim rippling feasibility\n",
+        (threads / "core-svc-directory-scim.md").write_text(
+            "---\ntitle: Core Service Directory SCIM\n---\n\n# Core Service\n\nscim directory feasibility\n",
             encoding="utf-8",
         )
         (threads / "apo-qmd-retrieval-pilot.md").write_text(
-            "---\ntitle: Pilot\n---\n\n# Pilot\n\n| Query | Expected |\n| itops 713 | itops-713-rippling-stripe-scim.md |\n",
+            "---\ntitle: Pilot\n---\n\n# Pilot\n\n| Query | Expected |\n| ops 713 | ops-713-directory-billing-scim.md |\n",
             encoding="utf-8",
         )
-        (threads / "dv-2295-frontend-bundle-bloat.md").write_text(
-            "---\ntitle: DV-2295 bundle\n---\n\n# DV-2295\n\nfrontend bundle bloat ticket\n",
+        (threads / "web-2295-frontend-bundle-bloat.md").write_text(
+            "---\ntitle: WEB-2295 bundle\n---\n\n# WEB-2295\n\nfrontend bundle bloat ticket\n",
             encoding="utf-8",
         )
         (threads / "github-pr-review-queue.md").write_text(
@@ -84,18 +84,18 @@ class RetrievalGapsTest(unittest.TestCase):
 
     def test_slug_boost_ranks_ticket_thread_first(self):
         out = ops.search(
-            "itops 713 rippling stripe scim integration",
+            "ops 713 directory billing scim integration",
             folder="areas/threads",
             hybrid=False,
             limit=5,
         )
         self.assertTrue(out["ok"])
         tops = [r["path"] for r in out["results"]]
-        self.assertEqual(tops[0], "areas/threads/itops-713-rippling-stripe-scim.md")
+        self.assertEqual(tops[0], "areas/threads/ops-713-directory-billing-scim.md")
 
     def test_explain_and_path_context_on_hits(self):
         out = ops.search(
-            "itops 713 rippling stripe scim",
+            "ops 713 directory billing scim",
             folder="areas/threads",
             hybrid=False,
             limit=3,
@@ -112,21 +112,21 @@ class RetrievalGapsTest(unittest.TestCase):
         )
 
     def test_graph_neighbors_out_and_in(self):
-        target = self.vault / "areas" / "threads" / "core-api-rippling-scim.md"
+        target = self.vault / "areas" / "threads" / "core-svc-directory-scim.md"
         target.write_text(
             target.read_text(encoding="utf-8")
-            + "\nSee also [[areas/threads/itops-713-rippling-stripe-scim]].\n",
+            + "\nSee also [[areas/threads/ops-713-directory-billing-scim]].\n",
             encoding="utf-8",
         )
         core.index_files([target], verbose=False)
         out = ops.graph_neighbors(
-            "areas/threads/core-api-rippling-scim.md",
+            "areas/threads/core-svc-directory-scim.md",
             depth=1,
             direction="both",
         )
         self.assertTrue(out["ok"])
         tos = {e["to"] for e in out["edges"]}
-        self.assertIn("areas/threads/itops-713-rippling-stripe-scim.md", tos)
+        self.assertIn("areas/threads/ops-713-directory-billing-scim.md", tos)
 
     def test_build_path_context_tree(self):
         tree = vaults.build_path_context(
@@ -154,10 +154,10 @@ class RetrievalGapsTest(unittest.TestCase):
         with mock.patch.object(
             core,
             "expand_query",
-            return_value=[{"type": "lex", "query": "itops 713 rippling stripe scim"}],
+            return_value=[{"type": "lex", "query": "ops 713 directory billing scim"}],
         ):
             out = ops.search(
-                "itops 713 rippling stripe scim",
+                "ops 713 directory billing scim",
                 folder="areas/threads",
                 expand=True,
                 hybrid=False,
@@ -165,17 +165,17 @@ class RetrievalGapsTest(unittest.TestCase):
             )
         self.assertTrue(out["ok"])
         tops = [r["path"] for r in out["results"]]
-        self.assertEqual(tops[0], "areas/threads/itops-713-rippling-stripe-scim.md")
+        self.assertEqual(tops[0], "areas/threads/ops-713-directory-billing-scim.md")
 
     def test_search_expanded_threads_exclude_glob(self):
         """expand=true must honor exclude= on lex/vec sub-queries, not post-filter only."""
         with mock.patch.object(
             core,
             "expand_query",
-            return_value=[{"type": "lex", "query": "itops 713 rippling stripe scim"}],
+            return_value=[{"type": "lex", "query": "ops 713 directory billing scim"}],
         ):
             out = ops.search(
-                "itops 713 rippling stripe scim",
+                "ops 713 directory billing scim",
                 folder="areas/threads",
                 expand=True,
                 hybrid=False,
@@ -185,7 +185,7 @@ class RetrievalGapsTest(unittest.TestCase):
         self.assertTrue(out["ok"])
         tops = [r["path"] for r in out["results"]]
         self.assertNotIn("areas/threads/apo-qmd-retrieval-pilot.md", tops)
-        self.assertEqual(tops[0], "areas/threads/itops-713-rippling-stripe-scim.md")
+        self.assertEqual(tops[0], "areas/threads/ops-713-directory-billing-scim.md")
 
     def test_github_review_queue_beats_octocat_open_prs(self):
         out = ops.search(
@@ -205,9 +205,9 @@ class RetrievalGapsTest(unittest.TestCase):
         fixture = self.tmp / "search-eval-mini.yaml"
         fixture.write_text(
             "k: 5\nqueries:\n"
-            '  - query: "itops 713 rippling stripe scim integration"\n'
+            '  - query: "ops 713 directory billing scim integration"\n'
             '    folder: areas/threads\n'
-            '    expect: ["areas/threads/itops-713-rippling-stripe-scim.md"]\n'
+            '    expect: ["areas/threads/ops-713-directory-billing-scim.md"]\n'
             '  - query: "github pull request review queue routing"\n'
             '    folder: areas/threads\n'
             '    expect: ["areas/threads/github-pr-review-queue.md"]\n',

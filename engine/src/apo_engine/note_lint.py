@@ -981,11 +981,9 @@ def resolve_foreign_wikilink(
         return None
     if foreign_idx_cache is None:
         foreign_idx_cache = {}
-    key = raw_target.replace("\\", "/").strip().lower()
-    is_system = key.startswith("system/")
+    # Only a match in exactly one sibling vault counts, so search order cannot
+    # change the answer (a hard-coded operator vault used to be tried first).
     vault_ids = sorted(vault_roots.keys())
-    if is_system and "atlas" in vault_roots and "atlas" != current_vault:
-        vault_ids = ["atlas"] + [v for v in vault_ids if v != "atlas"]
     matches: list[tuple[str, str]] = []
     for vid in vault_ids:
         if vid == current_vault:

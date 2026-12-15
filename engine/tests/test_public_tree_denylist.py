@@ -26,6 +26,10 @@ TOKENS = (
     "markel",
     "allianz",
     "starrez",
+    "itops",
+    "rippling",
+    "wazuh",
+    "nightwatch",
 )
 
 

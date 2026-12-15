@@ -1996,7 +1996,7 @@ fallback when folder exclude empties the hit pool.
 
 ### Changed
 
-- Thread eval queries: disambiguate nightwatch + soc2 labels (avoid generic ``thread`` token).
+- Thread eval queries: disambiguate monitoring + audit labels (avoid generic ``thread`` token).
 
 ## [0.26.5] — 2026-08-31
 
@@ -2046,8 +2046,8 @@ wikilink resolution. Thread eval fixture (12 queries) now **hit@5 91.7%**, **MRR
 ### Added
 
 - **`docs/examples/search-eval-threads.example.yaml`** — 12 labeled thread queries for
-  `apo-engine search-eval`; nightwatch expect fixed to
-  `plat-790-nightwatch-request-context.md`.
+  `apo-engine search-eval`; monitoring expect fixed to
+  the thread's current path.
 - **1-hop neighbor promotion** — notes linked to top slug/ticket hits get a modest rank
   boost in `search()` and `search_expanded()` via `_neighbor_paths_for` /
   `_neighbor_rank_boost`.
@@ -2092,7 +2092,7 @@ wiki-link graph traversal, and ticket/slug recall boosts measured on the
 ### Changed
 
 - **`core.search()` post-fusion boosts** — ticket/slug filename match
-  (`itops-713`, `dv-2295`, `plat-787`, …), eval-artifact `table_row` demotion
+  (ticket ids such as `ops-713`, `web-2295`, …), eval-artifact `table_row` demotion
   (e.g. `apo-qmd-retrieval-pilot.md` history tables no longer outrank ticket threads),
   modest backlink-count boost; re-sort after all multipliers.
 - **MCP tool count 12 → 13** (`graph_neighbors`); schema char budget ceiling raised

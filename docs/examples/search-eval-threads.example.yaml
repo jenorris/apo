@@ -1,134 +1,44 @@
 # Thread recall eval — copy outside the repo (e.g. ~/.apo/search-eval-threads.yaml)
+# and replace these synthetic queries with ones from your own vault.
 # Run: APO_VAULT_PATHS=~/Notes/Work APO_DEFAULT_VAULT=work \
 #        just search-eval --file ~/.apo/search-eval-threads.yaml
 #
-# Labeled queries for areas/threads ticket/slug recall (~30-query set). Paths are vault-relative.
-# CI gate: engine/tests/test_retrieval_gaps.py::RetrievalGapsTest::test_thread_eval_fixture_hit_rate
+# Labeled queries for areas/threads ticket/slug recall. Paths are vault-relative.
+# Every ticket id, product and path below is invented.
+# CI gate (mini corpus): engine/tests/test_retrieval_gaps.py::RetrievalGapsTest::test_thread_eval_fixture_hit_rate
 
 vault: work
 k: 5
 
 queries:
-  - query: "itops 713 rippling stripe scim integration"
+  - query: "ops 713 directory billing scim integration"
     folder: areas/threads
-    expect: ["areas/threads/itops-713-rippling-stripe-scim.md"]
+    expect: ["areas/threads/ops-713-directory-billing-scim.md"]
 
-  - query: "plat 787 pci audit 2026 thread"
+  - query: "sec 787 annual audit 2026 thread"
     folder: areas/threads
-    expect: ["areas/threads/plat-787-pci-audit-2026.md"]
+    expect: ["areas/threads/sec-787-annual-audit-2026.md"]
 
-  - query: "dv 2295 frontend bundle bloat ticket"
+  - query: "web 2295 frontend bundle bloat ticket"
     folder: areas/threads
-    expect: ["areas/threads/dv-2295-frontend-bundle-bloat.md"]
+    expect: ["areas/threads/web-2295-frontend-bundle-bloat.md"]
 
-  - query: "nightwatch quota sampling plat 790"
+  - query: "monitoring quota sampling eng 790"
     folder: areas/threads
-    expect: ["areas/threads/plat-790-nightwatch-request-context.md"]
+    expect: ["areas/threads/eng-790-monitoring-request-context.md"]
 
-  - query: "plat 790 nightwatch request context"
+  - query: "ops 716 endpoint agent reenroll"
     folder: areas/threads
-    expect: ["areas/threads/plat-790-nightwatch-request-context.md"]
+    expect: ["areas/threads/ops-716-endpoint-agent-reenroll.md"]
 
-  - query: "itops 716 wazuh agent reenroll"
+  - query: "web 2213 legacy form strangler"
     folder: areas/threads
-    expect: ["areas/threads/itops-716-wazuh-agent-reenroll.md"]
+    expect: ["areas/threads/web-2213-legacy-form-strangler.md"]
 
-  - query: "dv 2213 registrar school strangler"
+  - query: "warehouse mfa enforcement example corp"
     folder: areas/threads
-    expect: ["areas/threads/dv-2213-registrar-school-strangler.md"]
-
-  - query: "snowflake mfa enforcement acme"
-    folder: areas/threads
-    expect: ["areas/threads/snowflake-mfa-enforcement.md"]
-
-  - query: "mosyle apple push certificate renewal"
-    folder: areas/threads
-    expect: ["areas/threads/mosyle-apple-push-cert-renewal.md"]
+    expect: ["areas/threads/warehouse-mfa-enforcement.md"]
 
   - query: "github pull request review queue routing"
     folder: areas/threads
     expect: ["areas/threads/github-pr-review-queue.md"]
-
-  - query: "core-api rippling scim feasibility"
-    folder: areas/threads
-    expect: ["areas/threads/core-api-rippling-scim.md"]
-
-  - query: "plat 995 tiktok capi integration"
-    folder: areas/threads
-    expect: ["areas/threads/plat-995-tiktok-capi.md"]
-
-  - query: "plat 980 aws email migration"
-    folder: areas/threads
-    expect: ["areas/threads/plat-980-aws-email-migration.md"]
-
-  - query: "tailscale credits renewal"
-    folder: areas/threads
-    expect: ["areas/threads/tailscale-credits-renewal.md"]
-
-  - query: "knowbe4 overdue security training"
-    folder: areas/threads
-    expect: ["areas/threads/knowbe4-overdue-training.md"]
-
-  - query: "chart acme domain migration"
-    folder: areas/threads
-    expect: ["areas/threads/chart-acme-domain-migration.md"]
-
-  - query: "soc2 investment case security 2026"
-    folder: areas/threads
-    expect: ["areas/threads/soc2-investment-case-2026.md"]
-
-  - query: "stripe carrier payment method domains"
-    folder: areas/threads
-    expect: ["areas/threads/stripe-carrier-payment-method-domains.md"]
-
-  - query: "graphify ledger pilot"
-    folder: areas/threads
-    expect: ["areas/threads/graphify-ledger-pilot.md"]
-
-  - query: "dv 2471 issuance jit acme"
-    folder: areas/threads
-    expect: ["areas/threads/dv-2471-issuance-jit-acme.md"]
-
-  - query: "core-api memory optimization plan"
-    folder: areas/acme-platform
-    expect: ["areas/acme-platform/core-api-memory-optimization-plan.md"]
-
-  - query: "indexer opentofu pre deploy testing plan"
-    folder: areas/acme-platform
-    expect: ["areas/acme-platform/indexer-opentofu-pre-deploy-testing-plan.md"]
-
-  - query: "plat 977 trivy accepted risks ngiroot tofu"
-    folder: areas/threads
-    expect: ["areas/threads/plat-977-trivy-accepted-risks.md"]
-
-  - query: "plat 1000 trivy expedite container scan pipeline"
-    folder: areas/threads
-    expect: ["areas/threads/plat-1000-trivy-expedite.md"]
-
-  - query: "usc sftp coverage insurance plat 913"
-    folder: areas/threads
-    expect: ["areas/threads/plat-913-usc-sftp-coverage-insurance.md"]
-
-  - query: "itops 726 cursor mosyle ipad deployment"
-    folder: areas/threads
-    expect: ["areas/threads/itops-726-cursor-mosyle-ipad.md"]
-
-  - query: "eks api secure access jake airbyte tailscale"
-    folder: areas/threads
-    expect: ["areas/threads/eks-api-secure-access-jake.md"]
-
-  - query: "dv 2497 charge on cancelled webhook ledger"
-    folder: areas/threads
-    expect: ["areas/threads/dv-2497-charge-on-cancelled-webhook.md"]
-
-  - query: "workbench local telemetry apo otel jaeger"
-    folder: areas/threads
-    expect: ["areas/threads/workbench-local-telemetry.md"]
-
-  - query: "app module git ref pinning per environment"
-    folder: areas/acme-platform
-    expect: ["areas/acme-platform/app-module-git-ref-pinning-plan.md"]
-
-  - query: "ledger core api merge feasibility underwriter renters"
-    folder: areas/acme-platform
-    expect: ["areas/acme-platform/ledger-core-api-merge-feasibility.md"]
