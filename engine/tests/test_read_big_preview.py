@@ -107,5 +107,35 @@ class BigPreviewTest(unittest.TestCase):
         self.assertTrue((self.vault / "log.md").read_text().rstrip().endswith("- new entry"))
 
 
+
+class SectionPreviewProofTest(BigPreviewTest):
+    """F10: a truncated section read is no write proof (heading= and chunk_hash= alike)."""
+
+    def setUp(self):
+        super().setUp()
+        big = "## Big\n\n" + "section words here. " * 2000 + "\n"
+        (self.vault / "sec.md").write_text("# Sec\n\n" + big + "\n## Small\n\nshort\n", encoding="utf-8")
+        core.index_vault(verbose=False)
+        ops._recent_touches.clear()
+
+    def _assert_no_proof(self, out):
+        self.assertTrue(out["preview_truncated"], out)
+        for key in ("modified", "content_hash", "body_hash", "frontmatter_hash"):
+            self.assertNotIn(key, out)
+        # No read record either, so later writes cannot cite this read as proof.
+        self.assertFalse([k for k in ops._recent_touches if "sec.md" in str(k)], ops._recent_touches)
+
+    def test_heading_preview_gives_no_proof(self):
+        self._assert_no_proof(ops.read_note("sec.md", heading="Big"))
+
+    def test_chunk_preview_gives_no_proof(self):
+        hit = next(r for r in ops.search("section words here", limit=10)["results"] if r["path"] == "sec.md")
+        self._assert_no_proof(ops.read_note("", chunk_hash=hit["chunk_hash"]))
+
+    def test_force_read_is_a_proof(self):
+        out = ops.read_note("sec.md", heading="Big", force=True)
+        self.assertIn("modified", out)
+        self.assertIn("content_hash", out)
+
 if __name__ == "__main__":
     unittest.main()

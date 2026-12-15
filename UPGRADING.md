@@ -82,9 +82,11 @@ What changes for each caller, and what to do about it. Release notes are in
   `tip`. It has **no `mtime` or region hashes** and does not count as a read for
   write proofs, so a partial read cannot back a `write_note` that replaces the
   note. Pass `force=true` for the whole body (as before, with `mtime` and hashes).
-  `heading=`, `chunk_hash=`, `mode=toc`, line ranges, `max_chars`, `raw` and
-  `lint=true` reads are unchanged. Do now: callers that read a large note in full
-  to rewrite it pass `force=true`.
+  The same rule covers a truncated section: a `heading=` or `chunk_hash=` read
+  that returns `preview_truncated: true` carries no `modified`, no region hashes
+  and no read record. `mode=toc`, line ranges, `max_chars`, `raw` and
+  `lint=true` reads are unchanged. Do now: callers that read a large note or
+  section in full to rewrite it pass `force=true`.
 - **Newer dated sections rank first.** When a search query names no date
   (`YYYY-MM-DD`, `YYYY-MM` or a year), hits from one note whose section titles
   start with a date, and whose score is within 80% of that note's best dated hit,

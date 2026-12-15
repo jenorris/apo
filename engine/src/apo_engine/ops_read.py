@@ -315,7 +315,14 @@ def _read_from_chunk(
         )
 
     file_text = ""
-    if full.exists():
+    if truncated and full.exists():
+        # A truncated section is no write proof (same rule as path previews):
+        # no modified, no region hashes, no read record.
+        file_text = full.read_text(encoding="utf-8")
+        if fields is not None:
+            raw_fm = core.note_frontmatter(file_text, rel)
+            _apply_read_frontmatter(out_sec, raw_fm=raw_fm, fields=fields, path_mode=False)
+    elif full.exists():
         file_text = full.read_text(encoding="utf-8")
         file_mtime = _mtime(full)
         out_sec["modified"] = file_mtime
@@ -654,6 +661,7 @@ def read_note(
                 f"section is {sec_bytes} bytes — pass force=true for the full body, "
                 "or max_chars= / start_line=/end_line= for a sub-range"
             )
+            partial = True
     elif (
         mode == "auto"
         and heading is None
@@ -685,7 +693,8 @@ def read_note(
         out["tip"] = f"{out['tip']} | {hint}" if out.get("tip") else hint
 
     if partial:
-        # A preview is no proof of the whole note: no modified, region hashes or read record.
+        # A truncated read (whole-note or section preview) proves nothing about the
+        # text it did not show: no modified, region hashes or read record.
         out.pop("modified", None)
         return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
     attach_region_hashes(out, text, heading=heading)
