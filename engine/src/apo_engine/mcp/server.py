@@ -402,9 +402,9 @@ def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     v_name = vault or str(params.get("vault") or "")
     if mode not in ("flush", "rebuild"):
         return _err(error="bad_request", message="mode must be flush or rebuild")
-    force = bool(params.get("force"))
-    wait = bool(params.get("wait"))
-    timeout = float(params.get("timeout") or 30.0)
+    force = _admin_flag(params.get("force"), "force")
+    wait = _admin_flag(params.get("wait"), "wait")
+    timeout = _admin_number(params.get("timeout"), "timeout", 30.0)
 
     out = apo_ops.reindex(vault=v_name, mode=mode, force=force, wait=wait, timeout=timeout)
     if not out.get("ok"):
@@ -428,6 +428,21 @@ def _reindex_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     return out
 
 
+def _admin_flag(value: Any, name: str) -> bool:
+    from apo_engine.apo_admin import flag
+
+    return flag(value, name)
+
+
+def _admin_number(value: Any, name: str, default: float) -> float:
+    if value is None or value == "":
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number, got {value!r}") from None
+
+
 def _status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
     del vault
     return _status_sync()
@@ -436,13 +451,13 @@ def _status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
 def _lint_fix_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     v = vault or str(params.get("vault") or "")
     return apo_ops.vault_op("lint", vault=v, folder=str(params.get("folder") or ""), fix=True, confirm=True,
-                            limit=int(params.get("limit") or 50), _route="admin")
+                            limit=int(_admin_number(params.get("limit"), "limit", 50)), _route="admin")
 
 
 def _vault_clone_admin(params: dict[str, Any], *, vault: str = "") -> dict:
     v = vault or str(params.get("vault") or "")
     return apo_ops.vault_op("clone", vault=v, to=str(params.get("to") or ""),
-                            dry_run=bool(params.get("dry_run")), confirm=True, _route="admin")
+                            dry_run=_admin_flag(params.get("dry_run"), "dry_run"), confirm=True, _route="admin")
 
 
 def _import_note_admin(params: dict[str, Any], *, vault: str = "") -> dict:
@@ -459,7 +474,7 @@ def _import_note_admin(params: dict[str, Any], *, vault: str = "") -> dict:
         return _err(error="bad_request", message="import_note copies from a host file or another vault; "
                     "to move a note inside its vault use move_note")
     fields = params.get("fields")
-    return apo_ops.place_note(src, dst, overwrite=bool(params.get("overwrite")),
+    return apo_ops.place_note(src, dst, overwrite=_admin_flag(params.get("overwrite"), "overwrite"),
                               fields=fields if isinstance(fields, dict) else None,
                               vault=vault or str(params.get("vault") or ""),
                               allow_cross_vault=":" in src and not os.path.isabs(src))

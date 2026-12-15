@@ -137,6 +137,20 @@ def _err(**kw: Any) -> dict[str, Any]:
     return {"ok": False, **kw}
 
 
+def flag(value: Any, name: str = "flag") -> bool:
+    """Parse an admin boolean parameter. ``bool("false")`` is True, so strings are read."""
+    if value is None or isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, (int, float)):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("", "0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be true or false, got {value!r}")
+
+
 def _capability_summary(name: str, meta: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": name,
@@ -151,14 +165,14 @@ def _needs_confirm(name: str, parameters: dict[str, Any]) -> bool:
     if name in ("lint_fix", "import_note"):
         return True
     if name == "vault_clone":
-        return not bool(parameters.get("dry_run"))
+        return not flag(parameters.get("dry_run"), "dry_run")
     if name == "reindex":
         mode = str(parameters.get("mode") or "flush").strip().lower()
         # mode=rebuild can run inline (a direct index.db write from this process)
         # when no watcher is live, not just when force=true — gate on the mode
         # itself rather than only on force, so an unattended agent can't trigger
         # an unconfirmed direct write via the no-watcher path.
-        if mode == "rebuild" or bool(parameters.get("force")):
+        if mode == "rebuild" or flag(parameters.get("force"), "force"):
             return True
     if name == "git_sync":
         action = str(parameters.get("action") or "status").strip().lower()
@@ -264,7 +278,7 @@ def admin_invoke(
 
     try:
         result = handler(params, vault=vault)
-    except TypeError as e:
+    except (TypeError, ValueError) as e:  # e.g. limit="abc", force="maybe"
         return _err(error="bad_parameters", message=str(e), capability=key)
     if isinstance(result, dict):
         out = dict(result)

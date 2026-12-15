@@ -64,5 +64,29 @@ class LintFixReadOnlyTest(unittest.TestCase):
         self.assertEqual(out.get("error"), "read_only_vault")
         self.assertEqual(note.read_bytes(), before)
 
+
+class AdminParameterTest(unittest.TestCase):
+    def test_string_false_is_false(self):
+        self.assertFalse(apo_admin.flag("false"))
+        self.assertFalse(apo_admin.flag("0"))
+        self.assertTrue(apo_admin.flag("true"))
+        self.assertTrue(apo_admin.flag(True))
+        with self.assertRaises(ValueError):
+            apo_admin.flag("maybe", "force")
+
+    def test_dry_run_false_string_needs_confirm(self):
+        out = apo_admin.admin_invoke("vault_clone", parameters={"to": "b", "dry_run": "false"},
+                                     confirm=False, handlers={"vault_clone": lambda p, **k: {"ok": True}})
+        self.assertEqual(out["error"], "confirm_required")
+
+    def test_bad_values_are_bad_parameters(self):
+        def handler(p, **k):
+            int(p["limit"])
+            return {"ok": True}
+
+        out = apo_admin.admin_invoke("status", parameters={"limit": "abc"}, confirm=True,
+                                     handlers={"status": handler})
+        self.assertEqual(out["error"], "bad_parameters")
+
 if __name__ == "__main__":
     unittest.main()
