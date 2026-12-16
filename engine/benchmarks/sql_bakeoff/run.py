@@ -29,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 MAX_TURNS = 16
+NUDGE = os.environ.get("BAKEOFF_NUDGE", "1") != "0"  # final turn: no tools, "answer now"
 TOOL_RESULT_CAP = 12000
 ARM_TOOLS = {
     "tools": {"read_note", "search_notes", "filter_notes", "graph_neighbors", "history", "vault"},
@@ -106,8 +107,11 @@ async def arm_tools(mod, arm: str) -> tuple[list[dict], str]:
 
 
 def _chat(url: str, model: str, messages: list, tools: list) -> dict:
-    body = json.dumps({"model": model, "messages": messages, "tools": tools, "temperature": 0.2,
-                       "max_tokens": 4096, "chat_template_kwargs": {"enable_thinking": False}}).encode()
+    payload = {"model": model, "messages": messages, "temperature": 0.2,
+               "max_tokens": 4096, "chat_template_kwargs": {"enable_thinking": False}}
+    if tools:
+        payload["tools"] = tools
+    body = json.dumps(payload).encode()
     req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", body, {"content-type": "application/json"})
     with urllib.request.urlopen(req, timeout=900) as r:
         return json.load(r)
@@ -121,13 +125,18 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
     calls, usage, answer, reply_chars = [], {"prompt": 0, "completion": 0}, "", 0
     answer_meta: dict = {}
     async with Client(mod.mcp) as client:
-        for _ in range(MAX_TURNS):
-            resp = _chat(url, model, messages, tools)
+        for turn in range(MAX_TURNS):
+            last = turn == MAX_TURNS - 1
+            if last and NUDGE:
+                answer_meta["nudged"] = True
+                messages.append({"role": "user", "content": "Out of tool calls. Answer now from what you have,"
+                                 " ending with the ANSWER: line."})
+            resp = _chat(url, model, messages, [] if (last and NUDGE) else tools)
             u = resp.get("usage") or {}
             usage["prompt"] += u.get("prompt_tokens", 0)
             usage["completion"] += u.get("completion_tokens", 0)
             msg = resp["choices"][0]["message"]
-            tcs = msg.get("tool_calls") or []
+            tcs = [] if (last and NUDGE) else (msg.get("tool_calls") or [])
             messages.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": tcs} if tcs else {})})
             if not tcs:
                 answer = re.sub(r"<think>.*?</think>", "", msg.get("content") or "", flags=re.S).strip()
