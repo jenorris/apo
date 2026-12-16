@@ -167,6 +167,8 @@ class PatchNoteSchemaTest(unittest.TestCase):
                 "types",
                 "export",
                 "grammar",
+                "query",
+                "schema",
             },
         )
 

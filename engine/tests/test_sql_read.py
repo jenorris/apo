@@ -1,0 +1,118 @@
+"""vault(action=query|schema): read-only SQL over stable views (bake-off prototype)."""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "sql_bakeoff"))
+
+
+@pytest.fixture(scope="module")
+def _built(tmp_path_factory):
+    import os
+
+    import harness
+    from apo_engine import core, embeddings, vaults
+
+    saved_env, saved = dict(os.environ), (embeddings.embed, embeddings.query_embed)
+    root = tmp_path_factory.mktemp("sqlbake")
+    try:
+        harness.setup(root)
+        cfg = os.environ["APO_VAULTS"]
+    finally:
+        os.environ.clear()
+        os.environ.update(saved_env)
+        embeddings.embed, embeddings.query_embed = saved
+        core.writer_close()
+        core.reader_close()
+    yield cfg
+    vaults.invalidate_bindings_cache()
+
+
+@pytest.fixture
+def bakeoff(_built, monkeypatch):
+    from apo_engine import vaults
+
+    monkeypatch.setenv("APO_VAULTS", _built)
+    vaults.invalidate_bindings_cache()
+    yield _built
+    vaults.invalidate_bindings_cache()
+
+
+def _q(sql, **kw):
+    from apo_engine import sql_read
+
+    return sql_read.query(sql, **kw)
+
+
+def test_views_and_join(bakeoff):
+    r = _q(
+        "SELECT DISTINCT n.title FROM notes n JOIN links l ON l.source = n.path AND l.vault = n.vault "
+        "WHERE n.okf_type='Character' AND json_extract(n.fm,'$.status')='alive' "
+        "AND json_extract(n.fm,'$.faction')='[[Red Hand]]' AND l.target='places/Harrow.md' ORDER BY 1"
+    )
+    assert r["ok"], r
+    assert [x[0] for x in r["rows"]] == ["Aria", "Garrick", "Ilsa"]
+
+
+def test_multi_vault_and_scope(bakeoff):
+    r = _q("SELECT vault, count(*) FROM notes WHERE okf_type IN ('Rule','Character') GROUP BY vault ORDER BY 1")
+    assert r["rows"] == [["campaign", 10], ["rules", 3]]
+    only = _q("SELECT DISTINCT vault FROM notes", vaults=["rules"])
+    assert only["rows"] == [["rules"]] and only["vaults"] == ["rules"]
+    assert _q("SELECT 1", vaults=["nope"])["error"] == "unknown_vault"
+
+
+def test_fts_and_milestones(bakeoff):
+    r = _q("SELECT path FROM fts WHERE q='debt' ORDER BY rank")
+    assert {x[0] for x in r["rows"]} == {"characters/Garrick.md", "characters/Tobin.md"}
+    m = _q("SELECT path, summary FROM milestones ORDER BY path")
+    assert [x[0] for x in m["rows"]] == ["characters/Brother Aldo.md", "characters/Garrick.md", "characters/Tobin.md"]
+    assert _q("SELECT * FROM fts")["error"] == "bad_request"
+
+
+def test_index_lag_reported(bakeoff):
+    r = _q("SELECT json_extract(fm,'$.status') FROM notes WHERE title='Mira'")
+    assert r["rows"] == [["alive"]]  # the index has not seen the disk edit
+    assert r["index_lag"]["campaign"]["stale"] == 1
+    assert "characters/Mira.md" in r["index_lag"]["campaign"]["examples"]
+    assert "warning" in r
+
+
+@pytest.mark.parametrize(
+    "sql,err",
+    [
+        ("DELETE FROM notes", "read_only"),
+        ("PRAGMA table_info(files)", "read_only"),
+        ("SELECT * FROM v0.files", "sql_error"),
+        ("SELECT * FROM sqlite_master", "not_allowed"),
+        ("SELECT sql FROM sqlite_temp_master", "not_allowed"),
+        ("SELECT * FROM main.notes", "sql_error"),
+        ("SELECT load_extension('x')", "not_allowed"),
+        ("SELECT 1; SELECT 2", "bad_request"),
+        ("WITH RECURSIVE r(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM r) SELECT count(*) FROM r", "timeout"),
+        ("SELECT nope FROM notes", "sql_error"),
+    ],
+)
+def test_guards(bakeoff, sql, err):
+    r = _q(sql, timeout_ms=300)
+    if err is None:
+        assert r["ok"] and not any("v0" in str(c) for c in r["rows"]) or not r["ok"]
+    else:
+        assert r["error"] == err, r
+
+
+def test_row_cap(bakeoff):
+    r = _q("SELECT path FROM chunks", limit=2)
+    assert r["row_count"] == 2 and "truncated" in r
+
+
+def test_vault_op_routes(bakeoff):
+    from apo_engine import ops_vault
+
+    s = ops_vault.vault_op("schema")
+    assert s["ok"] and "notes" in s["views"]
+    q = ops_vault.vault_op("query", sql="SELECT count(*) FROM notes", vaults=["rules"])
+    assert q["rows"] == [[3]]

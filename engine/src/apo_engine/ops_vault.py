@@ -174,6 +174,7 @@ def vault_op(
     max_nodes: int | None = 500,
     op: str = "",
     confirm: bool = False,
+    sql: str = "",
     _route: str = "vault",
 ) -> dict[str, Any]:
     """Vault management: list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | clone | export | grammar.
@@ -225,10 +226,12 @@ def vault_op(
         "clone",
         "export",
         "grammar",
+        "query",
+        "schema",
     ):
         return _err(
             error="bad_request",
-            message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|types|clone|export|grammar",
+            message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|types|clone|export|grammar|query|schema",
         )
 
     if _route == "vault" and (act == "clone" or (act == "lint" and fix)):
@@ -237,6 +240,13 @@ def vault_op(
             error="moved_to_admin",
             message=f"vault is read-only: use apo_admin(action=invoke, name={what}, confirm=true)",
         )
+
+    if act in ("query", "schema"):
+        from apo_engine import sql_read
+
+        if act == "schema":
+            return sql_read.schema(vaults=vaults)
+        return sql_read.query(sql, vaults=vaults, limit=limit)
 
     if act == "export":
         # Typed link graph as node-link JSON — see graph_export.

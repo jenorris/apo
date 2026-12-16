@@ -35,7 +35,7 @@ VAULT_ARG_TOOLS = frozenset({
     "move_note", "delete_note",
 })
 # ``vault`` tool actions whose request takes ``vaults=[...]`` rather than one vault.
-MULTI_VAULT_ACTIONS = frozenset({"list", "merge", "project"})
+MULTI_VAULT_ACTIONS = frozenset({"list", "merge", "project", "query", "schema"})
 # ``src``/``dst``: ``move_note`` takes both at top level; each may carry a prefix.
 PREFIXABLE_ARGS = ("path", "folder", "src", "dst")
 DENIED_TOOLS = frozenset({"apo_admin"})
