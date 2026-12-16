@@ -27,6 +27,55 @@ class ReadNoteGateTest(unittest.TestCase):
         self.assertFalse(is_exposed_note_rel(".apo/watch-hooks.json"))
         self.assertTrue(is_exposed_note_rel("areas/note.md"))
 
+    def test_every_dot_segment_is_refused(self):
+        from apo_engine.note_format import has_blocked_dot_segment
+
+        for rel in (
+            ".claude/settings.json",
+            ".mcp.json",
+            ".cursor/mcp.json",
+            ".vscode/tasks.json",
+            ".github/workflows/x.yml",
+            ".pre-commit-config.yaml",
+            ".obsidian/app.json",
+            "areas/.hidden/note.md",
+        ):
+            self.assertTrue(has_blocked_dot_segment(rel), rel)
+        for rel in ("areas/note.md", "a/../b.md", "./note.md", "notes/v1.2.md"):
+            self.assertFalse(has_blocked_dot_segment(rel), rel)
+
+
+class DotPathWriteTest(unittest.TestCase):
+    """Vault writes cannot plant host-tool configuration under a dot-path."""
+
+    def setUp(self):
+        import shutil
+        import tempfile
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="apo-dotw-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.vault = self.tmp / "vault"
+        self.vault.mkdir()
+        (self.vault / ".obsidian").mkdir()
+        (self.vault / ".obsidian" / "app.json").write_text("{}\n", encoding="utf-8")
+        for p in (
+            unittest.mock.patch.object(config, "NOTES_ROOT", self.vault),
+            unittest.mock.patch.object(config, "INDEX_PATH", self.tmp / "index.db"),
+            unittest.mock.patch.object(config, "COLLECTION", "dotw"),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_write_read_delete_refuse_dot_paths(self):
+        for rel in (".claude/settings.json", ".github/workflows/x.yml", ".pre-commit-config.yaml"):
+            out = ops.write_note(path=rel, content="x: 1\n")
+            self.assertFalse(out.get("ok"), rel)
+            self.assertEqual(out.get("error"), "bad_path", rel)
+            self.assertFalse((self.vault / rel).exists(), rel)
+        self.assertEqual(ops.read_note(path=".obsidian/app.json").get("error"), "bad_path")
+        self.assertFalse(ops.delete_note(path=".obsidian/app.json").get("ok"))
+        self.assertTrue((self.vault / ".obsidian" / "app.json").exists())
+
 
 class SymlinkWriteTest(unittest.TestCase):
     def test_atomic_write_refuses_symlink(self):

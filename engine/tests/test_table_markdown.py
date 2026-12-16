@@ -54,6 +54,13 @@ class TestParse(unittest.TestCase):
         t = find_tables(text.split("\n"))[0]
         self.assertEqual(t.rows[0], ["x | y", "z"])
 
+    def test_backslashes_other_than_pipe_stay_literal(self):
+        text = "| a | b |\n| --- | --- |\n| C:\\Users\\jn | \\d+\\.\\d+ |\n| x \\\\| y |\n"
+        t = find_tables(text.split("\n"))[0]
+        self.assertEqual(t.rows[0], ["C:\\Users\\jn", "\\d+\\.\\d+"])
+        # ``\\`` pairs, so the pipe after it is a separator (as in GFM).
+        self.assertEqual(t.rows[1], ["x \\\\", "y"])
+
     def test_ragged_row_padded(self):
         text = "| a | b | c |\n| --- | --- | --- |\n| 1 | 2 |\n"
         t = find_tables(text.split("\n"))[0]
@@ -67,6 +74,19 @@ class TestSerialize(unittest.TestCase):
         t2 = find_tables(gfm.split("\n"))[0]
         self.assertEqual(t2.headers, t.headers)
         self.assertEqual(t2.rows, t.rows)
+
+    def test_roundtrip_keeps_backslashes_byte_for_byte(self):
+        text = (
+            "| Path | Pattern | Link |\n"
+            "| --- | --- | --- |\n"
+            "| C:\\Users\\jn | \\d+\\.\\d+ | [[a\\|b]] |\n"
+            "| $\\frac{1}{2}$ | x \\\\ y | a \\| b |\n"
+        )
+        t = find_tables(text.split("\n"))[0]
+        gfm = records_to_gfm(t.headers, t.rows, alignments=t.alignments)
+        self.assertEqual(find_tables(gfm.split("\n"))[0].rows, t.rows)
+        for cell in ("C:\\Users\\jn", "\\d+\\.\\d+", "[[a\\|b]]", "$\\frac{1}{2}$", "a \\| b"):
+            self.assertIn(cell, gfm)
 
     def test_csv_to_gfm(self):
         gfm = csv_to_gfm("date,mileage,service\n2026-06-07,114587,Brake flush\n")

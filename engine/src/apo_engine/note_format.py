@@ -92,13 +92,18 @@ def is_note_path(path: str | Path) -> bool:
 
 
 def has_blocked_dot_segment(rel: str) -> bool:
-    """True for ``.git``, ``.env``, or ``.apo`` path segments.
+    """True when any path segment starts with a dot (``.git``, ``.env*``, ``.apo``,
+    ``.claude``, ``.github``, ``.obsidian``, ``.pre-commit-config.yaml`` …).
+
+    Dot-paths hold host-tool configuration (agent hooks, MCP servers, CI
+    workflows, git hooks) that other programs execute or trust; no Apo reader
+    needs them, so reads, writes and the index all refuse them.
 
     ``..`` is left to lexical normalization so a contract-schema alias still
     reaches the protected-control-plane check.
     """
-    parts = [p for p in rel.replace("\\", "/").split("/") if p not in ("", ".")]
-    return any(p in {".git", ".env", ENGINE_STATE_DIR} or p.startswith(".env") for p in parts)
+    parts = [p for p in rel.replace("\\", "/").split("/") if p not in ("", ".", "..")]
+    return any(p.startswith(".") for p in parts)
 
 
 def resolved_target_exposed(root: Path, path: Path) -> bool:

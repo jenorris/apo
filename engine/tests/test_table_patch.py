@@ -342,5 +342,38 @@ class ReembedReuseTest(unittest.TestCase):
         )
 
 
+class TableBackslashRoundTripTest(TablePatchTest):
+    """A row edit leaves backslashes in untouched rows byte-identical.
+
+    The fixture is unpadded because table writes normalize cell padding.
+    """
+
+    def setUp(self):
+        super().setUp()
+        (self.vault / "paths.md").write_text(
+            "## Paths\n\n"
+            "| Key | Value |\n"
+            "| --- | --- |\n"
+            "| win | C:\\Users\\jn |\n"
+            "| re | \\d+\\.\\d+ |\n"
+            "| tex | $\\alpha$ |\n",
+            encoding="utf-8",
+        )
+
+    def test_update_row_keeps_other_rows_byte_identical(self):
+        before = (self.vault / "paths.md").read_text(encoding="utf-8")
+        ops.read_note("paths.md")
+        out = ops.patch_note(
+            "paths.md",
+            [{"op": "update_cell", "row_key": "tex", "column": "Value", "value": "$\\beta$"}],
+        )
+        self.assertTrue(out["ok"], out)
+        after = (self.vault / "paths.md").read_text(encoding="utf-8")
+        self.assertIn("$\\beta$", after)
+        for line in before.splitlines():
+            if line.startswith(("| win", "| re")):
+                self.assertIn(line, after)
+
+
 if __name__ == "__main__":
     unittest.main()
