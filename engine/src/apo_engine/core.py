@@ -76,3 +76,27 @@ class _CoreFacade(ModuleType):
 
 
 sys.modules[__name__].__class__ = _CoreFacade
+
+
+def _install_fast_paths() -> None:
+    """One read-through property per known name.
+
+    A plain module attribute miss goes through CPython's failed-lookup path
+    (about 17 us) before ``__getattr__`` runs; a class property is found first
+    (about 0.1 us) and still reads the owning module on every access, so
+    patches stay visible. Names defined later fall back to ``__getattr__``.
+    """
+    own = set(globals())
+    names = set()
+    for module in _MODULES:
+        names.update(n for n in module.__dict__ if not n.startswith("__"))
+    for name in names - own:
+        module = _owner(name)
+        if module is not None:
+            setattr(_CoreFacade, name, property(lambda _self, _m=module, _n=name: getattr(_m, _n)))
+
+
+_install_fast_paths()
+for _alias, (_module, _real) in _ALIASES.items():
+    setattr(_CoreFacade, _alias, property(lambda _self, _m=_module, _r=_real: getattr(_m, _r)))
+del _alias, _module, _real

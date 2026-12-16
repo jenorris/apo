@@ -85,3 +85,24 @@ class _OpsFacade(ModuleType):
 
 
 sys.modules[__name__].__class__ = _OpsFacade
+
+
+def _install_fast_paths() -> None:
+    """One read-through property per known name.
+
+    A plain module attribute miss goes through CPython's failed-lookup path
+    (about 17 us) before ``__getattr__`` runs; a class property is found first
+    (about 0.1 us) and still reads the owning module on every access, so
+    patches stay visible. Names defined later fall back to ``__getattr__``.
+    """
+    own = set(globals())
+    names = set()
+    for module in _ROLE_MODULES:
+        names.update(n for n in module.__dict__ if not n.startswith("__") and not n.startswith("_"))
+    for name in names - own:
+        module = _owner(name)
+        if module is not None:
+            setattr(_OpsFacade, name, property(lambda _self, _m=module, _n=name: getattr(_m, _n)))
+
+
+_install_fast_paths()
