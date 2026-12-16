@@ -219,8 +219,7 @@ def _contract_kinds(bindings: dict[str, vaults_mod.VaultBinding]) -> tuple[list[
             continue
         kinds += [k for k in c.containment_kinds if k not in kinds]
         declared += [p for p in c.edge_kinds if p not in declared]
-    # A contract that declares edge_kinds replaces the route default.
-    return kinds, (declared or pairs)
+    return kinds, pairs + [p for p in declared if p not in pairs]
 
 
 def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: list[str] = (),
