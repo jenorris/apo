@@ -35,3 +35,12 @@ def test_bench_scale_keeps_ground_truth():
 def test_bench_cli_offline():
     p = _run(str(BENCH / "cli_offline.py"))
     assert p.returncode == 0, p.stdout[-2000:] + p.stderr[-2000:]
+
+
+def test_has_writes_covers_every_suite():
+    import importlib
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "sql_bakeoff"))
+    bench = importlib.import_module("bench")
+    assert set(bench.HAS_WRITES) == set(bench.ALL_SUITES)

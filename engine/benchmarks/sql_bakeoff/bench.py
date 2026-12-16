@@ -44,7 +44,7 @@ import summarize as S  # noqa: E402
 
 RESULTS = Path(os.environ.get("BENCH_RESULTS_DIR") or HERE / "results")
 ALL_SUITES = ("base", "hard", "family", "history", "multi")
-HAS_WRITES = {"base": True, "hard": True, "family": True, "multi": False}
+HAS_WRITES = {"base": True, "hard": True, "family": True, "history": False, "multi": False}
 READ_PASS_MIN = 0.95
 P90_FIXED = {"hard": 29, "family": 27}
 DEFAULT_URL_PORT = 8096
@@ -204,7 +204,7 @@ def main() -> int:
         for model, url in models:
             for s in suites:
                 for kind in ("reads", "writes"):
-                    if (kind == "reads" and args.skip_reads) or (kind == "writes" and (args.skip_writes or not HAS_WRITES[s])):
+                    if (kind == "reads" and args.skip_reads) or (kind == "writes" and (args.skip_writes or not HAS_WRITES.get(s, True))):
                         continue
                     if kind == "writes" and args.tasks and not args.write_tasks:
                         continue
