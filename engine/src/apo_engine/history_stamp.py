@@ -134,35 +134,49 @@ def stamp_after_write(root: Path, rel: str, before: str | None, after: str) -> s
     ``before`` is None for a note this write created (no stamp: the sidecar is
     born on the first change). Returns a warning string, or None.
     """
+    text, warn = sidecar_after_write(root, rel, before, after)
+    if text is None:
+        return warn
+    try:
+        atomic_write_text(root / hs.sidecar_for(rel), text)
+    except Exception as e:  # noqa: BLE001 - a stamp never fails the note write
+        return f"history not stamped ({type(e).__name__}: {e})"
+    return None
+
+
+def sidecar_after_write(root: Path, rel: str, before: str | None, after: str) -> tuple[str | None, str | None]:
+    """The sidecar text :func:`stamp_after_write` would write, without writing it.
+
+    Returns ``(text or None, warning or None)``. Multi-note transactions
+    (``edit_notes``) stage the text in the same :class:`note_txn.NoteTxn` as the notes.
+    """
     if before is None or not rel.lower().endswith(".md") or before == after:
-        return None
+        return None, None
+    side_rel = hs.sidecar_for(rel)
     try:
         from .type_profiles import class_for_fm
 
         c = _contract_of(root)
         if c is None:
-            return None
+            return None, None
         a, b = _split(before), _split(after)
         if "living" not in (class_for_fm(c, rel, b[0]), class_for_fm(c, rel, a[0])):
-            return None
+            return None, None
         parts = _claim_parts(c, a, b)
         if any(" (none) \u2192 " in p or p.endswith(" \u2192 (none)") for p in parts):
             # A key appeared or vanished: maybe OKF autofill (title, type mirror), which
             # some writers run and some don't. Compare both sides through the pipeline.
             parts = _claim_parts(c, _split(_normalized(root, rel, before)), _split(_normalized(root, rel, after)))
         if not parts:
-            return None
-        side_rel = hs.sidecar_for(rel)
+            return None, None
         side = root / side_rel
         doc = hs.load(side.read_text(encoding="utf-8"), document=rel) if side.exists() else hs.empty(rel)
         doc, what = hs.stamp(doc, author=author(), parts=parts)
-        if what != "noop":
-            atomic_write_text(side, hs.dump(doc))
-        return None
+        return (hs.dump(doc) if what != "noop" else None), None
     except hs.SidecarError as e:
-        return f"history not stamped: {side_rel} is not a valid sidecar ({e}); fix or remove it"
+        return None, f"history not stamped: {side_rel} is not a valid sidecar ({e}); fix or remove it"
     except Exception as e:  # noqa: BLE001 - a stamp never fails the note write
-        return f"history not stamped ({type(e).__name__}: {e})"
+        return None, f"history not stamped ({type(e).__name__}: {e})"
 
 
 def carry_on_move(root: Path, src: str, dst: str) -> str | None:

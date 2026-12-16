@@ -245,6 +245,59 @@ def test_move_refuses_to_clobber_a_destination_sidecar(vault):
     assert not (vault / "resources/other.history.yaml").exists()
 
 
+def test_move_overwrite_merges_the_destination_history(vault):
+    """P2.4: merge-back (copy edited, moved over the canonical note) keeps canonical history."""
+    _set("resources/billing.md", "owner", "Blake")          # canonical: v1
+    canon = _side(vault)["milestones"]
+    (vault / "resources/copy.md").write_text(REF, encoding="utf-8")
+    _set("resources/copy.md", "owner", "Casey")              # copy: its own v1
+    copy_ms = _side(vault, "resources/copy.md")["milestones"]
+    out = ops.move_note("resources/copy.md", "resources/billing.md", overwrite=True)
+    assert out["ok"], out
+    assert not (vault / "resources/copy.history.yaml").exists()
+    doc = _side(vault)
+    ms = doc["milestones"]
+    assert doc["document"] == "resources/billing.md"
+    assert [m["id"] for m in ms[:1]] == [canon[0]["id"]]      # destination first, untouched
+    assert ms[1]["id"] == copy_ms[0]["id"] and ms[1]["summary"] == copy_ms[0]["summary"]
+    assert [m["version"] for m in ms] == [1, 2, 3]
+    assert "replaced by resources/copy.md" in ms[2]["summary"] and "versions 2-2" in ms[2]["summary"]
+    side = "resources/billing.history.yaml"
+    assert hs.check_sidecar((vault / side).read_text(), rel=side, vault_root=vault) == []
+
+
+def test_move_overwrite_without_source_history_keeps_the_destination_history(vault):
+    _set("resources/billing.md", "owner", "Blake")
+    canon = _side(vault)["milestones"]
+    out = ops.move_note("notes/n.md", "resources/billing.md", overwrite=True)
+    assert out["ok"], out
+    ms = _side(vault)["milestones"]
+    assert ms[0]["id"] == canon[0]["id"] and len(ms) == 2
+    assert "notes/n.md had no history" in ms[1]["summary"]
+
+
+def test_move_overwrite_rollback_leaves_both_sidecars(vault):
+    from apo_engine import note_txn
+
+    _set("resources/billing.md", "owner", "Blake")
+    (vault / "resources/copy.md").write_text(REF, encoding="utf-8")
+    _set("resources/copy.md", "owner", "Casey")
+    sides = {r: (vault / r).read_bytes() for r in ("resources/billing.history.yaml", "resources/copy.history.yaml")}
+    notes = {r: (vault / r).read_bytes() for r in ("resources/billing.md", "resources/copy.md")}
+    real = note_txn.NoteTxn._apply_one
+
+    def flaky(self_, op):
+        if op.kind == "delete":  # the last op: the source sidecar's delete
+            raise PermissionError(13, "Permission denied")
+        return real(self_, op)
+
+    with mock.patch.object(note_txn.NoteTxn, "_apply_one", flaky):
+        out = ops.move_note("resources/copy.md", "resources/billing.md", overwrite=True)
+    assert not out["ok"] and out["error"] == "io_error"
+    for r, b in {**sides, **notes}.items():
+        assert (vault / r).read_bytes() == b, r
+
+
 def test_delete_removes_the_sidecar(vault):
     _set("resources/billing.md", "owner", "Blake")
     assert ops.delete_note("resources/billing.md")["ok"]
