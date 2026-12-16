@@ -28,7 +28,6 @@ os.environ["BAKEOFF_SCALE"] = "0"
 
 
 def main() -> int:
-    import harness
     import writes as W
     import apo as A
     from fastmcp import Client
