@@ -34,3 +34,17 @@ def test_probe_does_not_keep_the_lock(tmp_path, monkeypatch):
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # would fail if the probe held it
     finally:
         os.close(fd)
+
+
+def test_refused_second_watcher_says_so_on_stderr(capsys, monkeypatch):
+    """OQ1 follow-up: a stray watcher's refusal shows where it was launched, with its parent pid."""
+    import pytest
+
+    from apo_engine import watch
+
+    monkeypatch.setattr(watch, "_acquire_watch_lock", lambda: False)
+    monkeypatch.setattr(watch, "_configure_logging", lambda verbose: None)
+    with pytest.raises(SystemExit):
+        watch.run_watch(verbose=False)
+    err = capsys.readouterr().err
+    assert "another apo-engine watch holds" in err and "parent" in err
