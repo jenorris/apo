@@ -160,3 +160,45 @@ def test_after_inserts_and_renumbers(vault):
     out = ops_edit.edit_note("steps.md", if_match=_etag("steps.md"), edits=[{"after": "2. Set", "new": "3. Upscale"}])
     assert out["ok"], out
     assert "1. Load\n2. Set\n3. Upscale\n4. Render" in _text(vault, "steps.md")
+
+
+# ---------------------------------------------------------------- title change warning (P2.3)
+
+def _owl(vault):
+    (vault / "people").mkdir(exist_ok=True)
+    (vault / "people/agent-7.md").write_text("---\ntitle: Night Owl\n---\n\n# Night Owl\n", encoding="utf-8")
+    for i in range(3):
+        (vault / f"ref{i}.md").write_text(f"# R{i}\n\nSee [[Night Owl]].\n", encoding="utf-8")
+    (vault / "by-stem.md").write_text("# S\n\n[[agent-7]] and [[people/agent-7]]\n", encoding="utf-8")
+
+
+def test_retitle_warns_about_links_by_the_old_title(vault):
+    _owl(vault)
+    out = ops_edit.edit_note("people/agent-7.md", if_match=_etag("people/agent-7.md"),
+                             frontmatter_patch={"title": "Day Hawk"})
+    assert out["ok"], out
+    assert "3 link(s)" in out["warning"] and "'Night Owl'" in out["warning"]
+    assert "move_note" in out["tip"]
+
+
+def test_retitle_when_the_stem_still_matches_has_no_warning(vault):
+    (vault / "ref.md").write_text("# R\n\n[[Vex]] and [[vex]]\n", encoding="utf-8")
+    out = ops_edit.edit_note("vex.md", if_match=_etag("vex.md"), frontmatter_patch={"title": "Vex the Spy"})
+    assert out["ok"], out
+    assert "title changed" not in out.get("warning", "") and "tip" not in out
+
+
+def test_write_note_overwrite_retitle_warns(vault):
+    _owl(vault)
+    out = ops_edit.write_note("people/agent-7.md", "# Hawk\n", frontmatter={"title": "Day Hawk"},
+                              expected_modified=float(_etag("people/agent-7.md")))
+    assert out["ok"], out
+    assert "3 link(s)" in out["warning"]
+
+
+def test_frontmatter_edit_without_retitle_has_no_warning(vault):
+    _owl(vault)
+    out = ops_edit.edit_note("people/agent-7.md", if_match=_etag("people/agent-7.md"),
+                             frontmatter_patch={"status": "active"})
+    assert out["ok"], out
+    assert "title changed" not in out.get("warning", "")

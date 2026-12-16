@@ -540,10 +540,9 @@ async def write_note(
         em = ops_edit._parse_etag(if_match)
     except ValueError as e:
         return {"ok": False, "error": "bad_etag", "message": str(e)}
-    r = await asyncio.to_thread(
-        apo_ops.write_note, path, content, frontmatter=frontmatter, expected_modified=em, vault=vault,
+    return await asyncio.to_thread(
+        ops_edit.write_note, path, content, frontmatter=frontmatter, expected_modified=em, vault=vault,
     )
-    return ops_edit.slim(r)
 
 
 @mcp.tool(annotations=_MUTATE)
