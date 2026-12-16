@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 import subprocess
 import sys
@@ -61,6 +62,32 @@ class WTask:
     family: str
     prompt: str
     verify: Callable[[Path], list[str]]  # returns problems; [] = pass
+    touch: tuple[str, ...] = ()  # globs (relative to the run root) the task may change; () = the note in PATHS
+    on_read: tuple[str, Callable[[Path], None]] | None = None  # (path part, edit): a concurrent writer fires
+    # once, right after the agent first reads a note whose path contains the part
+
+
+RUN_ROOT: Path | None = None
+
+
+def _snapshot(root: Path) -> dict[str, str]:
+    """sha1 of every note in the run's vaults (history sidecars and engine state excluded)."""
+    import hashlib
+
+    out = {}
+    for p in root.rglob("*.md"):
+        rel = p.relative_to(root).as_posix()
+        if rel.split("/", 1)[0] in ("home", "runtime"):
+            continue
+        out[rel] = hashlib.sha1(p.read_bytes()).hexdigest()
+    return out
+
+
+def _stray(before: dict[str, str], after: dict[str, str], allowed: tuple[str, ...]) -> list[str]:
+    from fnmatch import fnmatch
+
+    changed = {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+    return sorted(k for k in changed if not any(fnmatch(k, g) for g in allowed))
 
 
 def _v_tobin(r):
@@ -187,6 +214,9 @@ WTASKS = [
 PATHS = {'w_fm_set': 'characters/Tobin.md', 'w_fm_multi': 'characters/Vex.md', 'w_fm_list': 'characters/Sefa.md', 'w_body_replace': 'characters/Old Nan.md', 'w_body_section': 'characters/Brother Aldo.md', 'w_append': 'sessions/2026-11-30 Session 3.md', 'w_combo': 'characters/Garrick.md', 'w_stale': 'characters/Mira.md', 't_update': 'inventory/Party Loot.md', 't_insert': 'inventory/Party Loot.md', 't_delete': 'inventory/Party Loot.md', 't_multi': 'inventory/Party Loot.md'}
 for _t in WTASKS:
     _t.prompt += f" (Note path: {PATHS[_t.id]})"
+if os.environ.get("BAKEOFF_SUITE") in ("hard", "family"):
+    import importlib
+    WTASKS = importlib.import_module("tasks_" + os.environ["BAKEOFF_SUITE"]).WTASKS()
 WBY_ID = {t.id: t for t in WTASKS}
 
 
@@ -319,6 +349,7 @@ async def _uni_call(client, fn: str, a: dict) -> str:
 ARM_KEEP = {
     "cur": {"read_note", "patch_note", "append_note", "patch_table"},  # 0.x; removed in 1.0
     "v1": {"read_note", "edit_note", "edit_table"},  # shipped 1.0 write surface
+    "v1all": {"read_note", "search_notes", "query", "write_note", "edit_note", "edit_table", "move_note"},  # hard suite
 }
 
 
@@ -338,6 +369,8 @@ async def _loop(mod, arm: str, task: WTask, url: str, model: str) -> dict:
     system = "You edit notes in an Apo vault with the tools given. Read before you write. Reply DONE when finished."
     messages = [{"role": "system", "content": system}, {"role": "user", "content": task.prompt}]
     calls, usage, final = [], {"prompt": 0, "completion": 0}, ""
+    seen: set = set()
+    dups = 0
     async with Client(mod.mcp) as client:
         for turn in range(MAX_TURNS):
             resp = R._chat(url, model, messages, tools)
@@ -352,6 +385,9 @@ async def _loop(mod, arm: str, task: WTask, url: str, model: str) -> dict:
                 break
             for tc in tcs:
                 fn = tc["function"]["name"]
+                sig = (fn, tc["function"].get("arguments") or "")
+                dups += sig in seen  # same tool, same arguments: a loop, not progress
+                seen.add(sig)
                 try:
                     args = json.loads(tc["function"].get("arguments") or "{}")
                 except json.JSONDecodeError:
@@ -368,12 +404,16 @@ async def _loop(mod, arm: str, task: WTask, url: str, model: str) -> dict:
                         out = await _uni_call(client, fn, args)
                 except Exception as e:  # noqa: BLE001
                     out = f"error: {e}"
+                if (task.on_read and fn == "read_note" and not getattr(task, "_fired", False)
+                        and task.on_read[0] in str(args.get("path", ""))):
+                    task._fired = True
+                    task.on_read[1](RUN_ROOT)
                 bad = out.startswith("error") or '"ok": false' in out or '"ok":false' in out
                 calls.append({"tool": fn, "ms": round((time.perf_counter() - t0) * 1000, 1), "chars": len(out),
                               "args_chars": len(tc["function"].get("arguments") or ""), "error": bad,
                               **({"msg": out[:240], "args": json.dumps(args)[:300]} if bad else {})})
                 messages.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": out[:12000]})
-    return {"final": final[-400:], "calls": calls, "usage": usage,
+    return {"final": final[-400:], "calls": calls, "usage": usage, "dup_calls": dups,
             "tool_json_chars": len(json.dumps(tools, separators=(",", ":")))}
 
 
@@ -389,10 +429,16 @@ def _prep(root: Path):
 def worker(args) -> int:
     task = WBY_ID[args.task]
     root = Path(tempfile.mkdtemp(prefix="apo-wbake-"))
+    global RUN_ROOT
+    RUN_ROOT = root
     mod = _prep(root)
+    before = _snapshot(root)
     t0 = time.time()
     res = asyncio.run(_loop(mod, args.arm, task, args.url, args.model))
     problems = task.verify(root)
+    allowed = task.touch or (f"campaign/{PATHS[task.id]}",)
+    if stray := _stray(before, _snapshot(root), allowed):
+        problems.append(f"changed files the task did not name: {stray[:5]}")
     res.update({"task": task.id, "family": task.family, "arm": args.arm, "passed": not problems,
                 "detail": "; ".join(problems), "seconds": round(time.time() - t0, 1)})
     print("RESULT " + json.dumps(res))

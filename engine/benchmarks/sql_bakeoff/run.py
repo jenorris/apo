@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -142,8 +143,11 @@ def _chat(url: str, model: str, messages: list, tools: list) -> dict:
         payload["tools"] = tools
     body = json.dumps(payload).encode()
     req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", body, {"content-type": "application/json"})
-    with urllib.request.urlopen(req, timeout=900) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=900) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:  # e.g. context overflow: keep the server's reason in the record
+        raise SystemExit(f"model server HTTP {e.code}: {e.read()[:500].decode(errors='replace')}") from None
 
 
 async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
@@ -153,6 +157,8 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
     messages = [{"role": "system", "content": system}, {"role": "user", "content": task.prompt}]
     calls, usage, answer, reply_chars = [], {"prompt": 0, "completion": 0}, "", 0
     answer_meta: dict = {}
+    seen: set = set()
+    dups = 0
     async with Client(mod.mcp) as client:
         for turn in range(MAX_TURNS):
             last = turn == MAX_TURNS - 1
@@ -180,6 +186,9 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
                 break
             for tc in tcs:
                 fn = tc["function"]["name"]
+                sig = (fn, tc["function"].get("arguments") or "")
+                dups += sig in seen  # same tool, same arguments: a loop, not progress
+                seen.add(sig)
                 try:
                     args = json.loads(tc["function"].get("arguments") or "{}")
                 except json.JSONDecodeError:
@@ -205,12 +214,14 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
                               "error": bad, **({"msg": out[:300], "args": json.dumps(args)[:300]} if bad else {}),
                               **({"sql": req.get("sql")[:400]} if req.get("sql") else {})})
                 messages.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": out[:TOOL_RESULT_CAP]})
-    return {"answer": answer, "calls": calls, "usage": usage, "reply_chars": reply_chars, "empty": answer_meta}
+    return {"answer": answer, "calls": calls, "usage": usage, "reply_chars": reply_chars, "empty": answer_meta,
+            "dup_calls": dups}
 
 
 def worker(args) -> int:
     import harness
-    import tasks as T
+    import importlib
+    T = importlib.import_module({"hard": "tasks_hard", "family": "tasks_family"}.get(os.environ.get("BAKEOFF_SUITE", ""), "tasks"))
     task = T.BY_ID[args.task]
     root = Path(tempfile.mkdtemp(prefix="apo-sqlbake-"))
     mod = harness.setup(root)
@@ -265,7 +276,8 @@ def main() -> int:
         return 0
     if args.worker:
         return worker(args)
-    import tasks as T
+    import importlib
+    T = importlib.import_module({"hard": "tasks_hard", "family": "tasks_family"}.get(os.environ.get("BAKEOFF_SUITE", ""), "tasks"))
     ids = [t for t in args.tasks.split(",") if t] or [t.id for t in T.TASKS]
     outf = open(args.out, "a") if args.out else None
     for _ in range(args.repeat):

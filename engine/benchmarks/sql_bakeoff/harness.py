@@ -10,6 +10,9 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+SUITE = os.environ.get("BAKEOFF_SUITE", "base")  # base | hard | family
+EMBED = os.environ.get("BAKEOFF_EMBED", "fake")  # fake (hashed bag of words) | llamacpp (the real embedder)
+SUITES = {"base": "fixture", "hard": "fixture_hard", "family": "fixture_family"}
 sys.path.insert(0, str(HERE))
 
 _VAULT_VARS = ("APO_VAULTS_ROOT", "APO_DEFAULT_VAULT", "APO_VAULTS", "APO_VAULT_PATHS", "APO_VAULT",
@@ -28,29 +31,39 @@ def fake_embed(texts, **kwargs):
     return out
 
 
-def setup(root: Path):
-    import fixture as F
+def _fake(embeddings) -> None:
+    if EMBED != "llamacpp":
+        embeddings.embed = fake_embed
+        embeddings.query_embed = lambda q: fake_embed([q])[0]
+
+
+def setup(root: Path, suite: str | None = None):
+    F = importlib.import_module(SUITES.get(suite or SUITE, "fixture"))
 
     root = root.resolve()
-    camp, rules = root / "campaign", root / "rules"
-    F.build(camp, rules)
+    names = getattr(F, "VAULTS", ("campaign", "rules"))  # first is the default vault
+    dirs = [root / n for n in names]
+    F.build(*dirs)
     for k in list(os.environ):
         if k in _VAULT_VARS:
             del os.environ[k]
     (root / "home").mkdir(exist_ok=True)
     cfg = root / "vaults.json"
-    cfg.write_text(json.dumps({"default": "campaign", "vaults": {
-        "campaign": {"root": str(camp), "index": str(root / "campaign.db")},
-        "rules": {"root": str(rules), "index": str(root / "rules.db")}}}), encoding="utf-8")
+    cfg.write_text(json.dumps({"default": names[0], "vaults": {
+        n: {"root": str(d), "index": str(root / f"{n}.db")} for n, d in zip(names, dirs)}}), encoding="utf-8")
     os.environ.update({"HOME": str(root / "home"), "APO_VAULTS": str(cfg), "APO_SURFACE": "mcp",
                        "APO_DEFERRED_DIR": str(root / "runtime"), "WATCH_PID_DIR": str(root / "runtime"),
                        "APO_RUNTIME_COLLECTION": "sql_bakeoff", "APO_EMBED_BACKEND": "none"})
+    if EMBED == "llamacpp":
+        os.environ["APO_EMBED_BACKEND"] = "llamacpp"
+        for k, v in (("APO_LLAMACPP_URL", "http://127.0.0.1:8099"), ("APO_MODEL", "embeddinggemma-2"),
+                     ("APO_EMBED_DIM", "512")):
+            os.environ.setdefault(k, v)
     from apo_engine import embeddings, indexing, ops, vaults
-    embeddings.embed = fake_embed
-    embeddings.query_embed = lambda q: fake_embed([q])[0]
+    _fake(embeddings)
     _, binds = vaults.load_bindings(force=True)
     bad = [b for b in binds.values() if root not in Path(b.root).resolve().parents]
-    if set(binds) != {"campaign", "rules"} or bad:
+    if set(binds) != set(names) or bad:
         raise SystemExit(f"refusing to run: unexpected bindings {list(binds)}")
 
     def reindex():
@@ -63,17 +76,16 @@ def setup(root: Path):
         sys.stdout = sys.stderr = dn
         try:
             reindex()
-            with vaults.bind(binds["campaign"]):
+            with vaults.bind(binds[names[0]]):
                 F.after_index_patches(ops)
-            F.pin_mtimes(camp, rules)
+            F.pin_mtimes(*dirs)
             reindex()
         finally:
             sys.stdout, sys.stderr = so, se
-    F.stale_edit(camp)
+    F.stale_edit(dirs[0])
     spec = importlib.util.spec_from_file_location(
         "apo_bakeoff_server", HERE.parents[1] / "src" / "apo_engine" / "mcp" / "server.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    embeddings.embed = fake_embed
-    embeddings.query_embed = lambda q: fake_embed([q])[0]
+    _fake(embeddings)
     return mod

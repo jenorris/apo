@@ -26,6 +26,9 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
     - writes: 24/24 vs 20/24, at a quarter of the prompt tokens.
   - See [docs/mcp-1.0.md](docs/mcp-1.0.md).
 
+- **`query` views for contracts, containment and routes.** New views: `types` (OKF type registry and the types notes use), `link_fields`, `within` (containment at any depth), `edges` (route notes). `milestones` now gives list-field changes as `added`/`removed` rows in a new `change` column; before, `fooled: −[[Garrick]]` produced no field row. Hard-suite bench (H1–H8 campaign fixture, `BAKEOFF_SUITE=hard`): see `engine/benchmarks/sql_bakeoff/results/qwen4-hard-summary.md`.
+- **`query` replies:** a 0-row result that compares frontmatter columns carries `hint` with the values those columns hold. The stale-index `warning` now appears only when a returned path lags or the rows carry no paths; `index_lag` is still in every reply. `milestones` parses sidecars with libyaml (about 8x faster: 1,600 sidecars took 1.3 s per query before).
+
 - **1.0 reply keys and surface (operator decisions 2026-12-11).** One name per
   concept: `bytes`, `modified` (float; write guard `expected_modified`, old
   name refused), `tip`, `op_index` on patch result rows, `bad_request`.

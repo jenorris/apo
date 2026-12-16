@@ -143,3 +143,28 @@ def test_vault_op_routes(bakeoff):
     assert s["ok"] and "notes" in s["views"]
     q = ops_vault.vault_op("query", sql="SELECT count(*) FROM notes", vaults=["rules"])
     assert q["rows"] == [[3]]
+
+
+def test_zero_rows_hint_shows_values_in_use(bakeoff):
+    r = _q("SELECT title FROM notes WHERE okf_type='Character' AND status LIKE '%petrified%'")
+    assert r["rows"] == [] and "status: " in r["hint"] and "alive" in r["hint"]
+    assert "hint" not in _q("SELECT title FROM notes WHERE status='dead'")
+
+
+def test_lag_warning_only_when_it_can_matter(bakeoff):
+    assert "warning" not in _q("SELECT path FROM notes WHERE title='Aria'")  # a path, not lagging
+    hit = _q("SELECT path FROM notes WHERE title='Mira'")
+    assert "characters/Mira.md may be stale" in hit["warning"]
+    assert _q("SELECT path FROM notes WHERE title='Aria'")["index_lag"]["campaign"]["stale"] == 1
+
+
+def test_milestones_parse_with_libyaml(bakeoff, monkeypatch):
+    import yaml
+
+    from apo_engine import history_sidecar as hs
+
+    calls = []
+    real = yaml.load
+    monkeypatch.setattr(yaml, "load", lambda s, Loader: calls.append(Loader) or real(s, Loader=Loader))
+    assert _q("SELECT count(*) FROM milestones")["ok"]
+    assert calls and set(calls) == {hs._Loader}
