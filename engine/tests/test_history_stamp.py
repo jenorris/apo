@@ -362,3 +362,19 @@ def test_send_note_overwrite_stamps_a_living_note(vault, tmp_path):
     assert out["ok"] and out["action"] == "overwrote", out
     doc = _side(vault)
     assert doc and len(doc["milestones"]) == 1
+
+
+def test_edit_notes_stamps_sidecars_in_its_transaction(vault):
+    from apo_engine import ops_edit, ops_edit_batch
+
+    (vault / "resources/copy.md").write_text(REF, encoding="utf-8")
+    one = ops_edit.edit_note("resources/copy.md", if_match=ops_edit.slim(ops.read_note("resources/copy.md"))["etag"],
+                             frontmatter_patch={"owner": "Blake"})
+    assert one["ok"], one
+    tag = ops_edit.slim(ops.read_note("resources/billing.md"))["etag"]
+    out = ops_edit_batch.edit_notes([{"path": "resources/billing.md", "if_match": tag,
+                                      "frontmatter_patch": {"owner": "Blake"}}])
+    assert out["ok"], out
+    (m,) = _side(vault)["milestones"]
+    assert m["summary"] == "owner: Avery → Blake"
+    assert (vault / "resources/billing.md").read_text() == (vault / "resources/copy.md").read_text()

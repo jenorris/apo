@@ -218,3 +218,42 @@ def remove_with_note(root: Path, rel: str) -> str | None:
         return None
     except OSError as e:
         return f"history sidecar not removed ({e}); it is now an orphan at {hs.sidecar_for(rel)}"
+
+
+def stage_move_sidecars(txn: Any, root: Path, src: str, dst: str, *, overwrite: bool, dst_note: bool) -> str | None:
+    """Add the history-sidecar ops of ``move_note(src, dst)`` to ``txn``. Returns a warning or None.
+
+    The moved note's sidecar follows it. ``overwrite=true`` over a live note keeps
+    that note's history (P2.4): its milestones first, the moved note's after,
+    then one milestone for the merge. An orphan sidecar at ``dst`` (no note) is dropped.
+    """
+    if not (hs.has_sidecar(src) and hs.has_sidecar(dst)):
+        s = root / hs.sidecar_for(src) if hs.has_sidecar(src) else None
+        if s is not None and s.exists():
+            return f"history sidecar left at {hs.sidecar_for(src)}: {dst} is not a Markdown note"
+        return None
+    src_side, dst_side = root / hs.sidecar_for(src), root / hs.sidecar_for(dst)
+    warn: str | None = None
+    dst_doc: dict[str, Any] | None = None
+    if overwrite and dst_note and dst_side.exists():
+        try:
+            dst_doc = hs.load(dst_side.read_text(encoding="utf-8"), document=dst)
+        except ValueError:
+            warn = f"{hs.sidecar_for(dst)} is not a valid sidecar; its history was not merged"
+    if src_side.exists():
+        try:
+            doc = hs.load(src_side.read_text(encoding="utf-8"), document=dst)
+            if dst_doc is not None:
+                doc = hs.merge_into(dst_doc, doc, document=dst, src=src, author=author())
+            txn.write(dst_side, hs.dump(doc))
+            txn.delete(src_side)
+        except ValueError:  # not ours to rewrite: move the bytes, lint reports the shape
+            txn.rename(src_side, dst_side)
+            warn = f"history sidecar moved as is: {hs.sidecar_for(dst)} is not a valid sidecar"
+            if dst_doc is not None:
+                warn += f"; the replaced note's history was lost (git has {hs.sidecar_for(dst)})"
+    elif dst_doc is not None:
+        txn.write(dst_side, hs.dump(hs.merge_into(dst_doc, None, document=dst, src=src, author=author())))
+    elif overwrite and not dst_note and dst_side.exists():
+        txn.delete(dst_side)
+    return warn

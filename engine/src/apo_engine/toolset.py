@@ -38,6 +38,7 @@ _OP_HIDDEN_KEYS: tuple[str, ...] = ()
 
 MORE_DESC = (
     "Find a specialized Apo tool and get its schema: move_note, edit_table (table rows via SQL), "
+    "edit_notes (many notes, all or nothing), "
     "vault (registry, contracts, stats). "
     "query = tool name or need. Run it with call_more. Engine admin is not on this server."
 )

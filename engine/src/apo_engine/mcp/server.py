@@ -30,7 +30,7 @@ from apo_engine.mcp_action_schemas import (
     VAULT_ACTION_FIELD_DESC,
     VaultAction,
 )
-from apo_engine import ops_edit, sql_read
+from apo_engine import ops_edit, ops_edit_batch, sql_read
 
 # Tool annotation presets
 _RO = {"readOnlyHint": True, "openWorldHint": False}
@@ -585,6 +585,19 @@ async def edit_table(
 ) -> dict:
     """Edit a note's markdown table with one SQL statement. Returns rows_changed and the new etag."""
     return await asyncio.to_thread(ops_edit.edit_table, path, sql, if_match=if_match, heading=heading, vault=vault)
+
+
+@mcp.tool(annotations=_MUTATE)
+async def edit_notes(
+    items: Annotated[
+        list[dict[str, Any]],
+        Field(description="Up to 500 edit_note calls: [{path, if_match, frontmatter_patch?, edits?, append?, "
+                          "heading?, position?}]. One vault."),
+    ],
+    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+) -> dict:
+    """Edit many notes all-or-nothing: every if_match is checked first; any failure writes nothing."""
+    return await asyncio.to_thread(ops_edit_batch.edit_notes, items, vault=vault)
 
 
 # Destructive: overwrite=true replaces the note at dst (and its history sidecar)

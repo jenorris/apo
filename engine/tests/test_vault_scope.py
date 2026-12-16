@@ -46,6 +46,10 @@ def _server() -> FastMCP:
         return {"vault": vault, "path": path}
 
     @m.tool
+    def edit_notes(items: list[dict], vault: str = "") -> dict:
+        return {"vault": vault, "items": items}
+
+    @m.tool
     def vault(request: dict) -> dict:
         return request
 
@@ -100,6 +104,13 @@ class ScopedClientTest(unittest.TestCase):
         with self.assertRaises(ToolError):
             _call(self.tok, "delete_note", {"path": "lyra:a.md"})
 
+    def test_edit_notes_items_are_checked_and_pinned_to_the_default(self):
+        t = _token(["grid", "lyra"])
+        self.assertEqual(_call(t, "edit_notes", {"items": [{"path": "a.md"}]})["vault"], "grid")
+        self.assertEqual(_call(t, "edit_notes", {"items": [{"path": "lyra:a.md"}]})["vault"], "")
+        with self.assertRaisesRegex(ToolError, "vault_out_of_scope"):
+            _call(t, "edit_notes", {"items": [{"path": "a.md"}, {"path": "atlas:b.md"}]})
+
     def test_omitted_vault_becomes_client_default_not_server_default(self):
         self.assertEqual("atlas", _call(self.tok, "search_notes", {"query": "x"})["vault"])
 
@@ -140,7 +151,8 @@ class ScopedClientTest(unittest.TestCase):
             _call(self.tok, "apo_admin", {})
         with self.assertRaisesRegex(ToolError, "some_future_tool"):
             _call(self.tok, "some_future_tool", {})
-        self.assertEqual(["delete_note", "move_note", "read_note", "search_notes", "vault"], _tools(self.tok))
+        self.assertEqual(["delete_note", "edit_notes", "move_note", "read_note", "search_notes", "vault"],
+                         _tools(self.tok))
 
     def test_explicit_default_vault(self):
         tok = _token(["atlas", "grid"], default="grid")

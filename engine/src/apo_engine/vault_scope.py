@@ -30,7 +30,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
 # Tools that take a top-level ``vault=`` (and maybe ``vaults=``/prefixed paths).
 VAULT_ARG_TOOLS = frozenset({
-    "write_note", "edit_note", "edit_table", "read_note", "search_notes", "move_note", "delete_note",
+    "write_note", "edit_note", "edit_notes", "edit_table", "read_note", "search_notes", "move_note", "delete_note",
 })
 # Tools that take ``vaults=[...]`` (default: every vault the token may read).
 MULTI_VAULT_TOOLS = frozenset({"query"})
@@ -94,6 +94,9 @@ class VaultScopeMiddleware(Middleware):
                     continue
                 if (v := self._prefixed_vault(raw)) is not None:
                     named.add(v)
+        for item in args.get("items") or []:  # edit_notes: each item's path may carry a prefix
+            if isinstance(item, dict) and (v := self._prefixed_vault(item.get("path"))) is not None:
+                named.add(v)
         for f in args.get("folders") or []:
             if (v := self._prefixed_vault(f)) is not None:
                 named.add(v)
