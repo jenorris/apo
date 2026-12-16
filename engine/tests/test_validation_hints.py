@@ -245,7 +245,7 @@ class FormatToolValidationErrorTest(unittest.TestCase):
         msg = format_tool_validation_error("write_note", exc)
         self.assertIn("content=", msg)
         self.assertIn("text", msg)
-        self.assertEqual(msg.count("write_note uses content="), 1)
+        self.assertEqual(msg.count("write_note takes content="), 1)
 
     def test_write_note_heading_create_redirect(self):
         class Fake(Exception):

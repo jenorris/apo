@@ -128,7 +128,7 @@ class GitCatalogOpsTest(unittest.TestCase):
             ref="feature/demo",
         )
         self.assertTrue(feat["ok"], feat)
-        self.assertEqual(feat.get("source"), "git_ref")
+        self.assertIn("ref", feat)  # ref/tree_oid mark a git-ref reply (no source key in 1.0)
         feat_paths = {n["path"] for n in feat["notes"]}
         self.assertIn("policies/only-on-feature.md", feat_paths)
         self.assertIn("policies/a — b.md", feat_paths)
@@ -144,7 +144,7 @@ class GitCatalogOpsTest(unittest.TestCase):
     def test_read_note_at_ref_body_and_missing_on_wt(self):
         out = ops.read_note("policies/alpha.md", ref="feature/demo")
         self.assertTrue(out["ok"], out)
-        self.assertEqual(out.get("source"), "git_ref")
+        self.assertIn("ref", out)  # ref/tree_oid mark a git-ref reply (no source key in 1.0)
         self.assertIn("feature body", out["content"])
         self.assertNotIn("mtime", out)
         self.assertIn("git_tip_modified", out)
@@ -406,7 +406,7 @@ class GitCatalogOpsTest(unittest.TestCase):
     def test_search_notes_at_ref_fts_only(self):
         feat = ops.search("exclusive", ref="feature/demo", folder="policies")
         self.assertTrue(feat["ok"], feat)
-        self.assertEqual(feat.get("source"), "git_ref")
+        self.assertIn("ref", feat)  # ref/tree_oid mark a git-ref reply (no source key in 1.0)
         sources = {r["path"] for r in feat["results"]}
         self.assertIn("policies/only-on-feature.md", sources)
         self.assertTrue(all("chunk_hash" not in r for r in feat["results"]))

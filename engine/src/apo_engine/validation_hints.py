@@ -57,8 +57,8 @@ _TOOL_PARAM_HINTS: dict[str, dict[str, str]] = _unique(
         ),
     },
     write_note={
-        "body": "write_note uses content= only on MCP. For append under a heading use append_note(path, text, heading=…).",
-        "text": "write_note uses content= (not text). For append under a heading use append_note(path, text, heading=…).",
+        "body": "write_note takes content=; body= is read as content= only when content= is absent. For append under a heading use append_note(path, text, heading=…).",
+        "text": "write_note takes content=; text= is read as content= only when content= is absent. For append under a heading use append_note(path, text, heading=…).",
         "ops": "write_note has no ops — use patch_note for surgical edits.",
         "append": (
             "write_note append is removed — use append_note(path, text, heading=… "

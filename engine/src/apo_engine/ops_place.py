@@ -3,6 +3,8 @@ holds ``note_write_lock`` around its check-and-write section."""
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 from pathlib import Path
 from typing import Any
 
@@ -362,8 +364,8 @@ def _copy_into_vault(
             "src": src_display,
             "dst": dst,
             "action": "overwrote" if existed else "created",
-            "bytes": dst_full.stat().st_size,
-            "modified": _mtime(dst_full),
+            rk.BYTES: dst_full.stat().st_size,
+            rk.MODIFIED: _mtime(dst_full),
             "fields_applied": fields_applied,
             "vault": b.name,
         }

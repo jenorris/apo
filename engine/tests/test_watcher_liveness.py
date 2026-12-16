@@ -18,7 +18,7 @@ def test_hand_started_watcher_without_pid_file_is_running(tmp_path, monkeypatch)
     try:
         fcntl.flock(fd.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         st = ops_admin.watcher_status()
-        assert st["running"] is True and st["source"] == "watch.lock"
+        assert st["running"] is True and st["detected_by"] == "watch.lock"
         assert not (tmp_path / "watch.pid").exists()
     finally:
         fd.close()

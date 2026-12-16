@@ -3,6 +3,8 @@ touch tracking, index enqueue, and the shared write-finalization step."""
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 import threading
 import time
 from pathlib import Path
@@ -234,7 +236,7 @@ def _attach_mtime_tip(
         ):
             # On a successful write the stored mtime is the one this write just made
             # stale: hand back the new one, the value the next write must send.
-            new_mtime = out.get("modified") if out.get("ok") else None
+            new_mtime = out.get(rk.MODIFIED) if out.get("ok") else None
             if isinstance(new_mtime, (int, float)):
                 tip = f"next write to this path: expected_modified={new_mtime}"
             elif prior.mtime is not None:
@@ -243,7 +245,7 @@ def _attach_mtime_tip(
                 tip = _MTIME_TIP
             out = _attach_tip(out, tip)
         if out.get("ok"):
-            new_mtime = out.get("modified")
+            new_mtime = out.get(rk.MODIFIED)
             file_mtime = float(new_mtime) if isinstance(new_mtime, (int, float)) else (
                 prior.mtime if prior else None
             )

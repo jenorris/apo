@@ -219,7 +219,29 @@ MCP `isError` flag.
 | `vault lint`, `apo_admin lint_fix` | `total_flaws` | `flaws_total` |
 | `vault stats` `write_habits` | `expected_mtime_set` | `expected_modified_set` |
 
-No reply carries both names. Use the 1.0 vault CLI with a 1.0 engine (see step 3). Omitted
+No reply carries both names. `read_note(ref=)`, `search_notes(ref=)` and
+`filter_notes(ref=)` replies drop `source: "git_ref"`; `ref` and `tree_oid` mark
+them. `history(path)` without git reports the file's own `modified`, not the
+index row's. The 1.0 key names live in `engine/src/apo_engine/reply_keys.py`,
+with the retired ones a test keeps out of every reply.
+
+### Argument aliases (1.0 policy)
+
+Two kinds, never mixed:
+
+- **Read as the canonical name, silently,** when the canonical name is absent
+  and exactly one alias is present. These are common model guesses with one
+  meaning: `search_notes`/`filter_notes` `k`, `max_results`, `num_results` →
+  `limit`; `patch_note` `operations`, `edits`, `updates` → `ops`; `write_note`
+  `body`, `text` → `content`; `append_note` `content`, `body` → `text`. Both
+  names together, or two aliases, fail validation.
+- **Refused with a pointer** (`ToolError` or `bad_request` naming the 1.0 name):
+  every name 1.0 removed or renamed — `expected_mtime`, the `place`,
+  `append`/`prepend`/`append_eof` ops, the `target` alias, `backlinks`, the
+  hidden tool aliases (`read`, `search`, …).
+
+A new alias goes in `arg_coercion._RENAMES` only if it has one meaning and the
+canonical name is not ambiguous with it. Use the 1.0 vault CLI with a 1.0 engine (see step 3). Omitted
 default-valued keys: D6b above.
 
 ### Host configuration

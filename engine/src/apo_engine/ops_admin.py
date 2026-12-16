@@ -77,7 +77,7 @@ def watcher_status() -> dict[str, Any]:
     if watch_lock_held():
         # A watcher started by hand (just watch-fg) writes no pid file but holds the lock.
         status["running"] = True
-        status["source"] = "watch.lock"
+        status["detected_by"] = "watch.lock"
     try:
         pid = int(WATCH_PID_FILE.read_text().strip())
     except (OSError, ValueError):

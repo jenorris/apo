@@ -3,6 +3,8 @@ small tip helpers every ops_* module uses."""
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 import posixpath
 import sqlite3
 import threading
@@ -220,8 +222,8 @@ def _attach_tip(out: dict[str, Any], tip: str) -> dict[str, Any]:
     """Soft agent habit hint (not a failure). Does not overwrite ``warning``."""
     if not out.get("ok") or not tip:
         return out
-    existing = out.get("tip")
-    out["tip"] = f"{existing}; {tip}" if existing else tip
+    existing = out.get(rk.TIP)
+    out[rk.TIP] = f"{existing}; {tip}" if existing else tip
     return out
 
 

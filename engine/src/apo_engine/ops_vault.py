@@ -3,6 +3,8 @@ and its lint sweep cache."""
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 from collections import OrderedDict
 import hashlib
 import threading
@@ -364,13 +366,13 @@ def vault_op(
             w = part.get("warning")
             if w:
                 warnings.append(str(w))
-            t = part.get("tip")
+            t = part.get(rk.TIP)
             if t:
                 tips.append(str(t))
         if warnings:
             out["warning"] = "; ".join(warnings)
         if tips:
-            out["tip"] = "; ".join(dict.fromkeys(tips))
+            out[rk.TIP] = "; ".join(dict.fromkeys(tips))
         return out
 
     if act == "grammar":

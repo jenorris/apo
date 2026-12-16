@@ -6,6 +6,8 @@ and a multi-file transaction (``note_txn``). ``ops_place.place_note`` calls in.
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 from pathlib import Path
 from typing import Any
 
@@ -248,7 +250,7 @@ def _move_locked(
         "src": src,
         "dst": dst,
         "index_purged": purged,
-        "modified": _mtime(dst_full),
+        rk.MODIFIED: _mtime(dst_full),
         "vault": b.name,
     }
     if plan is not None:

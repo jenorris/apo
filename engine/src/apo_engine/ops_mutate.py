@@ -4,6 +4,8 @@ around its read-check-write section."""
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 import json
 from pathlib import Path
 from typing import Any, Literal
@@ -304,11 +306,11 @@ def write_note(
                 "ok": True,
                 "path": path,
                 "action": "overwrote" if existed else "created",
-                "bytes": full.stat().st_size,
-                "modified": _mtime(full),
+                rk.BYTES: full.stat().st_size,
+                rk.MODIFIED: _mtime(full),
                 "vault": b.name,
                 "catalog_format": "json",
-                "tip": "raw catalog write (no OKF frontmatter wrapper)",
+                rk.TIP: "raw catalog write (no OKF frontmatter wrapper)",
             }
             if not isinstance(json_value, dict):
                 out["index_status"] = "unsupported_json_top_level"
@@ -382,8 +384,8 @@ def write_note(
             "ok": True,
             "path": path,
             "action": "overwrote" if existed else "created",
-            "bytes": full.stat().st_size,
-            "modified": _mtime(full),
+            rk.BYTES: full.stat().st_size,
+            rk.MODIFIED: _mtime(full),
             "vault": b.name,
         }
         out.update(okf_meta)
@@ -472,7 +474,7 @@ def append_note(
         if not resolved.get("ok"):
             return _err(**{k: v for k, v in resolved.items() if k != "ok"})
         path = str(resolved["path"])
-        tip = resolved.get("tip")
+        tip = resolved.get(rk.TIP)
         from_hash = bool(resolved.get("from_hash"))
         if resolved.get("start_line") is not None:
             hash_start = int(resolved["start_line"])
@@ -607,8 +609,8 @@ def append_note(
             "heading": anchor_label,
             "detail": detail,
             "lines_added": max(0, len(merged) - len(lines)),
-            "bytes": full.stat().st_size,
-            "modified": _mtime(full),
+            rk.BYTES: full.stat().st_size,
+            rk.MODIFIED: _mtime(full),
             "vault": b.name,
         }
         if words_match:
@@ -1035,12 +1037,12 @@ def _apply_table_ops(
     for i, op in enumerate(dict_ops):
         try:
             new_content, meta = _apply_one_table_op(new_content, rel, op, note_fresh=note_fresh)
-            meta["op_index"] = i
+            meta[rk.OP_INDEX] = i
             results.append(meta)
             applied += 1
         except _TableOpError as e:
             results.append(
-                {"op_index": i, "op": op.get("op"), "status": "error", "code": e.code, "message": e.message,
+                {rk.OP_INDEX: i, "op": op.get("op"), "status": "error", "code": e.code, "message": e.message,
                  **e.extra}
             )
             if strict:
@@ -1091,8 +1093,8 @@ def _apply_table_ops(
         "partial": bool(failed and applied),
         "results": results,
         "reembed": "pending",
-        "bytes": full.stat().st_size,
-        "modified": _mtime(full),
+        rk.BYTES: full.stat().st_size,
+        rk.MODIFIED: _mtime(full),
         "vault": b.name,
     }
     if hist_warn:
@@ -1105,7 +1107,7 @@ def _apply_table_ops(
         ))
         out["first_error"] = {"code": first.get("code") or "table_op_failed",
                               "message": first.get("message") or "table op failed"}
-        out["op_index"] = first["op_index"]
+        out[rk.OP_INDEX] = first[rk.OP_INDEX]
     out = _finalize_write(out, vault=b.name, path=rel, expected_modified=expected_modified, content=new_content)
     return _attach_tip(
         out,
@@ -1317,8 +1319,8 @@ def patch_note(
             "applied": result.applied,
             "failed": failed,
             "partial": bool(failed and result.applied),
-            "bytes": full.stat().st_size,
-            "modified": _mtime(full),
+            rk.BYTES: full.stat().st_size,
+            rk.MODIFIED: _mtime(full),
             "results": result.results,
             "vault": b.name,
         }
@@ -1337,8 +1339,8 @@ def patch_note(
                 "code": str(result.error.get("code") or "patch_failed"),
                 "message": str(result.error.get("message") or "patch failed"),
             }
-            if result.error.get("op_index") is not None:
-                out["op_index"] = result.error["op_index"]
+            if result.error.get(rk.OP_INDEX) is not None:
+                out[rk.OP_INDEX] = result.error[rk.OP_INDEX]
         out.update(okf_meta)
         out = _attach_flaws(out, write_flaws)
         attach_region_hashes(out, to_write)

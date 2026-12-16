@@ -23,6 +23,20 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Fixed
 
+- **Engine internals: no re-export lists, one owner for reply keys (review
+  findings 11, 12).** `apo_engine.core` and `apo_engine.ops` are read-through
+  facades: `core.<name>`/`ops.<name>` resolve to the module that defines the
+  name, assigning to them raises and names that module, and `ops` no longer
+  exposes private `_x` names (import them from the role module). The
+  `__owned__` lists and the "re-export every function" rule are gone, 173
+  unused imports with them; `just check` runs everything CI does and `just lint`
+  runs ruff's correctness rules (`[tool.ruff]` in `engine/pyproject.toml`).
+  Plugins that patched `core.embed` patch `embeddings.embed`. The 1.0 reply key
+  names live in `reply_keys`, and a test keeps retired keys out of every reply.
+  `ref=` replies drop `source: "git_ref"`; `history` without git reports the
+  file's own `modified`. The argument alias policy is written down in
+  UPGRADING.
+
 - **Smaller fixes from the 2026-12-15 review.** Watcher liveness comes from
   `watch.lock`, so a hand-started watcher no longer lets `reindex` run a second
   index writer, and the launchd wrapper runs in discovery mode without
