@@ -118,7 +118,7 @@ def test_contract_parses_contains_and_edge_kinds_and_check_is_quiet():
     assert parsed.normalized.containment_kinds == ["held_at", "hosted_by"]
     assert parsed.normalized.edge_kinds == [("departs", "arrives")]
     assert not [f for f in parsed.findings if "containment" in str(f) or "edge_kinds" in str(f)]
-    bad = c.check_contract({"containment_kinds": ["Not A Slug"], "edge_kinds": [{"from": "x"}]})
+    bad = c.check_contract({"containment_kinds": ["Not!Slug"], "edge_kinds": [{"from": "x"}]})
     assert len(bad) == 2, bad
 
 
