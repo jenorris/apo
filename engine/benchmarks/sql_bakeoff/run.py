@@ -221,7 +221,7 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
 def worker(args) -> int:
     import harness
     import importlib
-    T = importlib.import_module({"hard": "tasks_hard", "family": "tasks_family"}.get(os.environ.get("BAKEOFF_SUITE", ""), "tasks"))
+    T = importlib.import_module({"hard": "tasks_hard", "family": "tasks_family", "history": "tasks_history"}.get(os.environ.get("BAKEOFF_SUITE", ""), "tasks"))
     task = T.BY_ID[args.task]
     root = Path(tempfile.mkdtemp(prefix="apo-sqlbake-"))
     mod = harness.setup(root)
@@ -277,7 +277,7 @@ def main() -> int:
     if args.worker:
         return worker(args)
     import importlib
-    T = importlib.import_module({"hard": "tasks_hard", "family": "tasks_family"}.get(os.environ.get("BAKEOFF_SUITE", ""), "tasks"))
+    T = importlib.import_module({"hard": "tasks_hard", "family": "tasks_family", "history": "tasks_history"}.get(os.environ.get("BAKEOFF_SUITE", ""), "tasks"))
     ids = [t for t in args.tasks.split(",") if t] or [t.id for t in T.TASKS]
     outf = open(args.out, "a") if args.out else None
     for _ in range(args.repeat):

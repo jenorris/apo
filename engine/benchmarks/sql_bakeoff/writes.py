@@ -214,7 +214,7 @@ WTASKS = [
 PATHS = {'w_fm_set': 'characters/Tobin.md', 'w_fm_multi': 'characters/Vex.md', 'w_fm_list': 'characters/Sefa.md', 'w_body_replace': 'characters/Old Nan.md', 'w_body_section': 'characters/Brother Aldo.md', 'w_append': 'sessions/2026-11-30 Session 3.md', 'w_combo': 'characters/Garrick.md', 'w_stale': 'characters/Mira.md', 't_update': 'inventory/Party Loot.md', 't_insert': 'inventory/Party Loot.md', 't_delete': 'inventory/Party Loot.md', 't_multi': 'inventory/Party Loot.md'}
 for _t in WTASKS:
     _t.prompt += f" (Note path: {PATHS[_t.id]})"
-if os.environ.get("BAKEOFF_SUITE") in ("hard", "family"):
+if os.environ.get("BAKEOFF_SUITE") in ("hard", "family", "history"):
     import importlib
     WTASKS = importlib.import_module("tasks_" + os.environ["BAKEOFF_SUITE"]).WTASKS()
 WBY_ID = {t.id: t for t in WTASKS}
