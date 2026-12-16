@@ -167,6 +167,11 @@ class OkfContract:
     #: Frontmatter fields that are links, as (fm_path key, edge kind). None = the
     #: engine defaults (links.DEFAULT_LINK_FIELDS); [] = no frontmatter links.
     link_fields: list[tuple[str, str]] | None = None
+    #: Extra edge kinds ``query``'s ``within`` view treats as containment: kinds of
+    #: ``link_fields`` entries marked ``contains: true`` plus ``containment_kinds:``.
+    containment_kinds: list[str] = field(default_factory=list)
+    #: (from kind, to kind) pairs ``query``'s ``edges`` view joins; [] = route_from/route_to.
+    edge_kinds: list[tuple[str, str]] = field(default_factory=list)
 
 
 def utc_now() -> str:
@@ -355,6 +360,8 @@ def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
         path_rules=rules,
         legacy_type_map={str(k): str(v) for k, v in legacy.items()},
         link_fields=parse_link_fields(data.get("link_fields")),
+        containment_kinds=_containment_kinds(data),
+        edge_kinds=parse_edge_kinds(data.get("edge_kinds")),
         type_profiles=tp,
         dated_lists=dl,
     )
@@ -379,6 +386,45 @@ def _link_field_entry(raw: Any) -> tuple[str, str] | None:
     kind = kind or key.rsplit(".", 1)[-1].split("[", 1)[0]
     kind = kind.lower().replace(" ", "_")
     return (key, kind) if links.is_kind_slug(kind) else None
+
+
+def _kind_slug(raw: Any) -> str | None:
+    from apo_engine import links
+
+    kind = str(raw or "").strip().lower().replace(" ", "_")
+    return kind if links.is_kind_slug(kind) else None
+
+
+def _containment_kinds(data: dict[str, Any]) -> list[str]:
+    """Kinds marked ``contains: true`` in any link_fields entry, plus ``containment_kinds:``."""
+    out: list[str] = []
+    raw_lists = [data.get("link_fields")] + [
+        r.get("link_fields") for r in (data.get("path_rules") or []) if isinstance(r, dict)
+    ]
+    for raw in raw_lists:
+        for item in raw if isinstance(raw, list) else []:
+            if isinstance(item, dict) and item.get("contains") is True:
+                entry = _link_field_entry(item)
+                if entry and entry[1] not in out:
+                    out.append(entry[1])
+    extra = data.get("containment_kinds")
+    for item in extra if isinstance(extra, list) else []:
+        kind = _kind_slug(item)
+        if kind and kind not in out:
+            out.append(kind)
+    return out
+
+
+def parse_edge_kinds(raw: Any) -> list[tuple[str, str]]:
+    """Contract ``edge_kinds: [{from, to}]`` → [(from_kind, to_kind)]; bad entries dropped."""
+    out: list[tuple[str, str]] = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        a, b = _kind_slug(item.get("from")), _kind_slug(item.get("to"))
+        if a and b and (a, b) not in out:
+            out.append((a, b))
+    return out
 
 
 def parse_link_fields(raw: Any) -> list[tuple[str, str]] | None:
@@ -454,6 +500,8 @@ KNOWN_TOP_KEYS = frozenset(
         "type_profiles",
         "dated_lists",
         "link_fields",
+        "containment_kinds",
+        "edge_kinds",
     }
 )
 KNOWN_RULE_KEYS = frozenset(
@@ -509,6 +557,26 @@ def _link_fields_findings(value: Any, where: str) -> list[dict[str, str]]:
     return out
 
 
+def _query_kind_findings(data: dict[str, Any]) -> list[dict[str, str]]:
+    from apo_engine import vault_contracts as vc
+
+    out = list(vc.str_list_findings(data.get("containment_kinds"), "containment_kinds"))
+    for i, k in enumerate(data.get("containment_kinds") or [] if isinstance(data.get("containment_kinds"), list) else []):
+        if isinstance(k, str) and _kind_slug(k) is None:
+            out.append(vc.finding("contract.invalid_value", f"containment_kinds[{i}]",
+                                  "not a kind slug ([a-z][a-z0-9_-]*); dropped on load"))
+    raw = data.get("edge_kinds")
+    if raw is None:
+        return out
+    if not isinstance(raw, list):
+        return out + [vc.finding("contract.invalid_shape", "edge_kinds", "edge_kinds must be a list of {from, to}")]
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict) or not (_kind_slug(item.get("from")) and _kind_slug(item.get("to"))):
+            out.append(vc.finding("contract.invalid_shape", f"edge_kinds[{i}]",
+                                  "edge kind pair needs from and to kind slugs; dropped on load"))
+    return out
+
+
 def check_contract(data: dict[str, Any]) -> list[dict[str, str]]:
     """Shape findings for a parsed OKF contract (advisory, never blocks).
 
@@ -538,6 +606,7 @@ def check_contract(data: dict[str, Any]) -> list[dict[str, str]]:
         findings.append(f)
     findings.extend(_type_profile_findings(data.get("type_profiles")))
     findings.extend(_link_fields_findings(data.get("link_fields"), "link_fields"))
+    findings.extend(_query_kind_findings(data))
     rules = data.get("path_rules")
     if rules is None:
         return findings

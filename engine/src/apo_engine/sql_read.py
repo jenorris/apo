@@ -26,7 +26,9 @@ import os
 import re
 import secrets
 import sqlite3
+import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +42,7 @@ ROW_CAP = 200
 MAX_ROW_CAP = 1000
 TIME_CAP_MS = 2000
 CELL_CAP = 2000  # chars per text cell; longer cells are cut and flagged
+FM_CAP = 600  # the fm column is whole-frontmatter JSON: a tighter cap than other text cells
 
 VIEWS: dict[str, dict[str, str]] = {
     "notes": {
@@ -49,7 +52,7 @@ VIEWS: dict[str, dict[str, str]] = {
         "title": "frontmatter title, else file stem",
         "modified": "index mtime, ISO-8601 UTC",
         "bytes": "file size",
-        "fm": "frontmatter as JSON text: json_extract(fm, '$.status')",
+        "fm": "frontmatter as JSON text (cut at 600 chars): json_extract(fm, '$.status')",
         "<key>": "every frontmatter key is also a column (status, level, faction, …): [[wikilinks]] unwrapped, case-insensitive; lists stay JSON text",
     },
     "props": {
@@ -129,10 +132,17 @@ VIEWS: dict[str, dict[str, str]] = {
     },
     "edges": {
         "vault": "vault id",
-        "path": "edge note path (a note with route_from and route_to links, e.g. a route)",
+        "path": "edge note path (a note with route_from and route_to links, e.g. a route; a contract's edge_kinds can name other pairs)",
         "name": "edge note name",
         "from_name": "start note name",
         "to_name": "end note name",
+    },
+    "fields_at": {
+        "path": "note path",
+        "vault": "vault id",
+        "field": "frontmatter field (case-insensitive)",
+        "value": "scalar value, or one list item, the field held on as_of ([[links]] unwrapped)",
+        "as_of": "hidden: WHERE as_of = 'YYYY-MM-DD' (a literal; up to 4 dates). Rebuilt from milestones; see docs/mcp-1.0.md",
     },
 }
 
@@ -191,7 +201,31 @@ def _fm_keys(db: sqlite3.Connection, n: int, alias: str, cap: int = 60) -> list[
     return keys[:cap]
 
 
-def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: list[str] = ()) -> dict[str, str]:
+_DEFAULT_EDGE_PAIRS = (("route_from", "route_to"),)
+
+
+def _contract_kinds(bindings: dict[str, vaults_mod.VaultBinding]) -> tuple[list[str], list[tuple[str, str]]]:
+    """Containment kinds and edge kind pairs: the built-ins plus every vault contract's declarations."""
+    from apo_engine import okf
+
+    kinds, pairs = list(CONTAINMENT_KINDS), list(_DEFAULT_EDGE_PAIRS)
+    declared: list[tuple[str, str]] = []
+    for b in bindings.values():
+        try:
+            c = okf.get_contract(Path(b.root))
+        except Exception:  # noqa: BLE001 - unreadable contract: built-ins only
+            continue
+        if c is None:
+            continue
+        kinds += [k for k in c.containment_kinds if k not in kinds]
+        declared += [p for p in c.edge_kinds if p not in declared]
+    # A contract that declares edge_kinds replaces the route default.
+    return kinds, (declared or pairs)
+
+
+def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: list[str] = (),
+              containment: tuple[str, ...] | list[str] = CONTAINMENT_KINDS,
+              edge_pairs: tuple[tuple[str, str], ...] | list[tuple[str, str]] = _DEFAULT_EDGE_PAIRS) -> dict[str, str]:
     def arm(i: int, name: str, body: str) -> str:
         return body.format(s=f"{alias}{i}", v=_q(name))
 
@@ -234,7 +268,7 @@ def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: lis
         " start_line AS start_line, text AS text, " + _STEM.format(c="path") + " COLLATE NOCASE AS title"
         " FROM {s}.chunks"
     )
-    kinds = ",".join(_q(k) for k in CONTAINMENT_KINDS)
+    kinds = ",".join(_q(k) for k in containment)
     within = (
         "WITH RECURSIVE w(vault, path, name, ancestor, ancestor_name, depth) AS ("
         f" SELECT vault, source, source_name, target, target_name, 1 FROM links WHERE kind IN ({kinds})"
@@ -243,10 +277,11 @@ def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: lis
         f" ON l.vault = w.vault AND l.source = w.ancestor AND l.kind IN ({kinds}) AND l.status='resolved'"
         " WHERE w.depth < 16) SELECT vault, path, name, ancestor, ancestor_name, depth FROM w"
     )
-    edges = (
+    edges = " UNION ALL ".join(
         "SELECT f.vault AS vault, f.source AS path, f.source_name AS name, f.target_name AS from_name,"
         " t.target_name AS to_name FROM links f JOIN links t ON t.vault = f.vault AND t.source = f.source"
-        " AND t.kind = 'route_to' WHERE f.kind = 'route_from'"
+        f" AND t.kind = {_q(b)} WHERE f.kind = {_q(a)}"
+        for a, b in edge_pairs
     )
     return {"notes": notes, "props": props, "links": links, "chunks": chunks, "within": within, "edges": edges}
 
@@ -295,6 +330,30 @@ def _unwrap(v: str | None) -> str | None:
     return m.group(1) if m else v
 
 
+_SIDECAR_CACHE: "OrderedDict[str, tuple[int, int, list]]" = OrderedDict()
+_SIDECAR_CACHE_MAX = 8192
+_SIDECAR_LOCK = threading.Lock()
+
+
+def _sidecar_milestones(p: Path) -> list:
+    """Parsed ``milestones:`` of one sidecar, cached by (path, mtime_ns, size); LRU-bounded."""
+    st = p.stat()
+    key, sig = str(p), (st.st_mtime_ns, st.st_size)
+    with _SIDECAR_LOCK:
+        hit = _SIDECAR_CACHE.get(key)
+        if hit and hit[:2] == sig:
+            _SIDECAR_CACHE.move_to_end(key)
+            return hit[2]
+    data = yaml.load(p.read_text(encoding="utf-8"), Loader=hs._Loader) or {}  # libyaml: ~8x
+    ms = data.get("milestones") or [] if isinstance(data, dict) else []
+    with _SIDECAR_LOCK:
+        _SIDECAR_CACHE[key] = (*sig, ms)
+        _SIDECAR_CACHE.move_to_end(key)
+        while len(_SIDECAR_CACHE) > _SIDECAR_CACHE_MAX:
+            _SIDECAR_CACHE.popitem(last=False)
+    return ms
+
+
 def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultBinding]) -> int:
     from apo_engine.index_db import _prune_dir_names, _load_ignore
 
@@ -311,10 +370,10 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
                 p = Path(dirpath) / fn
                 rel = p.relative_to(root).as_posix()
                 try:
-                    data = yaml.load(p.read_text(encoding="utf-8"), Loader=hs._Loader) or {}  # libyaml: ~8x
+                    ms = _sidecar_milestones(p)
                 except (OSError, yaml.YAMLError):
                     continue
-                for m in data.get("milestones") or []:
+                for m in ms:
                     if not isinstance(m, dict):
                         continue
                     note = hs.note_for(rel)
@@ -325,6 +384,58 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
                     for f, old, new, change in _changes(summary):
                         db.execute("INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                    (*base, f, old, new, change))
+                        rows += 1
+    return rows
+
+
+_AS_OF = re.compile(r"\bas_of\s*=\s*'(\d{4}-\d{2}-\d{2})'", re.I)
+_NONE = {"", "(none)", "None"}
+MAX_AS_OF = 4
+
+
+def _fill_fields_at(db: sqlite3.Connection, names: list[str], dates: list[str], alias: str) -> int:
+    """``fields_at`` rows: each note's frontmatter as of each date, rebuilt from ``temp.milestones``.
+
+    Start from the current frontmatter in the index and undo every milestone dated after
+    the day (newest first): ``set`` restores ``old_value``; ``added`` drops the item,
+    ``removed`` puts it back. Needs ``milestones`` filled first. Limits: milestone values
+    are cut at 40 chars; same-day edits coalesce, so only the end-of-day state is known
+    (unless the contract sets ``history_every``); dates are the real write date.
+    """
+    import json
+
+    rows = 0
+    for i, name in enumerate(names):
+        changes: dict[tuple[str, str], list[tuple[str, str | None, str | None, str]]] = {}
+        touched: dict[str, set[str]] = {}
+        for path, date, field, old, new, change in db.execute(
+            "SELECT path, date, lower(field), old_value, new_value, change FROM temp.milestones"
+            " WHERE vault=? AND field IS NOT NULL ORDER BY rowid", (name,)):
+            changes.setdefault((path, field), []).append((str(date)[:10], old, new, change))
+            touched.setdefault(path, set()).add(field)
+        cur: dict[str, dict[str, Any]] = {}
+        for path, fm in db.execute(
+                f"SELECT path, frontmatter FROM {alias}{i}.files WHERE json_valid(frontmatter)"
+                " AND json_type(frontmatter)='object'"):
+            cur[path] = {k.lower(): v for k, v in json.loads(fm).items() if not isinstance(v, dict)}
+        for path in sorted(set(touched) | set(cur)):
+            for field in sorted(set(cur.get(path, {})) | touched.get(path, set())):
+                raw = cur.get(path, {}).get(field)
+                items: list[str | None] = ([_unwrap(str(x)) for x in raw] if isinstance(raw, list)
+                                           else [] if raw is None else [_unwrap(str(int(raw) if isinstance(raw, bool) else raw))])
+                for as_of in dates:
+                    state = list(items)
+                    for date, old, new, change in reversed(changes.get((path, field), [])):
+                        if date <= as_of:
+                            continue
+                        if change == "set":
+                            state = [] if old in _NONE else [old]
+                        elif change == "added":
+                            state = [x for x in state if (x or "").casefold() != (new or "").casefold()]
+                        elif change == "removed" and old is not None:
+                            state.append(old)
+                    for v in state:
+                        db.execute("INSERT INTO temp.fields_at VALUES (?,?,?,?,?)", (path, name, field, v, as_of))
                         rows += 1
     return rows
 
@@ -448,13 +559,16 @@ def _open(bindings: dict[str, vaults_mod.VaultBinding]) -> tuple[sqlite3.Connect
     return db, cols, alias
 
 
-def _setup_views(db: sqlite3.Connection, names: list[str], cols: dict[str, set[str]], alias: str) -> set[str]:
-    for v, body in _view_sql(names, cols, alias, _fm_keys(db, len(names), alias)).items():
+def _setup_views(db: sqlite3.Connection, names: list[str], cols: dict[str, set[str]], alias: str,
+                 bindings: dict[str, vaults_mod.VaultBinding] | None = None) -> set[str]:
+    kinds, pairs = _contract_kinds(bindings) if bindings else (list(CONTAINMENT_KINDS), list(_DEFAULT_EDGE_PAIRS))
+    for v, body in _view_sql(names, cols, alias, _fm_keys(db, len(names), alias), kinds, pairs).items():
         db.execute(f"CREATE TEMP VIEW {v} AS {body}")
     db.execute("CREATE TEMP TABLE fts (path, vault, heading, chunk_hash, text, q, rank, title COLLATE NOCASE)")
     db.execute("CREATE TEMP TABLE milestones (path, vault, id, version, date, author, source, summary, title COLLATE NOCASE, field COLLATE NOCASE, old_value COLLATE NOCASE, new_value COLLATE NOCASE, change)")
     db.execute("CREATE TEMP TABLE types (vault, okf_type COLLATE NOCASE, registered, class, history_fields, notes)")
     db.execute("CREATE TEMP TABLE link_fields (vault, key COLLATE NOCASE, kind COLLATE NOCASE)")
+    db.execute("CREATE TEMP TABLE fields_at (path, vault, field COLLATE NOCASE, value COLLATE NOCASE, as_of)")
     return set(VIEWS)
 
 
@@ -509,7 +623,7 @@ def query(
         return {"ok": False, "error": "no_index", "message": str(e)}
     try:
         names = list(bindings)
-        temp = _setup_views(db, names, cols, alias)
+        temp = _setup_views(db, names, cols, alias, bindings)
         low = text.lower()
         notes_extra: dict[str, Any] = {}
         if re.search(r"\bfts\b", low):
@@ -522,9 +636,20 @@ def query(
                     _fill_fts(db, names, term, alias)
                 except sqlite3.OperationalError as e:
                     return {"ok": False, "error": "bad_fts", "message": str(e)}
-        if re.search(r"\bmilestones\b", low):
+        wants_fields_at = bool(re.search(r"\bfields_at\b", low))
+        if wants_fields_at:
+            dates = list(dict.fromkeys(_AS_OF.findall(text)))
+            if not dates or len(dates) > MAX_AS_OF:
+                return {"ok": False, "error": "bad_request",
+                        "message": f"fields_at needs WHERE as_of = 'YYYY-MM-DD' (a string literal; at most {MAX_AS_OF} dates)",
+                        "tip": _TIP}
+        if wants_fields_at or re.search(r"\bmilestones\b", low):
             notes_extra["milestones_source"] = "history sidecars read from disk at query time"
             _fill_milestones(db, bindings)
+        if wants_fields_at:
+            _fill_fields_at(db, names, dates, alias)
+            notes_extra["fields_at_note"] = ("rebuilt from milestones: end-of-day state; same-day edits coalesce; "
+                                             "values cut at 40 chars; fields without history show today's value")
         if re.search(r"\b(types|link_fields)\b", low):
             _fill_contract(db, bindings, alias)
         lag = index_lag(bindings, db, alias)
@@ -553,11 +678,12 @@ def query(
         rows = rows[:cap]
         cut = False
         out_rows = []
+        caps = [FM_CAP if c.lower() == "fm" else CELL_CAP for c in columns]
         for r in rows:
             row = []
-            for v in r:
-                if isinstance(v, str) and len(v) > CELL_CAP:
-                    v, cut = v[:CELL_CAP] + "…", True
+            for v, cap_c in zip(r, caps):
+                if isinstance(v, str) and len(v) > cap_c:
+                    v, cut = v[:cap_c] + "…", True
                 row.append(v)
             out_rows.append(row)
         reply: dict[str, Any] = {
@@ -572,7 +698,8 @@ def query(
         if truncated:
             reply["truncated"] = f"row cap {cap}; add LIMIT/OFFSET or narrow WHERE"
         if cut:
-            reply["cells_cut"] = f"text cells over {CELL_CAP} chars were cut; read_note for full text"
+            reply["cells_cut"] = (f"text cells over {CELL_CAP} chars (fm over {FM_CAP}) were cut; "
+                                  "read_note for full text, json_extract(fm, '$.key') for one field")
         if not out_rows and (hint := _zero_row_hint(db, text, names, alias)):
             reply["hint"] = hint
         lagging = sorted({p for v in lag.values() for p in v.get("examples", [])})
@@ -619,7 +746,7 @@ def schema(*, vaults: list[str] | None = None) -> dict[str, Any]:
     }
 
 
-_SCHEMA_ONLY = {"link_fields"}  # queryable and in schema(); left out of the tool description for size
+_SCHEMA_ONLY = {"link_fields", "fields_at"}  # queryable and in schema(); left out of the tool description for size
 _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
 
 
