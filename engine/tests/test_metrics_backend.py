@@ -22,8 +22,7 @@ class MetricsBackendTest(unittest.TestCase):
 
     def test_local_backend_maps_to_embedded(self):
         with tempfile.TemporaryDirectory() as tmp:
-            db = Path(tmp) / "m.sqlite"
-            cfg = mb.resolve_store_config(Path(tmp))
+            mb.resolve_store_config(Path(tmp))
             # contract/env "local" is normalized to embedded in v0.5.0
             import os
 

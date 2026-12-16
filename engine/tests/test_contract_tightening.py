@@ -37,6 +37,8 @@ from apo_engine import (
     table_contract,
     vault_contracts,
 )
+from apo_engine import ops_vault
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -163,8 +165,8 @@ class ReplaceTableContractTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "replace_table_contract"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
@@ -555,12 +557,12 @@ class VaultLintContractParityTest(unittest.TestCase):
         config.NOTES_ROOT = self.root.resolve()
         config.INDEX_PATH = (self.root / "index.db").resolve()
         config.COLLECTION = "lint_parity_test"
-        ops._lint_sweep_cache.clear()
+        ops_vault._lint_sweep_cache.clear()
 
     def tearDown(self):
         okf.clear_contract_cache()
         vault_contracts.clear_yaml_cache()
-        ops._lint_sweep_cache.clear()
+        ops_vault._lint_sweep_cache.clear()
         for k, val in self._cfg.items():
             setattr(config, k, val)
         self.tmp.cleanup()
@@ -617,7 +619,7 @@ class VaultLintContractParityTest(unittest.TestCase):
 
     def test_lint_reports_unreadable_contract(self):
         _write(self.root / "system/contracts/table-contract.schema.yaml", ":\n  - bad\n")
-        ops._lint_sweep_cache.clear()
+        ops_vault._lint_sweep_cache.clear()
         flaws = self._lint_flaws()
         bad = [f for f in flaws if f["code"] == "contract.unreadable"]
         self.assertEqual(len(bad), 1, bad)
@@ -636,7 +638,7 @@ class VaultLintContractParityTest(unittest.TestCase):
     def test_no_contract_no_okf_flaws(self):
         (self.root / "system/contracts/okf-contract.schema.yaml").unlink()
         okf.clear_contract_cache()
-        ops._lint_sweep_cache.clear()
+        ops_vault._lint_sweep_cache.clear()
         flaws = self._lint_flaws()
         self.assertFalse(any(f["code"].startswith("okf.") for f in flaws), flaws)
 

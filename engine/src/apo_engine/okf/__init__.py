@@ -17,17 +17,12 @@ See Meta ``system/config/apo-okf-write-contract.md`` and Apo ``docs/contracts/ok
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from apo_engine.okf import v0_1, v0_2
 from apo_engine.okf.contract import (
-    _CONTRACT_CACHE,
-    _CONTRACT_LOCK,
-    _GLOB_RE_CACHE,
     OkfContract,
     PathRule,
-    _compile_glob,
     clear_contract_cache,
     enforcement_override,
     generated_policy_override,
@@ -43,13 +38,6 @@ from apo_engine.okf.contract import (
 )
 from apo_engine.okf.dry_run import okf_dry_run
 from apo_engine.okf.frontmatter import (
-    _FM_RE,
-    _H1_RE,
-    _SCALAR_RE,
-    _first_h1,
-    _has_frontmatter,
-    _parse_scalars,
-    _set_fields,
     body_of,
     first_h1,
     has_frontmatter,
@@ -69,8 +57,6 @@ from apo_engine.okf.model import (
 from apo_engine.okf.stamp import (
     OkfResult,
     ValidationReport,
-    _effective_enforcement,
-    _infer_okf_type,
     process_concept,
     validate_concept,
 )

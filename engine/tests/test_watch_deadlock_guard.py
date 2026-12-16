@@ -11,6 +11,9 @@ import unittest.mock
 from pathlib import Path
 
 from apo_engine import config, core, git_sync, ops
+from apo_engine import ops_common
+from apo_engine import embeddings
+from apo_engine import index_db
 
 _TESTS = Path(__file__).resolve().parent
 if str(_TESTS) not in sys.path:
@@ -46,12 +49,12 @@ class EmbedQuarantineTest(VaultTestCase):
         def always_drop(texts, **kwargs):
             return [None] * len(texts)
 
-        core.embed = always_drop
+        embeddings.embed = always_drop
         try:
             for _ in range(n):
                 core.index_vault(verbose=False)
         finally:
-            core.embed = real_embed
+            embeddings.embed = real_embed
             config.EMBED_FAIL_BACKOFF = saved_backoff
 
         db = sqlite3.connect(config.INDEX_PATH)
@@ -68,7 +71,7 @@ class EmbedQuarantineTest(VaultTestCase):
         # Hash change clears quarantine path and allows re-index.
         note = self.vault / "bad.md"
         note.write_text("# Bad\n\npoisoned wombat updated\n", encoding="utf-8")
-        core.embed = _fake_embed
+        embeddings.embed = _fake_embed
         core.index_vault(verbose=False)
         self.assertIn("bad.md", self.chunk_paths())
 
@@ -79,11 +82,11 @@ class EmbedQuarantineTest(VaultTestCase):
         def drop_once(texts, **kwargs):
             return [None] * len(texts)
 
-        core.embed = drop_once
+        embeddings.embed = drop_once
         try:
             core.index_vault(verbose=False)
         finally:
-            core.embed = _fake_embed
+            embeddings.embed = _fake_embed
 
         db = sqlite3.connect(config.INDEX_PATH)
         try:
@@ -106,7 +109,7 @@ class ReaderConnectTest(VaultTestCase):
         core.index_vault(verbose=False)
 
     def test_reader_uses_read_only_uri(self):
-        with unittest.mock.patch.object(core, "_open_sqlite", wraps=core._open_sqlite) as spy:
+        with unittest.mock.patch.object(index_db, "_open_sqlite", wraps=core._open_sqlite) as spy:
             core.reader_connect()
         self.assertTrue(any(c.kwargs.get("read_only") is True for c in spy.call_args_list))
 
@@ -150,7 +153,7 @@ class GitSyncSkipTest(unittest.TestCase):
         ctl = git_sync.VaultSyncController(root, verbose=False)
         ctl._last_pull_at = time.monotonic() - 120.0
         with unittest.mock.patch.object(git_sync, "sync_enabled", return_value=True):
-            with unittest.mock.patch.object(core, "index_lock_backoff_active", return_value=True):
+            with unittest.mock.patch.object(index_db, "index_lock_backoff_active", return_value=True):
                 with unittest.mock.patch.object(git_sync, "pull_ff_only") as pull:
                     ctl.tick(index_busy=False)
         pull.assert_not_called()
@@ -160,8 +163,8 @@ class GitSyncSkipTest(unittest.TestCase):
         ctl = git_sync.VaultSyncController(root, verbose=False)
         ctl._last_pull_at = time.monotonic() - 120.0
         with unittest.mock.patch.object(git_sync, "sync_enabled", return_value=True):
-            with unittest.mock.patch.object(core, "index_lock_backoff_active", return_value=False):
-                with unittest.mock.patch.object(core, "is_wal_over_limit", return_value=True):
+            with unittest.mock.patch.object(index_db, "index_lock_backoff_active", return_value=False):
+                with unittest.mock.patch.object(index_db, "is_wal_over_limit", return_value=True):
                     with unittest.mock.patch.object(git_sync, "pull_ff_only") as pull:
                         ctl.tick(index_busy=False)
         pull.assert_not_called()
@@ -169,7 +172,7 @@ class GitSyncSkipTest(unittest.TestCase):
 
 class OpsIndexBusyTest(unittest.TestCase):
     def test_sqlite_lock_maps_to_index_busy(self):
-        err = ops._sqlite_index_err(sqlite3.OperationalError("database is locked"))
+        err = ops_common._sqlite_index_err(sqlite3.OperationalError("database is locked"))
         assert err is not None
         self.assertFalse(err["ok"])
         self.assertEqual(err["error"], "index_busy")

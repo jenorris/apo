@@ -26,6 +26,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, link_index, ranking, ref_catalog, retrieval, vaults
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -238,7 +239,7 @@ def _indexed_vault(root: Path, files: dict[str, str], name: str):
         mock.patch.object(config, "NOTES_ROOT", vault),
         mock.patch.object(config, "INDEX_PATH", root / f"{name}.db"),
         mock.patch.object(config, "COLLECTION", f"perf_{name}"),
-        mock.patch.object(core, "embed", _fake_embed),
+        mock.patch.object(embeddings, "embed", _fake_embed),
     ]
     for p in patches:
         p.start()
@@ -253,17 +254,17 @@ def _indexed_vault(root: Path, files: dict[str, str], name: str):
 
 
 _THREAD_FILES = {
-    "areas/threads/alpha-rippling-scim.md": "---\ntitle: Alpha Rippling SCIM\n---\n\n# Alpha\n\n"
-    "scim rippling provisioning notes. Links [[beta-widget]] and [[ghost-note]].\n",
+    "areas/threads/alpha-directory-scim.md": "---\ntitle: Alpha Directory SCIM\n---\n\n# Alpha\n\n"
+    "scim directory provisioning notes. Links [[beta-widget]] and [[ghost-note]].\n",
     "areas/threads/beta-widget.md": "---\ntitle: Beta Widget\n---\n\n# Beta\n\n"
-    "widget keyword content about scim provisioning for the rippling vendor, "
+    "widget keyword content about scim provisioning for the directory vendor, "
     + "filler " * 80
-    + "\n\n## Second\n\nmore rippling scim detail here\n",
+    + "\n\n## Second\n\nmore directory scim detail here\n",
     "areas/threads/gamma-note.md": "---\ntitle: Gamma\n---\n\n# Gamma\n\n"
-    "points at [[alpha-rippling-scim]] about rippling scim\n",
-    "areas/threads/delta.v2.md": "# Delta\n\nrippling scim delta widget\n",
-    "areas/other/epsilon.md": "# Epsilon\n\nrippling widget outside the folder\n",
-    "root-note.md": "# Root\n\nlinks to [[alpha-rippling-scim]] and [[gamma-note]]\n",
+    "points at [[alpha-directory-scim]] about directory scim\n",
+    "areas/threads/delta.v2.md": "# Delta\n\ndirectory scim delta widget\n",
+    "areas/other/epsilon.md": "# Epsilon\n\ndirectory widget outside the folder\n",
+    "root-note.md": "# Root\n\nlinks to [[alpha-directory-scim]] and [[gamma-note]]\n",
 }
 
 
@@ -324,16 +325,16 @@ class FolderSearchOverheadTest(_IndexedTestCase):
             return [p for _, p in scored[:limit]]
 
         for query, folder in [
-            ("alpha rippling scim", "areas/threads"),
+            ("alpha directory scim", "areas/threads"),
             ("beta widget", "areas/threads/"),
             ("delta v2", "areas/threads"),
-            ("rippling scim", "areas"),
+            ("directory scim", "areas"),
             ("single", "areas"),
             ("an of", "areas"),
         ]:
             want = legacy(query, folder.strip("/"))
             self.assertEqual(ranking._phrase_stem_paths_in_folder(query, folder), want, query)
-        self.assertTrue(ranking._phrase_stem_paths_in_folder("alpha rippling scim", "areas/threads"))
+        self.assertTrue(ranking._phrase_stem_paths_in_folder("alpha directory scim", "areas/threads"))
 
         with mock.patch.object(
             ranking.index_db, "reader_connect", side_effect=AssertionError("SQL on cached folder")
@@ -375,8 +376,8 @@ class FolderSearchOverheadTest(_IndexedTestCase):
             return neighbors
 
         groups = [
-            ["areas/threads/alpha-rippling-scim.md"],
-            ["areas/threads/alpha-rippling-scim.md", "areas/threads/beta-widget.md", "root-note"],
+            ["areas/threads/alpha-directory-scim.md"],
+            ["areas/threads/alpha-directory-scim.md", "areas/threads/beta-widget.md", "root-note"],
             ["areas/threads/gamma-note.md", "areas/threads/not-indexed.md", "areas/other/epsilon.md"],
             [f"areas/threads/n{i}.md" for i in range(8)],
             [],
@@ -391,8 +392,8 @@ class FolderSearchOverheadTest(_IndexedTestCase):
     def test_list_links_many_equals_list_links(self):
         self.index()
         queries = [
-            {"source": "areas/threads/alpha-rippling-scim.md", "limit": 10},
-            {"target_path": "areas/threads/alpha-rippling-scim.md", "target_keys": {"alpha-rippling-scim"}, "limit": 10},
+            {"source": "areas/threads/alpha-directory-scim.md", "limit": 10},
+            {"target_path": "areas/threads/alpha-directory-scim.md", "target_keys": {"alpha-directory-scim"}, "limit": 10},
             {"target_keys": set(), "limit": 5},
             {"target_keys": {"ghost-note"}, "limit": 5},
         ]
@@ -406,15 +407,15 @@ class FolderSearchOverheadTest(_IndexedTestCase):
         for hybrid in (True,):
             for folder in ("", "areas/threads"):
                 with mock.patch.object(
-                    core, "_fts_snippet_excerpt", wraps=retrieval._fts_snippet_excerpt
+                    retrieval, "_fts_snippet_excerpt", wraps=retrieval._fts_snippet_excerpt
                 ) as per_hit:
-                    with mock.patch.object(core, "_batched_excerpts", return_value=None):
-                        want = core.search("rippling scim widget", k=6, folder=folder, snippet_chars=90, hybrid=hybrid)
+                    with mock.patch.object(retrieval, "_batched_excerpts", return_value=None):
+                        want = core.search("directory scim widget", k=6, folder=folder, snippet_chars=90, hybrid=hybrid)
                     legacy_calls = per_hit.call_count
                 with mock.patch.object(
-                    core, "_fts_snippet_excerpt", side_effect=AssertionError("per-hit FTS query")
+                    retrieval, "_fts_snippet_excerpt", side_effect=AssertionError("per-hit FTS query")
                 ):
-                    got = core.search("rippling scim widget", k=6, folder=folder, snippet_chars=90, hybrid=hybrid)
+                    got = core.search("directory scim widget", k=6, folder=folder, snippet_chars=90, hybrid=hybrid)
                 self.assertGreater(legacy_calls, 1)
                 self.assertEqual([(h.chunk_hash, h.text, h.score) for h in got],
                                  [(h.chunk_hash, h.text, h.score) for h in want])
@@ -423,14 +424,14 @@ class FolderSearchOverheadTest(_IndexedTestCase):
 
     def test_hits_for_ids_snippets_are_batched_and_identical(self):
         self.index()
-        want = core.search_lex_only("rippling scim", k=6, snippet_chars=80)
+        want = core.search_lex_only("directory scim", k=6, snippet_chars=80)
         with mock.patch.object(
-            core, "_fts_snippet_excerpt", side_effect=AssertionError("per-hit FTS query")
+            retrieval, "_fts_snippet_excerpt", side_effect=AssertionError("per-hit FTS query")
         ):
-            got = core.search_lex_only("rippling scim", k=6, snippet_chars=80)
+            got = core.search_lex_only("directory scim", k=6, snippet_chars=80)
         self.assertEqual([h.text for h in got], [h.text for h in want])
-        with mock.patch.object(core, "_batched_excerpts", return_value=None):
-            legacy = core.search_lex_only("rippling scim", k=6, snippet_chars=80)
+        with mock.patch.object(retrieval, "_batched_excerpts", return_value=None):
+            legacy = core.search_lex_only("directory scim", k=6, snippet_chars=80)
         self.assertEqual([h.text for h in got], [h.text for h in legacy])
 
 
@@ -491,10 +492,10 @@ class _InlinePool:
 
 class SearchExpandedEmbedConcurrencyTest(_IndexedTestCase):
     SUBQUERIES = [
-        {"type": "lex", "query": "rippling scim", "weight": 2.0},
-        {"type": "vec", "query": "rippling scim provisioning", "weight": 2.0},
+        {"type": "lex", "query": "directory scim", "weight": 2.0},
+        {"type": "vec", "query": "directory scim provisioning", "weight": 2.0},
         {"type": "hyde", "query": "a note about widget keyword content", "weight": 1.0},
-        {"type": "vec", "query": "rippling scim provisioning", "weight": 1.0},  # repeated text
+        {"type": "vec", "query": "directory scim provisioning", "weight": 1.0},  # repeated text
         {"type": "vec", "query": "gamma points at alpha", "weight": 1.0},
         {"type": "lex", "query": "widget", "weight": 1.0},
         {"type": "vec", "query": "   ", "weight": 1.0},  # blank: skipped
@@ -515,8 +516,8 @@ class SearchExpandedEmbedConcurrencyTest(_IndexedTestCase):
             return self._slow_embed(text)
 
         with (
-            mock.patch.object(core, "query_embed", embed),
-            mock.patch.object(core, "_search_pool", pool),
+            mock.patch.object(embeddings, "query_embed", embed),
+            mock.patch.object(retrieval, "_search_pool", pool),
             mock.patch.object(config, "RERANK", False),
         ):
             start = time.perf_counter()
@@ -541,18 +542,18 @@ class SearchExpandedEmbedConcurrencyTest(_IndexedTestCase):
     def test_embed_failure_propagates(self):
         self.index()
         with (
-            mock.patch.object(core, "query_embed", side_effect=RuntimeError("boom")),
+            mock.patch.object(embeddings, "query_embed", side_effect=RuntimeError("boom")),
             self.assertRaises(RuntimeError),
         ):
             core.search_expanded(queries=[{"type": "vec", "query": "x y", "weight": 1.0}], k=3)
 
     def test_unavailable_embedding_skips_subquery(self):
         self.index()
-        with mock.patch.object(core, "query_embed", return_value=None):
+        with mock.patch.object(embeddings, "query_embed", return_value=None):
             out = core.search_expanded(
                 queries=[
-                    {"type": "vec", "query": "rippling", "weight": 1.0},
-                    {"type": "lex", "query": "rippling scim", "weight": 1.0},
+                    {"type": "vec", "query": "directory", "weight": 1.0},
+                    {"type": "lex", "query": "directory scim", "weight": 1.0},
                 ],
                 k=3,
             )

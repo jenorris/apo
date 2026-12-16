@@ -6,6 +6,7 @@ import sqlite3
 import unittest
 
 from apo_engine import config, core, oversize
+from apo_engine import embeddings
 
 from test_core import VaultTestCase, _fake_embed
 
@@ -129,7 +130,7 @@ class OversizeIndexCase(VaultTestCase):
             self.embedded.extend(texts)
             return _fake_embed(texts, **kwargs)
 
-        core.embed = capture
+        embeddings.embed = capture
 
     def tearDown(self):
         config.EMBED_MAX_CHARS, config.EMBED_WINDOW_OVERLAP = self._saved_oversize
@@ -240,7 +241,7 @@ class TestDegradeNotDrop(OversizeIndexCase):
         def picky(texts, **kwargs):
             return [None if len(t) > 3500 else _fake_embed([t])[0] for t in texts]
 
-        core.embed = picky
+        embeddings.embed = picky
         with self.assertLogs("apo.index", level="WARNING") as cm:
             core.index_vault(verbose=False)
         self.assertIn("big.md", self.chunk_paths())
@@ -249,7 +250,7 @@ class TestDegradeNotDrop(OversizeIndexCase):
 
     def test_short_failing_chunk_still_drops_the_file(self):
         self.write("bad.md", "# Bad\n\npoisoned wombat body\n")
-        core.embed = lambda texts, **kw: [None for _ in texts]
+        embeddings.embed = lambda texts, **kw: [None for _ in texts]
         core.index_vault(verbose=False)
         self.assertNotIn("bad.md", self.chunk_paths())
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 
 from apo_engine import note_lint as N, type_profiles as TP
+from apo_engine import embeddings
 from apo_engine.list_items import computed_values, render_template
 from apo_engine.okf.contract import clear_contract_cache
 from apo_engine.type_discovery import discover_types
@@ -339,8 +340,8 @@ class InvalidYamlOnPatchTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", Path(self.tmp.name) / "index.db"),
             mock.patch.object(config, "COLLECTION", "types_yaml"),
-            mock.patch.object(core, "embed", fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()

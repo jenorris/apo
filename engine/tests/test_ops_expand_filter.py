@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -41,8 +42,8 @@ class ExpandChunkMtimeTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "expand_mtime_test"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
@@ -104,8 +105,8 @@ class MissingFolderWarningTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "folder_warn_test"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
@@ -150,14 +151,14 @@ class MissingFolderWarningTest(unittest.TestCase):
 
     def test_embed_down_degrades_to_bm25_with_warning(self):
         """Dead embed backend (Ollama down) → keyword-only results + warning, not silent []."""
-        with mock.patch.object(core, "query_embed", lambda q: None):
+        with mock.patch.object(embeddings, "query_embed", lambda q: None):
             out = ops.search("alpha widget", limit=3)
         self.assertTrue(out["ok"], out)
         self.assertTrue(out["results"], out)
         self.assertIn("keyword-only", out.get("warning", ""))
 
     def test_embed_down_no_hybrid_still_lex_with_warning(self):
-        with mock.patch.object(core, "query_embed", side_effect=AssertionError("no embed")):
+        with mock.patch.object(embeddings, "query_embed", side_effect=AssertionError("no embed")):
             out = ops.search("alpha widget", limit=3, hybrid=False)
         self.assertTrue(out["ok"], out)
         self.assertTrue(out["results"], out)

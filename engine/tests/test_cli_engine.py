@@ -19,6 +19,8 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import cli, config, core, ops
+from apo_engine import ops_admin
+from apo_engine import indexing
 
 
 class CliVaultEnvTest(unittest.TestCase):
@@ -38,7 +40,7 @@ class CliVaultEnvTest(unittest.TestCase):
             captured.update(kwargs)
             return {"ok": True, "vault": kwargs.get("vault")}
 
-        with mock.patch.object(ops, "stats", side_effect=fake_stats):
+        with mock.patch.object(ops_admin, "stats", side_effect=fake_stats):
             rc = cli.main(["stats"])
         self.assertEqual(rc, 0)
         self.assertEqual(captured.get("vault"), "envvault")
@@ -51,7 +53,7 @@ class CliVaultEnvTest(unittest.TestCase):
             captured.update(kwargs)
             return {"ok": True, "mode": "rebuild", "vault": vault, "inline": False}
 
-        with mock.patch.object(ops, "reindex", side_effect=fake_reindex):
+        with mock.patch.object(ops_admin, "reindex", side_effect=fake_reindex):
             rc = cli.main(["index"])
         self.assertEqual(rc, 0)
         self.assertEqual(captured.get("vault"), "envvault")
@@ -77,14 +79,14 @@ class CliIndexWatcherSafetyTest(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def test_inline_refused_when_watcher_running(self):
-        with mock.patch.object(ops, "watcher_status", return_value={"running": True}):
+        with mock.patch.object(ops_admin, "watcher_status", return_value={"running": True}):
             rc = cli.main(["index", "--inline"])
         self.assertEqual(rc, 1)
 
     def test_force_inline_overrides_refusal(self):
         fake_stats = core.IndexStats(added=1, changed=0, removed=0, chunks=1, seconds=0.01)
-        with mock.patch.object(ops, "watcher_status", return_value={"running": True}), mock.patch.object(
-            core, "index_vault", return_value=fake_stats
+        with mock.patch.object(ops_admin, "watcher_status", return_value={"running": True}), mock.patch.object(
+            indexing, "index_vault", return_value=fake_stats
         ) as m:
             rc = cli.main(["index", "--force-inline"])
         self.assertEqual(rc, 0)
@@ -92,15 +94,15 @@ class CliIndexWatcherSafetyTest(unittest.TestCase):
 
     def test_inline_allowed_when_no_watcher(self):
         fake_stats = core.IndexStats(added=1, changed=0, removed=0, chunks=1, seconds=0.01)
-        with mock.patch.object(ops, "watcher_status", return_value={"running": False}), mock.patch.object(
-            core, "index_vault", return_value=fake_stats
+        with mock.patch.object(ops_admin, "watcher_status", return_value={"running": False}), mock.patch.object(
+            indexing, "index_vault", return_value=fake_stats
         ) as m:
             rc = cli.main(["index", "--inline"])
         self.assertEqual(rc, 0)
         m.assert_called_once()
 
     def test_limit_forces_inline_and_is_refused_with_live_watcher(self):
-        with mock.patch.object(ops, "watcher_status", return_value={"running": True}):
+        with mock.patch.object(ops_admin, "watcher_status", return_value={"running": True}):
             rc = cli.main(["index", "--limit", "1"])
         self.assertEqual(rc, 1)
 
@@ -112,7 +114,7 @@ class CliIndexWatcherSafetyTest(unittest.TestCase):
             captured["vault"] = vault
             return {"ok": True, "mode": "rebuild", "vault": vault, "inline": True}
 
-        with mock.patch.object(ops, "reindex", side_effect=fake_reindex):
+        with mock.patch.object(ops_admin, "reindex", side_effect=fake_reindex):
             rc = cli.main(["index", "--rebuild"])
         self.assertEqual(rc, 0)
         self.assertTrue(captured.get("force"))

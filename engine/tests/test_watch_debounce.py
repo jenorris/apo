@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from apo_engine import config, core
+from apo_engine import embeddings
 from apo_engine.watch import PathDebouncer, _event_path_noise
 
 
@@ -70,12 +71,12 @@ class IndexFileUnchangedTest(unittest.TestCase):
             self.calls += 1
             return [[1.0] + [0.0] * 15 for _ in texts]
 
-        core.embed = counting_embed
+        embeddings.embed = counting_embed
 
     def tearDown(self):
         for k, val in self._saved.items():
             setattr(config, k, val)
-        core.embed = self._embed
+        embeddings.embed = self._embed
         core.writer_close()
         core.reader_close()
         core._schema_ready.discard(str(config.INDEX_PATH.resolve()))
@@ -97,7 +98,7 @@ class IndexFileUnchangedTest(unittest.TestCase):
             self.n_texts += len(texts)
             return [[1.0] + [0.0] * 15 for _ in texts]
 
-        core.embed = counting
+        embeddings.embed = counting
         note = self.vault / "partial.md"
         body_v1 = "## Keep\n\nstable alpha body text here\n\n## Tail\n\nold omega trailer here\n"
         body_v2 = "## Keep\n\nstable alpha body text here\n\n## Tail\n\nnew omega trailer here\n"
@@ -133,10 +134,10 @@ class QueryEmbedCacheTest(unittest.TestCase):
             self.calls += 1
             return [[0.5] * 8 for _ in texts]
 
-        core.embed = counting
+        embeddings.embed = counting
 
     def tearDown(self):
-        core.embed = self._embed
+        embeddings.embed = self._embed
         config.QUERY_EMBED_TTL = self._ttl
         config.QUERY_EMBED_DISK_CACHE = self._disk
         core.clear_query_embed_cache()
@@ -173,13 +174,13 @@ class ProcessQueuesConsumeIndexFlag(unittest.TestCase):
         self._dir = deferred.DEFERRED_DIR
         deferred.DEFERRED_DIR = self.tmp / "apo"
         self._embed = core.embed
-        core.embed = lambda texts, **kwargs: [[1.0, 0.0] * 8 for _ in texts]
+        embeddings.embed = lambda texts, **kwargs: [[1.0, 0.0] * 8 for _ in texts]
 
     def tearDown(self):
         for k, val in self._saved.items():
             setattr(config, k, val)
         self.deferred.DEFERRED_DIR = self._dir
-        core.embed = self._embed
+        embeddings.embed = self._embed
         core.writer_close()
         core.reader_close()
         core._schema_ready.discard(str(config.INDEX_PATH.resolve()))

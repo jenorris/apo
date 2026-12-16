@@ -4,6 +4,7 @@ from __future__ import annotations
 import fcntl
 import logging
 import os
+import sys
 import queue
 import sqlite3
 import threading
@@ -359,10 +360,17 @@ def run_watch(
 
     _configure_logging(verbose)
     if not _acquire_watch_lock():
-        logger.warning(
-            "another apo-engine watch holds %s; exiting", watch_lock_path()
-        )
+        msg = f"another apo-engine watch holds {watch_lock_path()}; exiting (pid {os.getpid()}, parent {os.getppid()})"
+        logger.warning(msg)
+        # Also to stderr: a stray run (just watch-fg, a host spawning it) may log
+        # to a different file, so show the refusal wherever it was launched.
+        print(f"[apo-watch] {msg}", file=sys.stderr, flush=True)
         raise SystemExit(0)
+    # A move that crashed mid-transaction left a journal: roll it back before indexing.
+    from apo_engine import note_txn
+
+    for row in note_txn.recover():
+        logger.warning("note transaction recovery: %s", row)
     hook_factories = (*hook_factories, *watch_hooks.load_entry_point_factories())
 
     _default, bindings = vaults.load_bindings()

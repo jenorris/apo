@@ -35,8 +35,9 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
     "lint_fix": {
         "description": (
             "Apply every write-time auto-fix to a vault's notes in place (whitespace, block "
-            "spacing, wikilink .md, table pipes, YAML quoting). No note locks or index "
-            "enqueue; a git-synced vault commits and pushes. Stop other writers first."
+            "spacing, wikilink .md, table pipes, YAML quoting). Each note is rewritten under "
+            "its note lock (busy notes are skipped and listed); no index enqueue, and a "
+            "git-synced vault commits and pushes."
         ),
         "read_only": False,
         "destructive": True,
@@ -63,6 +64,29 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
             "dst": "vault-relative destination (required)",
             "overwrite": "bool",
             "fields": "frontmatter fields to merge (host copies)",
+        },
+    },
+    "okf_types": {
+        "description": (
+            "Change the vault's OKF type registry: list | add_type (class, history_fields, "
+            "field_types, dated_lists) | rename_type (contract keys and every note's type, one "
+            "transaction) | add_rule (soft folder rule for a registered type). Validated and "
+            "dry-run first; hard/exempt rules, computed fields and other contracts stay host-only."
+        ),
+        "read_only": False,
+        "destructive": False,
+        "confirm_policy": "unless dry_run or op=list",
+        "parameters": {
+            "op": "list | add_type | rename_type | add_rule",
+            "type": "type name (add_type, rename_type, add_rule)",
+            "to": "new name (rename_type)",
+            "class": "living | record (add_type)",
+            "history_fields": "fields whose change stamps a milestone (add_type, class living)",
+            "field_types": "{field: number|text|list} (add_type)",
+            "dated_lists": "oldest_first | newest_first (add_type)",
+            "match": "vault-relative glob (add_rule)",
+            "required_fields": "fields notes under the rule must carry (add_rule)",
+            "dry_run": "bool: return the diff and dry-run report without writing",
         },
     },
     "index_health": {
@@ -136,6 +160,20 @@ def _err(**kw: Any) -> dict[str, Any]:
     return {"ok": False, **kw}
 
 
+def flag(value: Any, name: str = "flag") -> bool:
+    """Parse an admin boolean parameter. ``bool("false")`` is True, so strings are read."""
+    if value is None or isinstance(value, bool):
+        return bool(value)
+    if isinstance(value, (int, float)):
+        return bool(value)
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("", "0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be true or false, got {value!r}")
+
+
 def _capability_summary(name: str, meta: dict[str, Any]) -> dict[str, Any]:
     return {
         "name": name,
@@ -150,15 +188,18 @@ def _needs_confirm(name: str, parameters: dict[str, Any]) -> bool:
     if name in ("lint_fix", "import_note"):
         return True
     if name == "vault_clone":
-        return not bool(parameters.get("dry_run"))
+        return not flag(parameters.get("dry_run"), "dry_run")
     if name == "reindex":
         mode = str(parameters.get("mode") or "flush").strip().lower()
         # mode=rebuild can run inline (a direct index.db write from this process)
         # when no watcher is live, not just when force=true — gate on the mode
         # itself rather than only on force, so an unattended agent can't trigger
         # an unconfirmed direct write via the no-watcher path.
-        if mode == "rebuild" or bool(parameters.get("force")):
+        if mode == "rebuild" or flag(parameters.get("force"), "force"):
             return True
+    if name == "okf_types":
+        op = str(parameters.get("op") or "list").strip().lower()
+        return op != "list" and not flag(parameters.get("dry_run"), "dry_run")
     if name == "git_sync":
         action = str(parameters.get("action") or "status").strip().lower()
         return action in ("run", "pull", "rebase")
@@ -263,7 +304,7 @@ def admin_invoke(
 
     try:
         result = handler(params, vault=vault)
-    except TypeError as e:
+    except (TypeError, ValueError) as e:  # e.g. limit="abc", force="maybe"
         return _err(error="bad_parameters", message=str(e), capability=key)
     if isinstance(result, dict):
         out = dict(result)

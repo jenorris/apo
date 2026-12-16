@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops
+from apo_engine import embeddings
 
 _DIM = 32
 
@@ -79,8 +80,8 @@ class BugbotFixTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "bugbot_061"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
@@ -101,7 +102,7 @@ class BugbotFixTest(unittest.TestCase):
         out = ops.read_note("", chunk_hash=hit["chunk_hash"])
         self.assertEqual(out["content_hash"], hit["content_hash"])
         # format=row still usable as expected_content_hash precondition
-        row = ops.read_note("", chunk_hash=hit["chunk_hash"], format="row")
+        ops.read_note("", chunk_hash=hit["chunk_hash"], format="row")
         patch = ops.patch_note(
             "inventory.md",
             [{

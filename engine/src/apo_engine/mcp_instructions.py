@@ -9,14 +9,10 @@ from __future__ import annotations
 
 MCP_INSTRUCTIONS = (
     "Apo: Markdown/YAML notes in vaults; files are the source of truth. "
-    "Find: search_notes(query, folder=) by meaning; filter_notes(where=) by frontmatter. "
-    "Read: read_note(path=), or read_note(chunk_hash=) from a search hit; mode=toc lists headings. "
-    "Write: append_note(text=) adds prose. patch_note(ops=[…]) edits: set_field, replace_text, "
-    "replace_section, add_item (list/log item, date order kept), insert_after. "
-    "patch_table edits table rows. write_note(content=) writes a whole note. "
-    "move_note, delete_note. apo_admin: engine admin. "
-    "Reads and writes return modified: pass it as expected_modified on next write; write_note needs it (or overwrite=true) to replace. "
-    "Ops that replace text need the exact heading, as read_note or a search hit gives it. "
-    "vault(request={action: list|describe|project|…}): vaults and write policy. "
+    "Find: query(sql=) for lists, counts, links and history; search_notes(query=) by meaning. "
+    "Read: read_note(path=) or read_note(chunk_hash=) from a search hit. "
+    "Reads and writes return etag: pass it as if_match on the next write. "
+    "Write: edit_note(frontmatter_patch=, edits=[{old,new}], append=); edit_table(sql=); "
+    "write_note creates a note. move_note, delete_note. "
     "Other vaults: vault= or vault_id:path. ref= reads a git tip; never on writes."
 )

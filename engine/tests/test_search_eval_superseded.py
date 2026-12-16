@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from apo_engine import config, core, okf, search_eval, vaults
+from apo_engine import embeddings
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "history_sidecar"))
 import superseded as b1  # noqa: E402
@@ -38,8 +39,8 @@ def _bind(tmp: Path, style: str):
         mock.patch.object(config, "NOTES_ROOT", root),
         mock.patch.object(config, "INDEX_PATH", tmp / f"{style}.db"),
         mock.patch.object(config, "COLLECTION", f"s2a_{style}"),
-        mock.patch.object(core, "embed", _fake_embed),
-        mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+        mock.patch.object(embeddings, "embed", _fake_embed),
+        mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
     ]
     for p in patches:
         p.start()

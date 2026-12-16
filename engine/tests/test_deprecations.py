@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, deprecations, ops
+from apo_engine import ops_guard
 
 
 class DeprecationsTest(unittest.TestCase):
@@ -25,7 +26,7 @@ class DeprecationsTest(unittest.TestCase):
         ]
         for p in self._patches:
             p.start()
-        ops._recent_touches.clear()
+        ops_guard._recent_touches.clear()
 
     def tearDown(self):
         for p in self._patches:

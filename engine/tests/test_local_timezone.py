@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from apo_engine import config, ops
+from apo_engine import ops_read
 
 
 def test_unset_means_system_local():
@@ -28,9 +29,9 @@ def test_unknown_zone_names_the_variable():
 
 def test_history_date_bound_follows_apo_timezone():
     with mock.patch.dict(os.environ, {"APO_TIMEZONE": "UTC"}):
-        ts, err = ops._parse_history_bound("2026-01-02", end_of_day=False)
+        ts, err = ops_read._parse_history_bound("2026-01-02", end_of_day=False)
     assert err is None
     assert ts == 1767312000.0  # 2026-01-02T00:00:00Z
     with mock.patch.dict(os.environ, {"APO_TIMEZONE": "Asia/Tokyo"}):
-        ts, _ = ops._parse_history_bound("2026-01-02", end_of_day=False)
+        ts, _ = ops_read._parse_history_bound("2026-01-02", end_of_day=False)
     assert ts == 1767312000.0 - 9 * 3600

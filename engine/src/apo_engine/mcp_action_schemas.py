@@ -108,6 +108,18 @@ class VaultGrammarRequest(_ActionBase):
     op: Annotated[str, Field(description="write | query.")] = ""
 
 
+class VaultQueryRequest(_ActionBase):
+    action: Literal["query"]
+    sql: Annotated[str, Field(description="One SELECT over notes, links, chunks, fts, milestones.")] = ""
+    vaults: list[str] | None = None
+    limit: int | None = 200
+
+
+class VaultSchemaRequest(_ActionBase):
+    action: Literal["schema"]
+    vaults: list[str] | None = None
+
+
 VaultAction = Annotated[
     Union[
         VaultListRequest,
@@ -121,11 +133,12 @@ VaultAction = Annotated[
         VaultTypesRequest,
         VaultExportRequest,
         VaultGrammarRequest,
+        VaultSchemaRequest,
     ],
     Field(discriminator="action"),
 ]
 
 VAULT_ACTION_FIELD_DESC = (
-    "list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | export | grammar — "
+    "list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | export | grammar | schema — "
     "each variant lists only its own params."
 )

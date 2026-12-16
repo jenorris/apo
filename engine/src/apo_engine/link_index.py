@@ -2,45 +2,23 @@
 
 from __future__ import annotations
 
-import fnmatch
-import hashlib
-import heapq
 import json
-import logging
-import os
-import re
 import sqlite3
-import struct
-import threading
-import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key
-from itertools import islice
-from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable
 
-import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
+from . import links, vaults
 from .content import _known_vault_ids, note_catalog_json
 from .index_db import (
     _cached_conn_links_ready,
     _set_cached_conn_links_ready,
-    reader_connect,
-    writer_connect,
 )
-from .index_models import Hit, IndexStats, QueueStats
+from . import index_db
 
 def _note_links(
     rel: str,
@@ -209,7 +187,7 @@ def backfill_links(*, verbose: bool = False) -> int:
     Returns the number of notes re-extracted.
     """
     root = vaults.notes_root()
-    db = writer_connect()
+    db = index_db.writer_connect()
     known_vaults = _known_vault_ids()
     rels = [r[0] for r in db.execute("SELECT path FROM files")]
     done = 0
@@ -392,7 +370,7 @@ def list_links(
     rows never match — a ``[[stem]]`` shared by two notes belongs to neither.
     On an index without the typed-link schema, falls back to wiki-link key matching.
     """
-    db = reader_connect()
+    db = index_db.reader_connect()
     built = _links_sql(
         links_ready(db),
         source=source,
@@ -414,7 +392,7 @@ def list_links_many(queries: list[dict[str, Any]]) -> list[list[dict[str, Any]]]
     Returns one row list per query, in order, each identical to what ``list_links`` would
     return for it (every query keeps its own ORDER BY / LIMIT inside a subselect).
     """
-    db = reader_connect()
+    db = index_db.reader_connect()
     typed = links_ready(db)
     parts: list[str] = []
     params: list[Any] = []
@@ -439,7 +417,7 @@ def graph_snapshot(kinds: Iterable[str] | None = None) -> tuple[list[tuple], lis
     Notes: (path, frontmatter JSON). Edges, aggregated per (source, target, kind):
     (source, target_path, target_key, kind, status, target_vault, count).
     """
-    db = reader_connect()
+    db = index_db.reader_connect()
     notes = db.execute("SELECT path, frontmatter FROM files ORDER BY path").fetchall()
     if not links_ready(db):
         return notes, []
@@ -497,7 +475,7 @@ def resolve_target_paths(target_keys: set[str], *, limit: int = 5) -> list[str]:
     keys = sorted(k for k in target_keys if k)
     if not keys:
         return []
-    db = reader_connect()
+    db = index_db.reader_connect()
     if not links_ready(db):
         return []
     kq = ",".join("?" * len(keys))
@@ -516,5 +494,3 @@ def resolve_target_paths(target_keys: set[str], *, limit: int = 5) -> list[str]:
         [*keys, limit],
     ).fetchall()
     return [r[0] for r in rows]
-
-__owned__ = ['links_ready', 'resolve_target_paths', 'list_links', 'list_backlinks', '_note_links', '_links_contract', '_link_fields_for', 'links_state', '_insert_links', '_link_keys_for_paths', '_RESOLVE_SCOPED_MAX_PARAMS', 'resolve_links', 'links_backfill_needed', '_mark_links_current', 'backfill_links', '_FILES_LINK_KEY_SQL', '_FILES_LINK_COLUMNS', '_BACKLINKS_LINK_COLUMNS', '_ensure_link_columns', '_LINK_COLS', '_link_row', '_kinds_sql', '_links_sql', 'list_links_many', 'graph_snapshot', 'list_outlinks']

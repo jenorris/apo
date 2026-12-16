@@ -22,6 +22,7 @@ backlog. A ``blocked`` status whose stored error is a transient network error
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
 import json
 import logging
@@ -45,6 +46,44 @@ from apo_engine import config, git_contract, vaults
 # production, so a bare `print()` here would bypass that handler entirely and
 # keep writing raw, un-timestamped lines straight to stdout.
 logger = logging.getLogger("apo.git_sync")
+
+# Engine staging files a crash can leave in a vault: note_txn temps/backups
+# (``.<name>.apo-txn-<id>.new|bak``) and atomic_io temps (``.<name>.<16 hex>.tmp``).
+# Never commit them, whatever the vault's never_commit says.
+_ENGINE_STAGING = re.compile(r"^\..+\.(?:apo-txn-[0-9a-f]+\.(?:new|bak)|[0-9a-f]{16}\.tmp)$")
+
+
+def is_engine_staging(rel: str) -> bool:
+    return bool(_ENGINE_STAGING.match(rel.replace("\\", "/").rsplit("/", 1)[-1]))
+
+
+@contextlib.contextmanager
+def worktree_gate(vault_root: Path):
+    """Hold every note lock and roll back crashed note transactions first.
+
+    Git steps that change or snapshot the work tree (merge, rebase, add,
+    commit) run inside this, so they never interleave with an agent's write or
+    see half a move. Network steps (fetch, push) stay outside. Raises
+    :class:`atomic_io.NoteLockTimeout` when writes do not finish within
+    ``APO_SYNC_LOCK_WAIT_S``; callers report ``busy`` and retry next cycle.
+    """
+    from apo_engine import note_txn
+    from apo_engine.atomic_io import SYNC_LOCK_WAIT_S, all_notes_lock
+
+    with all_notes_lock(timeout=SYNC_LOCK_WAIT_S):
+        for row in note_txn.recover():
+            logger.warning("git-sync: recovered note transaction before sync: %s", row)
+        yield
+
+
+def _busy(vault_root: Path, exc: BaseException) -> dict[str, Any]:
+    """Note writes held the locks too long: not a failure, nothing changed; retry later."""
+    return {
+        "ok": False,
+        "error": "busy",
+        "message": f"{exc}; git sync will retry",
+        "status": read_status(vault_root),
+    }
 
 _GIT_TIMEOUT_S = 120.0
 # push/pull/fetch touch the network — a dead remote link should fail fast
@@ -127,15 +166,23 @@ def _run_git(
     stdin_data: str | None = None,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(root), *args],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=check,
-        input=stdin_data,
-        env=env,
-    )
+    try:
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=check,
+            input=stdin_data,
+            env=env,
+        )
+    except FileNotFoundError:
+        # No git binary (a slim container): a failed result callers already handle,
+        # not an exception out of the watcher loop.
+        return subprocess.CompletedProcess(
+            ["git", "-C", str(root), *args], returncode=127, stdout="",
+            stderr="git: command not found; install git to use git sync, history and ref= reads",
+        )
 
 
 def _run_git_network(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -568,7 +615,7 @@ def list_stageable_paths(vault_root: Path, never_commit: tuple[str, ...] | list[
         raise RuntimeError((proc.stderr or proc.stdout or "git status failed").strip()[:500])
     paths: list[str] = []
     for rel in _parse_porcelain_z(proc.stdout):
-        if path_never_commit(rel, never_commit):
+        if path_never_commit(rel, never_commit) or is_engine_staging(rel):
             continue
         paths.append(rel)
     # stable unique
@@ -679,9 +726,56 @@ def commit_and_push(
 ) -> dict[str, Any]:
     """Stage eligible paths, commit, optional push. Blocks on failure.
 
+    Staging and commit run under :func:`worktree_gate`; the push does not.
     Offline (transient network failure) does not stop local commits; the push
     is deferred until the scheduled retry.
     """
+    from apo_engine.atomic_io import NoteLockTimeout
+
+    try:
+        with worktree_gate(vault_root):
+            local = _commit_local(vault_root, message=message)
+    except NoteLockTimeout as e:
+        return _busy(vault_root, e)
+    if not local.get("ok") or not local.get("committed"):
+        return local
+    settings = sync_settings(vault_root)
+    st = read_status(vault_root)
+    commit_hash, subject, staged = local["hash"], local["message"], local["paths"]
+    do_push = settings.auto_push if push is None else bool(push)
+    pushed = False
+    if do_push and st.get("state") == "offline" and not offline_retry_due(st):
+        # Offline and backing off: keep the commit local; tick() pushes the
+        # backlog once a retry reaches the remote.
+        return {
+            "ok": True,
+            "committed": True,
+            "pushed": False,
+            "push_deferred": "offline",
+            "hash": commit_hash,
+            "message": subject,
+            "paths": staged,
+            "status": read_status(vault_root),
+        }
+    if do_push:
+        push_result = _push(vault_root, settings)
+        if not push_result["ok"]:
+            return push_result
+        pushed = True
+
+    return {
+        "ok": True,
+        "committed": True,
+        "pushed": pushed,
+        "hash": commit_hash,
+        "message": subject,
+        "paths": staged,
+        "status": read_status(vault_root),
+    }
+
+
+def _commit_local(vault_root: Path, *, message: str | None) -> dict[str, Any]:
+    """Stage and commit (no push). Call inside :func:`worktree_gate`."""
     settings = sync_settings(vault_root)
     st = read_status(vault_root)
     reason = unsafe_git_state(vault_root)
@@ -733,7 +827,7 @@ def commit_and_push(
     # Refuse if never_commit somehow staged
     cached = _run_git(vault_root, "diff", "--cached", "--name-only", "-z")
     staged = [p for p in (cached.stdout or "").split("\0") if p]
-    bad = [p for p in staged if path_never_commit(p, settings.never_commit)]
+    bad = [p for p in staged if path_never_commit(p, settings.never_commit) or is_engine_staging(p)]
     if bad:
         _run_git(
             vault_root,
@@ -781,37 +875,7 @@ def commit_and_push(
     }
     _settle_local_ok(st)
     write_status(vault_root, st)
-
-    do_push = settings.auto_push if push is None else bool(push)
-    pushed = False
-    if do_push and st.get("state") == "offline" and not offline_retry_due(st):
-        # Offline and backing off: keep the commit local; tick() pushes the
-        # backlog once a retry reaches the remote.
-        return {
-            "ok": True,
-            "committed": True,
-            "pushed": False,
-            "push_deferred": "offline",
-            "hash": commit_hash,
-            "message": subject,
-            "paths": staged,
-            "status": read_status(vault_root),
-        }
-    if do_push:
-        push_result = _push(vault_root, settings)
-        if not push_result["ok"]:
-            return push_result
-        pushed = True
-
-    return {
-        "ok": True,
-        "committed": True,
-        "pushed": pushed,
-        "hash": commit_hash,
-        "message": subject,
-        "paths": staged,
-        "status": read_status(vault_root),
-    }
+    return {"ok": True, "committed": True, "hash": commit_hash, "message": subject, "paths": staged}
 
 
 def _push(vault_root: Path, settings: SyncSettings) -> dict[str, Any]:
@@ -887,10 +951,21 @@ def pull_ff_only(vault_root: Path) -> dict[str, Any]:
             "status": st,
         }
 
+    # Network first, outside the gate: a slow fetch must not hold note writes.
+    fetch = _run_git_network(vault_root, "fetch", "--end-of-options")
+    if fetch.returncode != 0:
+        err = (fetch.stderr or fetch.stdout or "git fetch failed").strip()
+        return _network_failure(vault_root, err, "pull_failed", st=st)
     # Dirty tree: still attempt ff-only; git will refuse if it would overwrite
-    proc = _run_git_network(vault_root, "pull", "--ff-only", "--end-of-options")
+    from apo_engine.atomic_io import NoteLockTimeout
+
+    try:
+        with worktree_gate(vault_root):
+            proc = _run_git(vault_root, "merge", "--ff-only", "@{u}")
+    except NoteLockTimeout as e:
+        return _busy(vault_root, e)
     if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or "git pull --ff-only failed").strip()
+        err = (proc.stderr or proc.stdout or "git merge --ff-only failed").strip()
         return _network_failure(vault_root, err, "pull_failed", st=st)
 
     st = read_status(vault_root)
@@ -944,10 +1019,17 @@ def rebase_onto_remote(vault_root: Path) -> dict[str, Any]:
         err = (fetch.stderr or fetch.stdout or "git fetch failed").strip()
         return _network_failure(vault_root, err, "fetch_failed", st=st)
 
-    proc = _run_git(vault_root, "rebase", f"origin/{settings.default_branch}")
+    from apo_engine.atomic_io import NoteLockTimeout
+
+    try:
+        with worktree_gate(vault_root):
+            proc = _run_git(vault_root, "rebase", f"origin/{settings.default_branch}")
+            abort = _run_git(vault_root, "rebase", "--abort") if proc.returncode != 0 else None
+    except NoteLockTimeout as e:
+        return _busy(vault_root, e)
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "git rebase failed").strip()
-        abort = _run_git(vault_root, "rebase", "--abort")
+        assert abort is not None
         if abort.returncode != 0:
             abort_err = (abort.stderr or abort.stdout or "").strip()[:200]
             err = f"{err} (rebase --abort also failed: {abort_err}; working tree may still be mid-rebase)"
@@ -1067,6 +1149,14 @@ class VaultSyncController:
         if due_commit:
             with _lock_for(self.root):
                 result = commit_and_push(self.root)
+            if result.get("error") == "busy":
+                # Note writes held the locks: nothing changed, so try again after a debounce.
+                with self._lock:
+                    if self._commit_due_at is None:
+                        self._commit_due_at = time.monotonic() + settings.debounce_seconds
+                if self.verbose:
+                    logger.info("git-sync commit: %s", result.get("message"))
+                return
             if self.verbose:
                 if result.get("ok") and result.get("committed"):
                     logger.info(
@@ -1119,7 +1209,9 @@ class VaultSyncController:
                     result = pushed
         if not self.verbose:
             return
-        if result.get("ok"):
+        if result.get("error") == "busy":
+            logger.info("git-sync %s: %s", label, result.get("message"))
+        elif result.get("ok"):
             logger.info("git-sync %s: ok%s", label, " (pushed backlog)" if result.get("pushed") else "")
         elif result.get("error") == "offline":
             logger.info("git-sync %s: still offline: %s", label, result.get("message"))

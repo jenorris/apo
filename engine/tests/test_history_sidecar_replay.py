@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import core
+from apo_engine import embeddings
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "history_sidecar"))
 import replay  # noqa: E402
@@ -15,8 +16,8 @@ import replay  # noqa: E402
 def test_replay_small(tmp_path, monkeypatch):
     monkeypatch.setenv("APO_SURFACE", "cli")
     kw = dict(notes=12, threads=4, weeks=3, per_day=2)
-    with mock.patch.object(core, "embed", replay.fake_embed), \
-            mock.patch.object(core, "query_embed", lambda q: replay.fake_embed([q])[0]):
+    with mock.patch.object(embeddings, "embed", replay.fake_embed), \
+            mock.patch.object(embeddings, "query_embed", lambda q: replay.fake_embed([q])[0]):
         legacy = replay.run_arm(tmp_path, "legacy", **kw)
         contract = replay.run_arm(tmp_path, "contract", **kw)
     assert len(legacy) == len(contract) == 3

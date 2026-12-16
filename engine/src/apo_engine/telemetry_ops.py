@@ -143,7 +143,9 @@ def compute_efficiency(
         },
         "write_habits": {
             "patch_note_calls": patch_calls,
-            "expected_mtime_set": mtime_set,
+            # Reply key follows the 1.0 argument name; the stored metrics flag
+            # keeps `expected_mtime_set` so old rows still aggregate.
+            "expected_modified_set": mtime_set,
         },
         "flaws": {
             "emitted": sum(int(ev.get("flaws_emitted") or 0) for ev in events),

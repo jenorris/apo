@@ -33,8 +33,7 @@ class ToolMetricsMiddlewareResolveTest(unittest.TestCase):
 
     def test_record_uses_resolved_collection(self) -> None:
         async def _run() -> None:
-            with tempfile.TemporaryDirectory() as tmp:
-                db_path = Path(tmp) / "metrics.sqlite"
+            with tempfile.TemporaryDirectory():
                 # Patch get_backend path via record_call path= kw — middleware
                 # calls record_call without path, so set APO metrics path via
                 # recording through a thin wrapper by monkeypatching record_call.

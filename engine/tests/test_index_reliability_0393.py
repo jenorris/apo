@@ -18,6 +18,7 @@ from unittest import mock
 import yaml
 
 from apo_engine import config, content, core, index_db, indexing, ranking, watch
+from apo_engine import embeddings
 
 _TESTS = Path(__file__).resolve().parent
 if str(_TESTS) not in sys.path:
@@ -50,7 +51,7 @@ class EmbedDropKeepsPreviousChunksTest(VaultTestCase):
 
         note.write_text("# A\n\nedited numbat text [[other]]\n", encoding="utf-8")
         os.utime(note, (note.stat().st_atime, note.stat().st_mtime + 5))
-        core.embed = _drop_all
+        embeddings.embed = _drop_all
         self.assertEqual(core.index_files([note]), 0)
 
         # Previous chunks, vectors, FTS rows and backlinks survive the failed embed.
@@ -60,7 +61,7 @@ class EmbedDropKeepsPreviousChunksTest(VaultTestCase):
         self.assertEqual(
             self._rows("SELECT COUNT(*) FROM backlinks WHERE source='a.md'"), links_before
         )
-        core.embed = _fake_embed
+        embeddings.embed = _fake_embed
         core.reader_close()
         hits = core.search("wombat", k=5)
         self.assertIn("a.md", [h.path for h in hits])
@@ -113,7 +114,7 @@ class WatchBatchRetryTest(unittest.TestCase):
     def test_raised_error_requeues_the_batch(self):
         self.debouncer.touch(self.paths)
         failing = _FailingIndex(sqlite3.OperationalError("database is locked"))
-        with mock.patch.object(core, "index_files", failing):
+        with mock.patch.object(indexing, "index_files", failing):
             ready = self.debouncer.ready()
             with self.assertRaises(sqlite3.OperationalError):
                 watch._index_paths(ready, verbose=False, retry=self.retry)
@@ -121,7 +122,7 @@ class WatchBatchRetryTest(unittest.TestCase):
 
     def test_swallowed_oserror_requeues_the_batch(self):
         self.debouncer.touch(self.paths)
-        with mock.patch.object(core, "index_files", _FailingIndex(OSError("io"))):
+        with mock.patch.object(indexing, "index_files", _FailingIndex(OSError("io"))):
             self.assertEqual(
                 watch._index_paths(self.debouncer.ready(), verbose=False, retry=self.retry), 0
             )
@@ -131,7 +132,7 @@ class WatchBatchRetryTest(unittest.TestCase):
         self.debouncer.touch(self.paths)
         failing = _FailingIndex(sqlite3.OperationalError("disk I/O error"))
         with (
-            mock.patch.object(core, "index_files", failing),
+            mock.patch.object(indexing, "index_files", failing),
             self.assertLogs(watch.logger, level="WARNING") as logs,
         ):
             for _ in range(watch.INDEX_RETRY_LIMIT + 3):
@@ -145,15 +146,15 @@ class WatchBatchRetryTest(unittest.TestCase):
 
     def test_success_resets_the_count(self):
         self.debouncer.touch(self.paths)
-        with mock.patch.object(core, "index_files", _FailingIndex(OSError("io"))):
+        with mock.patch.object(indexing, "index_files", _FailingIndex(OSError("io"))):
             for _ in range(watch.INDEX_RETRY_LIMIT - 1):
                 self._cycle()
         self.assertEqual(self.debouncer.waiting(), 2)
-        with mock.patch.object(core, "index_files", lambda items, verbose=False: len(items)):
+        with mock.patch.object(indexing, "index_files", lambda items, verbose=False: len(items)):
             self._cycle()
         self.assertEqual(self.debouncer.waiting(), 0)
         self.debouncer.touch(self.paths)
-        with mock.patch.object(core, "index_files", _FailingIndex(OSError("io"))):
+        with mock.patch.object(indexing, "index_files", _FailingIndex(OSError("io"))):
             self._cycle()
         self.assertEqual(self.debouncer.waiting(), 2)
 

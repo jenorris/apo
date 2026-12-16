@@ -3,8 +3,11 @@ small tip helpers every ops_* module uses."""
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 import posixpath
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +35,13 @@ class OpsError(Exception):
         self.message = message
 
 
+# Set by ops_guard._enqueue_index on failure; read by _finalize_write. An error
+# reply clears it so it never leaks into the next call on this thread.
+_enqueue_state = threading.local()
+
+
 def _err(**kw: Any) -> dict[str, Any]:
+    _enqueue_state.failed = False
     return {"ok": False, **kw}
 
 
@@ -158,10 +167,14 @@ def _require_note_path(
     if any(has_blocked_dot_segment(candidate) for candidate in canonical):
         raise OpsError("bad_path", "path is not a note")
     if any(is_contract_schema_path(candidate) for candidate in canonical):
-        raise OpsError(
-            "protected_control_plane",
-            "contract schema files are host-controlled; use filesystem or CLI administration",
-        )
+        rel = sorted(canonical)[0]
+        if "okf-contract" in rel:
+            hint = ("to add, rename or give folder rules to OKF types use apo_admin invoke okf_types "
+                    "(dry_run=true shows the diff; the host confirms); anything else in it: ask the operator "
+                    f"to edit {rel}")
+        else:
+            hint = f"ask the operator to edit {rel} on the host"
+        raise OpsError("protected_control_plane", f"contract files are host-controlled; {hint}")
     from apo_engine.history_sidecar import SIDECAR_SUFFIX, is_sidecar
 
     if any(is_sidecar(candidate) for candidate in canonical):
@@ -213,8 +226,8 @@ def _attach_tip(out: dict[str, Any], tip: str) -> dict[str, Any]:
     """Soft agent habit hint (not a failure). Does not overwrite ``warning``."""
     if not out.get("ok") or not tip:
         return out
-    existing = out.get("tip")
-    out["tip"] = f"{existing}; {tip}" if existing else tip
+    existing = out.get(rk.TIP)
+    out[rk.TIP] = f"{existing}; {tip}" if existing else tip
     return out
 
 

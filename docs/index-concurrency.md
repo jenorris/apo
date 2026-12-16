@@ -98,6 +98,21 @@ Indexing embeds via Ollama **off-DB**, then opens a short SQLite transaction for
 
 Idle vault scans no longer commit when nothing changed.
 
+## Vault file writers and note locks
+
+Every write to a vault file takes the note lock for that path
+(`atomic_io.note_write_lock`, striped `flock` files under the runtime dir):
+
+| Writer | Lock | Wait |
+|---|---|---|
+| MCP and CLI mutators, `move_note` (D14 transaction) | per note (all paths of a move) | until free |
+| `lint_fix`, hygiene, `okf fix`, `okf linkify`, contract migrate | per note, re-read under the lock; a note changed meanwhile is re-fixed from its current text | `APO_NOTE_LOCK_WAIT_S`, then skipped and listed as busy |
+| git sync merge (`pull`), rebase, add + commit | every stripe (`all_notes_lock`), then crashed move transactions are rolled back | `APO_SYNC_LOCK_WAIT_S`, then `busy`; the watcher retries |
+| git fetch and push | none (network only) | — |
+
+Git sync never commits engine staging files (`.*.apo-txn-*.new|bak`, `.*.<hex>.tmp`).
+The all-notes lock is machine-wide, so it is held only for local git steps.
+
 ## Tuning
 
 | Env | Default | Meaning |
@@ -110,7 +125,9 @@ Idle vault scans no longer commit when nothing changed.
 | `APO_WATCH_LOCK_BACKOFF_START` | `2` | Initial watcher sleep after sqlite lock/busy (seconds) |
 | `APO_WATCH_LOCK_BACKOFF_MAX` | `60` | Cap on watcher lock-error exponential backoff (seconds) |
 | `APO_WATCH_INTERVAL` | `30` | Periodic full hash scan (seconds); the pre-1.0 name `WATCH_INTERVAL` is no longer read |
-| `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; deprecated alias: `WATCH_RECONCILE_INTERVAL` |
+| `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; the pre-1.0 `WATCH_RECONCILE_INTERVAL` is ignored |
+| `APO_NOTE_LOCK_WAIT_S` | `10` | How long a bulk writer (`lint_fix`, hygiene, `okf fix`/`linkify`, contract migrate) waits for one note's lock before skipping it as busy |
+| `APO_SYNC_LOCK_WAIT_S` | `30` | How long git sync waits for in-flight note writes before a merge, rebase or commit; on timeout it reports `busy` and retries next cycle |
 | `APO_WATCH_EVENTS` | `1` | fsevents via `watchdog` (`0` = poll-only) |
 | `APO_WATCH_DEBOUNCE` | `2` | Quiet-seconds before embedding a touched path (FS + deferred queue) |
 | `APO_SEARCH_CANDIDATES` | `24` | Floor for hybrid vec/FTS candidate pool (`max(k*4, this)`) |

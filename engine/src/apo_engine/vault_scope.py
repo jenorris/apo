@@ -30,12 +30,14 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
 # Tools that take a top-level ``vault=`` (and maybe ``vaults=``/prefixed paths).
 VAULT_ARG_TOOLS = frozenset({
-    "write_note", "append_note", "patch_note", "patch_table", "read_note",
-    "search_notes", "graph_neighbors", "filter_notes", "history",
+    "write_note", "edit_note", "edit_table", "read_note", "search_notes", "move_note", "delete_note",
 })
+# Tools that take ``vaults=[...]`` (default: every vault the token may read).
+MULTI_VAULT_TOOLS = frozenset({"query"})
 # ``vault`` tool actions whose request takes ``vaults=[...]`` rather than one vault.
-MULTI_VAULT_ACTIONS = frozenset({"list", "merge", "project"})
-PREFIXABLE_ARGS = ("path", "folder")
+MULTI_VAULT_ACTIONS = frozenset({"list", "merge", "project", "query", "schema"})
+# ``src``/``dst``: ``move_note`` takes both at top level; each may carry a prefix.
+PREFIXABLE_ARGS = ("path", "folder", "src", "dst")
 DENIED_TOOLS = frozenset({"apo_admin"})
 
 
@@ -121,6 +123,11 @@ class VaultScopeMiddleware(Middleware):
                 else:
                     request["vault"] = default
             args["request"] = request
+        elif name in MULTI_VAULT_TOOLS:
+            named = self._referenced(args)
+            self._deny(named, allowed)
+            if not named:
+                args["vaults"] = list(allowed)
         elif name in VAULT_ARG_TOOLS:
             named = self._referenced(args)
             self._deny(named, allowed)
@@ -138,7 +145,7 @@ class VaultScopeMiddleware(Middleware):
             return tools
         return [
             t for t in tools
-            if t.name in VAULT_ARG_TOOLS or t.name == "vault"
+            if t.name in VAULT_ARG_TOOLS or t.name in MULTI_VAULT_TOOLS or t.name == "vault"
         ]
 
     async def on_read_resource(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:

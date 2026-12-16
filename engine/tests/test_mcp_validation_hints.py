@@ -104,7 +104,7 @@ class McpValidationHintTest(unittest.TestCase):
             )
             self.assertLess(tm_idx, av_idx)
 
-    def test_patch_note_missing_op_is_rewritten(self):
+    def test_edit_note_ops_param_is_rewritten(self):
         with tempfile.TemporaryDirectory(prefix="apo-hint-") as tmp_s:
             tmp = Path(tmp_s)
             vault = tmp / "vault"
@@ -115,9 +115,10 @@ class McpValidationHintTest(unittest.TestCase):
             async def run():
                 try:
                     await mod.mcp.call_tool(
-                        "patch_note",
+                        "edit_note",
                         {
                             "path": "n.md",
+                            "if_match": "1",
                             "ops": [{"field": "content", "old": "a", "value": "b"}],
                         },
                     )
@@ -128,9 +129,8 @@ class McpValidationHintTest(unittest.TestCase):
             exc = asyncio.run(run())
             self.assertIsNotNone(exc)
             text = str(exc)
-            self.assertIn('missing required "op"', text)
-            self.assertIn("replace_text", text)
-            self.assertNotIn("union_tag_not_found", text)
+            self.assertIn("edit_note has no ops", text)
+            self.assertIn("frontmatter_patch", text)
 
             # conftest redirects tool_metrics.DEFERRED_DIR into an isolated tmp.
             # _load_server re-execs apo_engine.*; the middleware queued into that copy.
@@ -141,7 +141,7 @@ class McpValidationHintTest(unittest.TestCase):
             patch_errs = [
                 t
                 for t in stats.get("by_tool", [])
-                if t.get("tool") == "patch_note" and t.get("error", 0) > 0
+                if t.get("tool") == "edit_note" and t.get("error", 0) > 0
             ]
             self.assertEqual(len(patch_errs), 1)
             row = patch_errs[0]

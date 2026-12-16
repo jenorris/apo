@@ -4,27 +4,10 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
-import heapq
 import json
-import logging
-import os
 import re
-import sqlite3
-import struct
-import threading
-import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key
-from itertools import islice
 from pathlib import Path
-from typing import Any, Iterable, Iterator
 
-import sqlite_vec
 import yaml
 
 try:
@@ -32,8 +15,6 @@ try:
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
-from .index_models import Hit, IndexStats, QueueStats
 
 def strip_frontmatter(text: str) -> str:
     return _FRONTMATTER.sub("", text, count=1)
@@ -169,5 +150,3 @@ def _known_vault_ids() -> frozenset[str] | None:
     registry load here would warm ``vaults.load_bindings``' cache from inside it.
     """
     return None
-
-__owned__ = ['strip_frontmatter', 'body_start_line', 'content_hash', 'file_hash', 'compile_ignore', 'is_ignored', 'escape_like', 'note_catalog_json', '_FRONTMATTER', '_FRONTMATTER_YAML', '_HEADING', '_FM_KEY_SAFE', '_construct_yaml_timestamp', '_FrontmatterLoader', '_parse_frontmatter', 'note_frontmatter', '_known_vault_ids']

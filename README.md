@@ -50,7 +50,7 @@ Most “AI memory” stacks ask you to trust a second database. Apo treats a fol
 
 You keep Obsidian / git / plain-text workflows. Agents **filter and surgically update** typed fields through MCP, and use hybrid search when meaning recall beats exact catalog queries. Delete `index.db` anytime — rebuild with `just reindex`. Embeddings (EmbeddingGemma 2 via `llama-server` by default) are how Apo **updates the card catalog** after the shelves change — pride of craft, not the product identity.
 
-**Stack rank:** vault data plane → contracts → `filter_notes` / surgical writes → hybrid search → OKF interchange. Apo is not “an OKF product”; [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) is the flagship **contract** for typed Knowledge Bundles.
+**Stack rank:** vault data plane → contracts → SQL `query` / surgical writes → hybrid search → OKF interchange. Apo is not “an OKF product”; [Open Knowledge Format](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) is the flagship **contract** for typed Knowledge Bundles.
 
 ## Vault data & contracts
 
@@ -60,19 +60,19 @@ representation and never receive OKF/frontmatter wrappers. Arrays and scalars st
 on disk but return `unsupported_json_top_level` and are omitted from the catalog.
 Invalid JSON is rejected by mutators and omitted by direct/rebuild indexing.
 Git-ref catalogs apply the same object-only rule.
-`filter_notes` is the catalog API; `patch_note` / `set_field` mutates rows in place.
+`query` (read-only SQL over the index) is the catalog API; `edit_note` (JSON Merge Patch) mutates rows in place.
 
 ```bash
-# examples — any key you put in frontmatter / YAML notes is fair game
-filter_notes(where={"okf_type": "EvidenceRequest", "status": "open"}, folder="projects/…")
-filter_notes(where={"status": {"$in": ["blocked", "in-progress"]}}, folder="projects/")
-filter_notes(where={"okf_type": "Project"}, limit=50)
-filter_notes(where={"todos": {"$elemMatch": {"status": "pending"}}}, folder="projects/")
+# examples — every frontmatter key is a notes column ([[links]] unwrapped, case-insensitive)
+query(sql="SELECT path FROM notes WHERE okf_type='EvidenceRequest' AND status='open' AND path LIKE 'projects/%'")
+query(sql="SELECT path, status FROM notes WHERE status IN ('blocked','in-progress')")
+query(sql="SELECT source_name FROM links WHERE target_name='Harrow'")            -- backlinks
+query(sql="SELECT title, old_value FROM milestones WHERE field='status' AND new_value='done'")  -- history
 ```
 
-**Substrate split:** use **Markdown** for prose, History, session logs, wiki (`append_note`, headings). Use **`.yaml` / `.yml`** for structure-first atoms (queues, inventories, thin typed records) — whole file is the catalog row; patch with `set_field` / `delete_field` (dotted paths, list indices, `[id=…]` selectors). Machine contracts under `system/config/*-contract.schema.yaml` stay out of the catalog by default.
+**Substrate split:** use **Markdown** for prose, History, session logs, wiki (`edit_note(append=, heading=)`). Use **`.yaml` / `.yml`** for structure-first atoms (queues, inventories, thin typed records) — whole file is the catalog row; patch with `edit_note(frontmatter_patch=…)` (JSON Merge Patch; `null` deletes). Machine contracts under `system/config/*-contract.schema.yaml` stay out of the catalog by default.
 
-No separate issue tracker required for “show me open X in folder Y.” Prefer `filter_notes` for frontmatter/status sweeps; use `search_notes` for semantic or keyword recall.
+No separate issue tracker required for “show me open X in folder Y.” Prefer `query` for frontmatter/status sweeps, links and history; use `search_notes` for semantic or keyword recall.
 
 **Contracts:** Apo is convention-agnostic until the **vault** encodes a contract it understands. Ship `system/contracts/okf-contract.schema.yaml` (or set `APO_OKF_CONTRACT`) for OKF stamp/soft/hard and `apo-engine okf validate|fix|export|ingest|linkify|indexes`. Legacy `system/config/` still resolves. Templates: [docs/contracts/](docs/contracts/). Desk: `vault(request={action: "merge"|"project"})` + `~/.apo/desk.yaml` ([docs/examples/desk.example.yaml](docs/examples/desk.example.yaml)).
 
@@ -119,13 +119,13 @@ just okf indexes  --vault-root ~/Notes/Yours         # regenerate index.md listi
 
 | | |
 |--|--|
-| **Structured catalogs** | `filter_notes` on any property — Markdown frontmatter, whole-file YAML mappings, or top-level JSON objects |
-| **Surgical writes** | `append_note` / `patch_note` with heading / `chunk_hash` anchors and `expected_modified` |
+| **Structured catalogs** | `query` — read-only SQLite over `notes`, `props`, `links`, `chunks`, `fts`, `milestones` views; any frontmatter key is a column |
+| **Surgical writes** | `edit_note` (JSON Merge Patch, `{old,new}` edits, append) and `edit_table` (one SQL statement on a GFM table), guarded by `if_match` etags |
 | **Vault contracts** | Optional OKF / search / git / usage contracts — stamp and validate on write; OKF CLI for lint/export/ingest |
 | **Hybrid search** | BM25 + dense vectors (RRF-style fusion) over chunked Markdown (+ YAML title/description fields) |
 | **Typed query expansion** | Opt-in `expand=true` — lex/vec/hyde sub-queries RRF-fused with a top-rank bonus and position-aware rerank blend (adapted from [tobi/qmd](https://github.com/tobi/qmd)) |
-| **MCP surface** | 13 top-level tools + 9 admin capabilities via `apo_admin` |
-| **Index-backed graphs** | `graph_neighbors` + `history` (modified-time browse; file git log when git contract active) hit sqlite / git — not a vault walk |
+| **MCP surface** | 10 top-level tools + 10 admin capabilities via `apo_admin` |
+| **Index-backed graphs** | `links` view + recursive CTEs, `milestones` view for past values — sqlite, not a vault walk |
 | **Live updates** | Optional watcher drains `~/.apo/deferred-*.json` after agent writes |
 | **Measurable quality** | Labeled search eval (`just search-eval`, hit@k / MRR) + optional local cross-encoder reranker |
 | **Convention-agnostic** | Paths + YAML (frontmatter or catalog notes); PARA / wiki / OKF presets are optional |
@@ -165,7 +165,7 @@ sequenceDiagram
   participant Watch as apo-engine watch
   participant Index as index.db
 
-  Agent->>MCP: append_note / patch_note
+  Agent->>MCP: edit_note / edit_table
   MCP->>Vault: write bytes
   MCP->>Queue: enqueue path
   Queue->>Watch: wake
@@ -216,9 +216,9 @@ equivalents** below for which command does what.
 ## How agents use it
 
 ```text
-1. filter_notes {status: open, …}           → exact frontmatter catalog (typed / PM)
+1. query "SELECT … FROM notes WHERE …"     → exact catalog, links, history (SQL)
 2. search_notes "quarterly planning"        → semantic/keyword hits + chunk_hash
-3. append_note / patch_note                 → edit at heading or chunk_hash
+3. read_note → etag; edit_note(if_match=…)  → frontmatter_patch / edits / append
 4. watcher re-embeds                        → next search/filter sees the change
 ```
 
@@ -240,7 +240,7 @@ apo-engine call search_notes --args '{"query":"quarterly planning","vault":"atla
 apo-local search "quarterly planning"                  # in-process, JSON (== just search)
 ```
 
-Prefer `append_note` / `patch_note` over full-file `write_note` for day-to-day edits.
+Prefer `edit_note` over full-file `write_note` for day-to-day edits.
 
 `apo-local`'s exit codes (for scripting): `0` ok, `2` not found, `1` any other error — the JSON payload's `error`/`message` fields have the specifics either way.
 
@@ -248,8 +248,8 @@ Prefer `append_note` / `patch_note` over full-file `write_note` for day-to-day e
 
 | Surface | Count | Notes |
 |---------|------:|-------|
-| Top-level | **13** | Core search/write + `move_note` + `delete_note` + `vault` + `apo_admin` |
-| Via `apo_admin` | **9** | `status`, `index_health`, `reindex`, `reload_config`, `git_sync`, `list_refs`, `lint_fix`, `vault_clone`, `import_note` |
+| Top-level | **10** | `read_note`, `search_notes`, `query`, `write_note`, `edit_note`, `edit_table`, `move_note`, `delete_note`, `vault`, `apo_admin` |
+| Via `apo_admin` | **10** | `status`, `index_health`, `reindex`, `reload_config`, `git_sync`, `list_refs`, `lint_fix`, `vault_clone`, `import_note`, `okf_types` |
 
 Counts are checked against the live tool registry and admin handlers by
 `scripts/check_public_facts.py` — if this table drifts from the code, CI fails.
@@ -292,6 +292,7 @@ Minimum to boot: set `APO_NOTES_ROOT` (and usually `APO_INDEX`) in `.env`.
 | `APO_NOTES_ROOT` | (required) | Absolute path to the vault root |
 | `APO_INDEX` | `engine/index.db` | sqlite-vec database path — recommend `~/.apo/index.db` (survives clean checkouts; multi-vault defaults there) |
 | `APO_RUNTIME_COLLECTION` | `notes_global` | Deferred-queue / runtime namespace |
+| `APO_SURFACE` | `apo` | Author recorded on history milestones (the MCP server sets `mcp`, the CLIs `cli`) |
 | `APO_DEFERRED_DIR` | `~/.apo` | Runtime dir for queues + tool metrics (tests/sandboxes override) |
 | `APO_TOOL_METRICS` | `1` | Record MCP tool-use events in `~/.apo/metrics.sqlite` (SQLite, WAL) (`0`/`false`/`no`/`off` disables) |
 | `APO_WATCH_EVENTS` | `1` | `apo-engine watch` uses filesystem events (`0`/`false`/`no`/`off` falls back to poll-only) |
@@ -317,7 +318,9 @@ Minimum to boot: set `APO_NOTES_ROOT` (and usually `APO_INDEX`) in `.env`.
 | `APO_EMBED_DIM` | `0` (native) | Matryoshka truncation (EmbeddingGemma 2: 128/256/512/768) |
 | `OLLAMA_KEEP_ALIVE` | `5m` | Ollama backend only: keep the embed model warm; `0` = unload when idle |
 | `APO_WATCH_INTERVAL` | `30` | Periodic mtime scan (seconds); the pre-1.0 name `WATCH_INTERVAL` is no longer read |
-| `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; deprecated alias: `WATCH_RECONCILE_INTERVAL` |
+| `APO_WATCH_RECONCILE_INTERVAL` | `300` | Full-vault reconcile interval with filesystem events; the pre-1.0 `WATCH_RECONCILE_INTERVAL` is ignored |
+| `APO_NOTE_LOCK_WAIT_S` | `10` | How long a bulk writer (`lint_fix`, hygiene, `okf fix`/`linkify`, contract migrate) waits for one note's lock before skipping it as busy |
+| `APO_SYNC_LOCK_WAIT_S` | `30` | How long git sync waits for in-flight note writes before a merge, rebase or commit; on timeout it reports `busy` and retries next cycle |
 | `APO_WATCH_DEBOUNCE` | `2` | Quiet seconds before re-embedding a path |
 
 Optional ONNX: `APO_EMBED_BACKEND=fastembed`, `APO_MODEL=BAAI/bge-large-en-v1.5`, then `just reindex`. Vectors are not interchangeable across models.
@@ -335,7 +338,8 @@ Tuning: [docs/index-concurrency.md](docs/index-concurrency.md).
 | [docs/agent-throughput.md](docs/agent-throughput.md) | Agent habits that make Apo fast (`folder=`, `fields=`, anchors, `expected_modified`) |
 | [docs/tables.md](docs/tables.md) | Table row indexing, JSON transit, row-key `patch_note` ops, column-op gate |
 | [docs/toc-navigation.md](docs/toc-navigation.md) | `read_note(mode=toc)`, sibling hops, hash staleness, pagination |
-| [docs/patch-note-ops.md](docs/patch-note-ops.md) | `patch_note` wire contract (typed ops, aliases, error codes) |
+| [docs/mcp-1.0.md](docs/mcp-1.0.md) | 1.0 MCP surface: `query` SQL views, `edit_note` / `edit_table`, etags, migration from 0.x tools |
+| [docs/patch-note-ops.md](docs/patch-note-ops.md) | Engine patch ops (CLI `apo-local patch`; no longer an MCP tool) |
 | [docs/search-quality.md](docs/search-quality.md) | Eval harness, measured hit@k / MRR, reranker guidance |
 | [docs/library-scribe.md](docs/library-scribe.md) | Library scribe: `flaws[]`, trailing-WS auto-fix, `vault(request={action: "lint"})` |
 | [docs/contracts/archival.md](docs/contracts/archival.md) | Archival contract (suggest shipped; auto deferred) |

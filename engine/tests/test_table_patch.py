@@ -11,6 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops
+from apo_engine import ops_guard
+from apo_engine import embeddings
 
 _DIM = 32
 
@@ -51,13 +53,13 @@ class TablePatchTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "table_patch_test"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
         # Reads are remembered per vault:path and count as row proof; start clean.
-        ops._recent_touches.clear()
+        ops_guard._recent_touches.clear()
         core.index_vault(rebuild=True, verbose=False)
 
     def tearDown(self):
@@ -65,7 +67,7 @@ class TablePatchTest(unittest.TestCase):
             p.stop()
         core.writer_close()
         core.reader_close()
-        ops._recent_touches.clear()
+        ops_guard._recent_touches.clear()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _row_hash(self, row_key: str) -> str:
@@ -196,12 +198,16 @@ class TablePatchTest(unittest.TestCase):
     def test_strict_false_applies_the_rest(self):
         good = {"op": "append_row", "row": {"Date": "2026-08-01", "Mileage": "116000", "Service": "Tires"}}
         bad = {"op": "append_row", "row": {"Date": "2026-08-02", "Bogus": "x"}}
-        strict = ops.patch_note("maint.md", [bad, good])
+        strict = ops.patch_note("maint.md", [good, bad])
         self.assertFalse(strict["ok"])
+        self.assertEqual([r["status"] for r in strict["results"]], ["rolled_back", "error"])
         self.assertNotIn("Tires", (self.vault / "maint.md").read_text())
         loose = ops.patch_note("maint.md", [bad, good], strict=False)
-        self.assertFalse(loose["ok"], loose)
+        # The file changed, so this is not a refusal (no isError), as patch_note partial.
+        self.assertTrue(loose["ok"], loose)
         self.assertTrue(loose["partial"] and loose["applied"] == 1, loose)
+        self.assertEqual(loose["first_error"]["code"], "unknown_column")
+        self.assertEqual(loose["op_index"], 0)
         self.assertIn("Tires", (self.vault / "maint.md").read_text())
 
     def test_append_row_unknown_column_rejected(self):
@@ -299,8 +305,8 @@ class ReembedReuseTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "reembed_reuse_test"),
-            mock.patch.object(core, "embed", _counting_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _counting_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
@@ -334,6 +340,39 @@ class ReembedReuseTest(unittest.TestCase):
             any(t.startswith("Pacifica > Maintenance History — Columns:") for t in embedded),
             "table header chunk should be reused, not re-embedded",
         )
+
+
+class TableBackslashRoundTripTest(TablePatchTest):
+    """A row edit leaves backslashes in untouched rows byte-identical.
+
+    The fixture is unpadded because table writes normalize cell padding.
+    """
+
+    def setUp(self):
+        super().setUp()
+        (self.vault / "paths.md").write_text(
+            "## Paths\n\n"
+            "| Key | Value |\n"
+            "| --- | --- |\n"
+            "| win | C:\\Users\\jn |\n"
+            "| re | \\d+\\.\\d+ |\n"
+            "| tex | $\\alpha$ |\n",
+            encoding="utf-8",
+        )
+
+    def test_update_row_keeps_other_rows_byte_identical(self):
+        before = (self.vault / "paths.md").read_text(encoding="utf-8")
+        ops.read_note("paths.md")
+        out = ops.patch_note(
+            "paths.md",
+            [{"op": "update_cell", "row_key": "tex", "column": "Value", "value": "$\\beta$"}],
+        )
+        self.assertTrue(out["ok"], out)
+        after = (self.vault / "paths.md").read_text(encoding="utf-8")
+        self.assertIn("$\\beta$", after)
+        for line in before.splitlines():
+            if line.startswith(("| win", "| re")):
+                self.assertIn(line, after)
 
 
 if __name__ == "__main__":

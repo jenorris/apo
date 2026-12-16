@@ -300,7 +300,17 @@ def migrate_contract_names(vault_root: Path, *, apply: bool = False) -> dict[str
                 continue
             renames.append({"src": rel_src, "dst": rel_dst})
             if apply:
-                path.rename(target)
+                from apo_engine.atomic_io import BULK_LOCK_WAIT_S, NoteLockTimeout, note_write_lock
+
+                try:
+                    with note_write_lock(path.resolve(), target.resolve(), timeout=BULK_LOCK_WAIT_S):
+                        if target.exists():  # created while we waited
+                            renames.pop()
+                            duplicates.append({"src": rel_src, "existing": rel_dst})
+                            continue
+                        path.rename(target)
+                except NoteLockTimeout:
+                    renames[-1]["skipped"] = "busy"
     legacy = []
     ldir = root / LEGACY_CONFIG_DIR
     if ldir.is_dir():

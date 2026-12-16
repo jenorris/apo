@@ -3,6 +3,8 @@ and history."""
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 import json
 import sqlite3
 import time
@@ -63,7 +65,7 @@ def _build_toc_from_blob(text: str, file_bytes: int) -> dict[str, Any]:
                 "_line": h.line + 1,
             }
         )
-    return {"toc": toc, "bytes": file_bytes}
+    return {"toc": toc, rk.BYTES: file_bytes}
 
 
 def _apply_read_frontmatter(
@@ -155,7 +157,7 @@ def _build_toc(rel: str, file_bytes: int) -> dict[str, Any]:
         if c["chunk_kind"] != "section":
             row["chunk_kind"] = c["chunk_kind"]
         toc.append(row)
-    return {"toc": toc, "bytes": file_bytes}
+    return {"toc": toc, rk.BYTES: file_bytes}
 
 
 _TOC_HEAD, _TOC_TAIL, _TOC_GROUP = 10, 20, 50
@@ -178,7 +180,7 @@ def _compact_toc(out: dict[str, Any], start_line: int | None, end_line: int | No
             nxt = middle[i + _TOC_GROUP] if i + _TOC_GROUP < len(middle) else entries[-_TOC_TAIL]
             groups.append({"first": block[0]["title"], "last": block[-1]["title"], "count": len(block),
                            "start_line": block[0]["_line"], "end_line": nxt["_line"] - 1})
-        out = {"tip": (f"{total} headings: showing the first {_TOC_HEAD} and last {_TOC_TAIL}. For the rest, "
+        out = {rk.TIP: (f"{total} headings: showing the first {_TOC_HEAD} and last {_TOC_TAIL}. For the rest, "
                        "read_note(path, mode=toc, start_line=, end_line=) with a toc_groups range"),
                "toc_total": total, **out, "toc_groups": groups}
         entries = entries[:_TOC_HEAD] + entries[-_TOC_TAIL:]
@@ -223,7 +225,10 @@ def _read_from_chunk(
     if not chunk:
         return _err(
             error="anchor_not_found",
-            message=f"chunk_hash {chunk_hash!r} not found in index",
+            message=(
+                f"chunk_hash {chunk_hash!r} not found in index (the note changed or was "
+                "reindexed); re-run search_notes for a fresh chunk_hash, or read by path and heading"
+            ),
         )
 
     rel = (chunk.get("path") or "").replace("\\", "/")
@@ -306,16 +311,23 @@ def _read_from_chunk(
             ]
     if truncated:
         out_sec["preview_truncated"] = True
-        out_sec["tip"] = (
+        out_sec[rk.TIP] = (
             f"section is {section_bytes} bytes — add ### subheadings or "
             "read_note(path, heading=, max_chars=) for a sub-range; pass force=true for full body"
         )
 
     file_text = ""
-    if full.exists():
+    if truncated and full.exists():
+        # A truncated section is no write proof (same rule as path previews):
+        # no modified, no region hashes, no read record.
+        file_text = full.read_text(encoding="utf-8")
+        if fields is not None:
+            raw_fm = core.note_frontmatter(file_text, rel)
+            _apply_read_frontmatter(out_sec, raw_fm=raw_fm, fields=fields, path_mode=False)
+    elif full.exists():
         file_text = full.read_text(encoding="utf-8")
         file_mtime = _mtime(full)
-        out_sec["modified"] = file_mtime
+        out_sec[rk.MODIFIED] = file_mtime
         lines = normalize_lines(file_text)
         section = section_from_chunk(
             lines,
@@ -458,7 +470,7 @@ def _attach_structured_table(
 # Size hints an agent needs before it reads ``content``. Hosts cap tool output
 # (often at a few thousand characters), so a hint emitted after a long body is cut
 # off with the body's tail.
-_HINT_KEYS = ("tip", "preview_truncated", "truncated", "section_bytes", "bytes", "size")
+_HINT_KEYS = (rk.TIP, "preview_truncated", "truncated", "section_bytes", rk.BYTES)
 
 
 def _hints_first(out: dict[str, Any]) -> dict[str, Any]:
@@ -590,13 +602,13 @@ def read_note(
                 return err
             raise
         toc_out.update({"ok": True, "path": path_s, "vault": b.name, "scope": "toc",
-                        "modified": full.stat().st_mtime})
+                        rk.MODIFIED: full.stat().st_mtime})
         return _stamp_qualified(toc_out, vault=b.name, path=path_s)
     out: dict[str, Any] = {
         "ok": True,
         "path": path_s,
-        "modified": full.stat().st_mtime,
-        "bytes": full.stat().st_size,
+        rk.MODIFIED: full.stat().st_mtime,
+        rk.BYTES: full.stat().st_size,
         "vault": b.name,
     }
     try:
@@ -647,10 +659,11 @@ def read_note(
             out["content"] = out["content"][: config.SECTION_PREVIEW_CHARS]
             out["section_bytes"] = sec_bytes
             out["preview_truncated"] = True
-            out["tip"] = (
+            out[rk.TIP] = (
                 f"section is {sec_bytes} bytes — pass force=true for the full body, "
                 "or max_chars= / start_line=/end_line= for a sub-range"
             )
+            partial = True
     elif (
         mode == "auto"
         and heading is None
@@ -660,7 +673,7 @@ def read_note(
         and file_bytes > config.FILE_TIP_BYTES
     ):
         out.setdefault(
-            "tip",
+            rk.TIP,
             f"note is {file_bytes} bytes — read_note(path, mode=toc) for a lean outline, "
             "then read_note(chunk_hash=) a section",
         )
@@ -670,7 +683,7 @@ def read_note(
                 end = "first" if preview.newest_first else "last"
                 out.update(content=preview.content, preview_truncated=True,
                            sections_shown=preview.shown, sections_total=preview.total)
-                out["tip"] = (
+                out[rk.TIP] = (
                     f"note is {file_bytes} bytes: showing the intro and the {end} {preview.shown} of "
                     f"{preview.total} sections ({preview.titles[0]} … {preview.titles[-1]}). "
                     "mode=toc for the outline, heading= or chunk_hash= for a section, force=true for "
@@ -679,17 +692,18 @@ def read_note(
                 partial = True
     hint = _history_hint(root, path_s, vault=b.name)
     if hint:
-        out["tip"] = f"{out['tip']} | {hint}" if out.get("tip") else hint
+        out[rk.TIP] = f"{out[rk.TIP]} | {hint}" if out.get(rk.TIP) else hint
 
     if partial:
-        # A preview is no proof of the whole note: no modified, region hashes or read record.
-        out.pop("modified", None)
+        # A truncated read (whole-note or section preview) proves nothing about the
+        # text it did not show: no modified, region hashes or read record.
+        out.pop(rk.MODIFIED, None)
         return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
     attach_region_hashes(out, text, heading=heading)
     _record_path_touch(
         b.name,
         path_s,
-        float(out["modified"]),
+        float(out[rk.MODIFIED]),
         heading=heading,
         frontmatter_hash=out.get("frontmatter_hash"),
         body_hash=out.get("body_hash"),
@@ -759,7 +773,6 @@ def _read_note_at_ref(
                 "path": path_s,
                 "vault": b.name,
                 "scope": "toc",
-                "source": "git_ref",
                 "ref": resolved.ref,
                 "tree_oid": resolved.tree_oid,
             }
@@ -769,9 +782,8 @@ def _read_note_at_ref(
     out: dict[str, Any] = {
         "ok": True,
         "path": path_s,
-        "bytes": file_bytes,
+        rk.BYTES: file_bytes,
         "vault": b.name,
-        "source": "git_ref",
         "ref": resolved.ref,
         "tree_oid": resolved.tree_oid,
         # Tip commit unix time for display only — not a worktree FS mtime / CAS token.
@@ -822,7 +834,7 @@ def _read_note_at_ref(
             out["content"] = out["content"][: config.SECTION_PREVIEW_CHARS]
             out["section_bytes"] = sec_bytes
             out["preview_truncated"] = True
-            out["tip"] = (
+            out[rk.TIP] = (
                 f"section is {sec_bytes} bytes — pass force=true for the full body, "
                 "or max_chars= / start_line=/end_line= for a sub-range"
             )
@@ -835,7 +847,7 @@ def _read_note_at_ref(
         and file_bytes > config.FILE_TIP_BYTES
     ):
         out.setdefault(
-            "tip",
+            rk.TIP,
             f"note is {file_bytes} bytes — read_note(path, mode=toc, ref=…) for a lean outline",
         )
 
@@ -1413,7 +1425,7 @@ def history(
                         (rel_path,),
                     ).fetchone()
                 if db_row:
-                    modified = float(db_row[0])
+                    # modified stays the file's own time: the index row can lag the disk.
                     preview_text = (db_row[1] or "").replace("\n", " ").strip()
                     chunk_hash = db_row[2] or ""
                     chunk_heading = db_row[3] or ""
@@ -1423,7 +1435,7 @@ def history(
             "ok": True,
             "path": rel_path,
             "mode": "modified",
-            "modified": modified,
+            rk.MODIFIED: modified,
             "first_line": preview_text,
             **milestones,
             "vault": b.name,
@@ -1492,7 +1504,7 @@ def history(
         note: dict[str, Any] = {
             "path": row["path"],
             "qualified_path": _qualified_path(b.name, row["path"]),
-            "modified": float(row["mtime"]),
+            rk.MODIFIED: float(row["mtime"]),
             "first_line": row.get("first_line") or "",
             "chunk_hash": row.get("chunk_hash") or "",
         }

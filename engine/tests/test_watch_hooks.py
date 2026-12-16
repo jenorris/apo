@@ -12,6 +12,8 @@ from unittest import mock
 import pytest
 
 from apo_engine import config, core, deferred, vaults, watch, watch_health
+from apo_engine import indexing
+from apo_engine import index_db
 from apo_engine.index_models import QueueStats
 from apo_engine import watch_hooks as watch_hooks_module
 from apo_engine.watch_hooks import WatchHooks
@@ -186,12 +188,12 @@ def _watch_one_registrations(hook_factories) -> list[str]:
         mock.patch.object(watch.watch_hooks, "WatchHooks", FakeHooks),
         mock.patch("watchdog.observers.Observer"),
         mock.patch.object(deferred, "wake_pending", lambda _c: False),
-        mock.patch.object(core, "process_queues", return_value=QueueStats()),
-        mock.patch.object(core, "_compile_ignore", return_value=[]),
-        mock.patch.object(core, "_load_ignore", return_value=[]),
-        mock.patch.object(core, "clear_index_lock_health"),
-        mock.patch.object(core, "checkpoint_wal_if_over_limit"),
-        mock.patch.object(core, "writer_close"),
+        mock.patch.object(indexing, "process_queues", return_value=QueueStats()),
+        mock.patch.object(index_db, "_compile_ignore", return_value=[]),
+        mock.patch.object(index_db, "_load_ignore", return_value=[]),
+        mock.patch.object(index_db, "clear_index_lock_health"),
+        mock.patch.object(index_db, "checkpoint_wal_if_over_limit"),
+        mock.patch.object(index_db, "writer_close"),
     ):
         watch._watch_one(
             binding, use_events=True, verbose=False, stop=stop, hook_factories=hook_factories
@@ -272,12 +274,12 @@ def _run_idle_watch_cycles(
         mock.patch("watchdog.observers.Observer"),
         mock.patch.object(config, "WATCH_RECONCILE_INTERVAL", 3600.0),
         mock.patch.object(deferred, "wake_pending", wake_pending),
-        mock.patch.object(core, "process_queues", return_value=QueueStats()),
-        mock.patch.object(core, "_compile_ignore", return_value=[]),
-        mock.patch.object(core, "_load_ignore", return_value=[]),
-        mock.patch.object(core, "clear_index_lock_health"),
-        mock.patch.object(core, "checkpoint_wal_if_over_limit"),
-        mock.patch.object(core, "writer_close"),
+        mock.patch.object(indexing, "process_queues", return_value=QueueStats()),
+        mock.patch.object(index_db, "_compile_ignore", return_value=[]),
+        mock.patch.object(index_db, "_load_ignore", return_value=[]),
+        mock.patch.object(index_db, "clear_index_lock_health"),
+        mock.patch.object(index_db, "checkpoint_wal_if_over_limit"),
+        mock.patch.object(index_db, "writer_close"),
     ):
         watch._watch_one(binding, use_events=True, verbose=False, stop=stop)
     return triggers

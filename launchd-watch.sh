@@ -31,7 +31,8 @@ if [[ ! -x "${APO_ENGINE_BIN}" ]]; then
   exit 1
 fi
 
-if [[ ! -d "${APO_NOTES_ROOT:-}" ]]; then
+# Discovery mode (APO_VAULTS / APO_VAULT_PATHS / APO_VAULTS_ROOT) needs no single root.
+if [[ -z "${APO_VAULTS:-}${APO_VAULT_PATHS:-}${APO_VAULTS_ROOT:-}" && ! -d "${APO_NOTES_ROOT:-}" ]]; then
   printf '[apo-watch] vault missing: %s\n' "${APO_NOTES_ROOT:-unset}" >&2
   exit 1
 fi
@@ -53,7 +54,7 @@ if [[ "${EMBED_BACKEND}" == "ollama" ]]; then
 fi
 
 printf '[apo-watch] watching %s → %s (fsevents + %ss scan, embed=%s model=%s)\n' \
-  "${APO_NOTES_ROOT}" "${APO_INDEX:-engine/index.db}" "${WATCH_INTERVAL_VALUE}" \
+  "${APO_NOTES_ROOT:-registry}" "${APO_INDEX:-engine/index.db}" "${WATCH_INTERVAL_VALUE}" \
   "${EMBED_BACKEND}" "${APO_MODEL:-}"
 
 echo $$ > "${WATCH_PID_DIR}/watch.pid"

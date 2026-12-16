@@ -3,6 +3,8 @@ and its lint sweep cache."""
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 from collections import OrderedDict
 import hashlib
 import threading
@@ -29,7 +31,6 @@ from apo_engine.ops_common import (
     _top_level_dirs,
     OpsError,
 )
-from apo_engine.ops_guard import _enqueue_index
 from apo_engine.ops_read import graph_export
 
 
@@ -37,6 +38,7 @@ _lint_sweep_cache: OrderedDict[tuple[str, str, bool, str], tuple[float, dict[str
 _lint_sweep_cache_lock = threading.Lock()
 _LINT_SWEEP_CACHE_TTL = 120.0
 _LINT_SWEEP_CACHE_MAX = 32
+from apo_engine import ops_guard  # seams tests patch: call through the module
 
 
 def _lint_cache_fingerprint(root: Path) -> str:
@@ -172,6 +174,7 @@ def vault_op(
     max_nodes: int | None = 500,
     op: str = "",
     confirm: bool = False,
+    sql: str = "",
     _route: str = "vault",
 ) -> dict[str, Any]:
     """Vault management: list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | clone | export | grammar.
@@ -223,10 +226,12 @@ def vault_op(
         "clone",
         "export",
         "grammar",
+        "query",
+        "schema",
     ):
         return _err(
             error="bad_request",
-            message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|types|clone|export|grammar",
+            message="action must be list|contracts|describe|merge|project|stats|lint|okf_dry_run|types|clone|export|grammar|query|schema",
         )
 
     if _route == "vault" and (act == "clone" or (act == "lint" and fix)):
@@ -235,6 +240,13 @@ def vault_op(
             error="moved_to_admin",
             message=f"vault is read-only: use apo_admin(action=invoke, name={what}, confirm=true)",
         )
+
+    if act in ("query", "schema"):
+        from apo_engine import sql_read
+
+        if act == "schema":
+            return sql_read.schema(vaults=vaults)
+        return sql_read.query(sql, vaults=vaults, limit=limit)
 
     if act == "export":
         # Typed link graph as node-link JSON — see graph_export.
@@ -304,7 +316,8 @@ def vault_op(
             )
         key = (vault or "").strip()
         try:
-            b = _binding(key) if key else _binding("")
+            # fix=true rewrites files: honour a read_only mount like every mutator.
+            b = _binding(key, write=bool(fix))
         except OpsError as e:
             return _err(error=e.code, message=e.message)
         if limit is not None and limit < 0:
@@ -315,8 +328,8 @@ def vault_op(
         lim = 50 if limit is None else int(limit)
         off = int(offset)
         if fix and not confirm:
-            # fix=true rewrites every note with an auto-fixable flaw, in place: no note
-            # locks, no index enqueue, and a git-synced vault commits and pushes it.
+            # fix=true rewrites every note with an auto-fixable flaw, in place, each under
+            # its note lock; no index enqueue, and a git-synced vault commits and pushes it.
             preview = _vault_lint_merged_payload(b, folder_s=folder_s, fix=False, known_skills=known_skills)
             auto = {
                 f.get("path")
@@ -326,9 +339,9 @@ def vault_op(
             return _err(
                 error="confirm_required",
                 message=(
-                    f"lint fix=true would rewrite {len(auto)} file(s) in place (no note locks, no index "
-                    "enqueue; a git-synced vault commits and pushes them). Stop other writers, then "
-                    "re-send with confirm=true."
+                    f"lint fix=true would rewrite {len(auto)} file(s) in place, each under its note "
+                    "lock (a note busy for APO_NOTE_LOCK_WAIT_S is skipped and listed); no index "
+                    "enqueue, and a git-synced vault commits and pushes them. Re-send with confirm=true."
                 ),
                 files=len(auto),
                 counts_by_code=preview["counts_by_code"],
@@ -363,13 +376,13 @@ def vault_op(
             w = part.get("warning")
             if w:
                 warnings.append(str(w))
-            t = part.get("tip")
+            t = part.get(rk.TIP)
             if t:
                 tips.append(str(t))
         if warnings:
             out["warning"] = "; ".join(warnings)
         if tips:
-            out["tip"] = "; ".join(dict.fromkeys(tips))
+            out[rk.TIP] = "; ".join(dict.fromkeys(tips))
         return out
 
     if act == "grammar":
@@ -469,7 +482,7 @@ def vault_op(
                 atomic_write_bytes(dst_file, f.read_bytes())
         if not dry_run:
             for rel in copied:
-                _enqueue_index(dst_b, dst_root / rel)
+                ops_guard._enqueue_index(dst_b, dst_root / rel)
         out = {
             "ok": True,
             "action": "clone",

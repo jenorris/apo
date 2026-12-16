@@ -15,8 +15,8 @@ Hot hybrid search degrades when finished threads and cold projects stay on the o
 | **archival-contract** | Eligibility + destination + mode (`suggest` shipped; `auto` deferred) |
 | **search-contract** | Keeps `archives/*` out of hot (unscoped) search |
 | **`flaws[]`** | `archive.eligible` / `archive.blocked_*` — agent applies |
-| **Agent / human** | `set_field` on **src** → then `place` src→dst |
-| **Watcher auto-place** | Future (`mode: auto`); currently ignored (treated as off) |
+| **Agent / human** | `set_field` on **src** → then `move_note` src→dst |
+| **Watcher auto-move** | Future (`mode: auto`); currently ignored (treated as off) |
 
 Embeddings stay the **card catalog**: after a place, the watcher reindexes — hot catalog forgets the work; cold catalog under `folder=archives` still finds it.
 
@@ -75,7 +75,7 @@ safety:
 ## Agent remediation
 
 1. `patch_note` `set_field` on **src** (`status`, `archived_at` ISO now) from `evidence.set_fields`
-2. `patch_note` `place` via `suggested_op` (src → mirror under `archives/`)
+2. `move_note` via `suggested_op` (`{tool: "move_note", src, dst}`; src → mirror under `archives/`)
 
 `suggested_op` is fully concrete for `archive.eligible` — apply without inventing taxonomy.
 

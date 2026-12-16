@@ -104,6 +104,8 @@ class RerankAlignmentTest(unittest.TestCase):
                 ranking, "_phrase_stem_paths_in_folder", return_value=["zebra-shade.md"]
             ),
             mock.patch.object(ranking.index_db, "reader_connect", return_value=_Conn()),
+            # Backlink counts read the same (fake) index through link_index; not under test.
+            mock.patch.object(ranking, "_backlink_count", return_value=0),
         ):
             out_hits, out_texts = ranking._inject_phrase_stem_hits(
                 hits, "zebra shade", "notes", full_texts=full

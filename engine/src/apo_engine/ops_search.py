@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 import contextvars
 import sqlite3
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +42,7 @@ def _attach_search_size_tips(out: dict[str, Any]) -> dict[str, Any]:
     if not results:
         return out
     tips: list[str] = []
-    if any(int(r.get("bytes") or 0) > config.FILE_TIP_BYTES for r in results):
+    if any(int(r.get(rk.BYTES) or 0) > config.FILE_TIP_BYTES for r in results):
         tips.append(
             "large note(s) in results — use read_note(chunk_hash=), not full read_note"
         )
@@ -300,7 +301,7 @@ def _search_at_ref(
             "path": path,
             "content": hit.get("content") or "",
             "score": round(float(hit.get("score") or 0.0), 4),
-            "modified": mtime,
+            rk.MODIFIED: mtime,
             "qualified_path": _qualified_path(b.name, path),
         }
         results.append(row)
@@ -308,7 +309,6 @@ def _search_at_ref(
         "ok": True,
         "results": results,
         "vault": b.name,
-        "source": "git_ref",
         "ref": resolved.ref,
         "tree_oid": resolved.tree_oid,
         "has_more": offset + len(results) < total,
@@ -614,7 +614,7 @@ def filter_notes(
             {
                 "path": path,
                 "qualified_path": _qualified_path(b.name, path),
-                "modified": float(mt),
+                rk.MODIFIED: float(mt),
                 "frontmatter": project_frontmatter(fm, fields),
             }
             for mt, path, fm in matches
@@ -627,7 +627,6 @@ def filter_notes(
             "has_more": offset + len(notes) < total,
             "notes": notes,
             "vault": b.name,
-            "source": "git_ref",
             "ref": resolved.ref,
             "tree_oid": resolved.tree_oid,
         }
@@ -652,7 +651,7 @@ def filter_notes(
         {
             "path": path,
             "qualified_path": _qualified_path(b.name, path),
-            "modified": float(mt),
+            rk.MODIFIED: float(mt),
             "frontmatter": project_frontmatter(fm, fields),
         }
         for mt, path, fm in matches

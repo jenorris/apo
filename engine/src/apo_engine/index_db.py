@@ -2,44 +2,31 @@
 
 from __future__ import annotations
 
-import fnmatch
-import hashlib
 import heapq
-import json
 import logging
 import os
-import re
 import sqlite3
 import struct
 import threading
 import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key
-from itertools import islice
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterator
 
 import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
+from . import config, vaults
 from .content import compile_ignore as _compile_ignore
 from .content import content_hash as _content_hash
 from .content import escape_like as _escape_like
 from .content import file_hash as _file_hash
 from .content import is_ignored as _is_ignored
-from .embeddings import _embed_commit_batch, embed, iter_embedded_in_order
-from .index_models import Hit, IndexStats, QueueStats
+from . import embeddings
+from .embeddings import _embed_commit_batch, iter_embedded_in_order
 
 # Schema bootstrap once per index path per process.
 _schema_ready: set[str] = set()
@@ -309,9 +296,16 @@ def connect(path: Path | None = None, *, read_only: bool = False) -> sqlite3.Con
     elif read_only and f"{key}#ro" not in _schema_ready:
         # Separate marker: a reader must not mark the index ready for the writer, or
         # the writer skips writer-only migrations (e.g. _ensure_link_columns).
-        _ensure_chunk_columns(db)
-        _ensure_files_columns(db)
-        _schema_ready.add(f"{key}#ro")
+        try:
+            _ensure_chunk_columns(db)
+            _ensure_files_columns(db)
+            _schema_ready.add(f"{key}#ro")
+        except sqlite3.OperationalError as e:
+            # mode=ro cannot ALTER: an index from an older engine waits for the
+            # watcher (the writer) to migrate it. Read what is there; check again
+            # on the next connection instead of failing every read until then.
+            if "readonly" not in str(e).lower() and "read-only" not in str(e).lower():
+                raise
     return db
 
 
@@ -764,7 +758,7 @@ def _retry_failed_embeds_degraded(
     for i, vec in enumerate(vectors):
         if vec is not None or len(texts[i]) <= limit:
             continue
-        retry = embed([texts[i][:limit]], verbose=False)
+        retry = embeddings.embed([texts[i][:limit]], verbose=False)
         if retry and retry[0] is not None:
             out[i] = retry[0]
             logging.getLogger("apo.index").warning(
@@ -804,7 +798,7 @@ def _embed_and_store_pending(
 
     def _embed_part(part: list) -> list[list[float] | None]:
         part_texts = [_pending_index_text(t) for t in part]
-        return _retry_failed_embeds_degraded(part, part_texts, embed(part_texts, verbose=False))
+        return _retry_failed_embeds_degraded(part, part_texts, embeddings.embed(part_texts, verbose=False))
 
     parts = [pending[i : i + batch] for i in range(0, total, batch)]
     for n, (part, part_vectors) in enumerate(iter_embedded_in_order(_embed_part, parts)):
@@ -1486,5 +1480,3 @@ def index_health() -> dict[str, Any]:
         "hooks": hooks,
         "flags": flags,
     }
-
-__owned__ = ['reader_connect', '_schema_ready', '_hash_algo_ready', '_writer_local', '_reader_local', '_index_health_lock', '_index_health', 'IndexBusyError', 'HASH_ALGO', '_ensure_files_columns', '_ensure_chunk_columns', '_health_key', 'index_lock_backoff_active', 'note_index_lock_error', 'clear_index_lock_health', 'wal_bytes', 'is_wal_over_limit', '_MMAP_BYTES', '_open_sqlite', 'connect', '_tls_map', 'writer_connect', 'writer_reset', 'writer_close', 'reader_close', '_cached_conn_links_ready', '_set_cached_conn_links_ready', '_index_key', 'RRF_K', 'ensure_fts', '_insert_pending_chunks', '_finalize_index_writes', 'checkpoint_wal_if_over_limit', '_files_embed_state', '_is_embed_quarantined', '_embed_retry_backoff_active', '_record_embed_drops', '_retry_failed_embeds_degraded', '_embed_and_store_pending', '_ensure_vec_table', '_load_ignore', '_prune_dir_names', '_iter_notes', '_stamp_hash_algo', '_migrate_hash_algo', '_ensure_hash_algo', 'PendingChunk', 'count_chunks', 'lookup_chunk', 'note_chunk_order', '_deserialize_vec', '_l2_sq_blob', '_L2_BATCH_SIZE', '_l2_sq_batch', '_folder_vector_via_global_knn', '_collapse_part_hits', '_folder_path_ranges', '_scoped_vector_hits', '_vectors_by_content_hash', 'stats', 'BACKLINKS_PER_FILE_WARN', 'index_health']

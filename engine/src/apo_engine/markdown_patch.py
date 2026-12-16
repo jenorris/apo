@@ -341,11 +341,35 @@ def _set_field_lines(lines: list[str], field: str, value: Any) -> list[str]:
         return _dump_frontmatter_fence(fm) + [""] + lines
 
     fm, _start, end = loaded
+    coerced = _keep_type(fm, field, coerced)
     try:
         set_at_path(fm, field, coerced)
     except FmPathError as e:
         raise PatchError(e.code, e.message) from e
     return _dump_frontmatter_fence(fm) + lines[end + 1 :]
+
+
+def _keep_type(fm: dict[str, Any], field: str, value: Any) -> Any:
+    """A numeric/bool string replacing a number/bool keeps the field's type ("6" over 6 → 6)."""
+    if not isinstance(value, str):
+        return value
+    from apo_engine.fm_path import FmPathError, get_at_path
+
+    try:
+        old = get_at_path(fm, field)
+    except (FmPathError, KeyError, IndexError, TypeError):
+        return value
+    v = value.strip()
+    if isinstance(old, bool):
+        return {"true": True, "false": False}.get(v.lower(), value)
+    if isinstance(old, int):
+        return int(v) if re.fullmatch(r"[-+]?\d+", v) else value
+    if isinstance(old, float):
+        try:
+            return float(v)
+        except ValueError:
+            return value
+    return value
 
 
 def _delete_field_lines(lines: list[str], field: str) -> list[str]:

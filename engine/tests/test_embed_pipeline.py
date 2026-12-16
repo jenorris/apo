@@ -13,6 +13,9 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core
+from apo_engine import indexing
+from apo_engine import index_db
+from apo_engine import embeddings
 
 _TESTS = Path(__file__).resolve().parent
 if str(_TESTS) not in sys.path:
@@ -57,7 +60,7 @@ class EmbedConcurrencyTest(unittest.TestCase):
     def _run(self, concurrency: int, texts: list[str], poison: str | None = None):
         rec = _Recorder(poison)
         with mock.patch.object(config, "EMBED_CONCURRENCY", concurrency), \
-             mock.patch.object(core, "_server_embed_request", rec):
+             mock.patch.object(embeddings, "_server_embed_request", rec):
             out = core._embed_ollama(texts)
         return out, rec
 
@@ -134,9 +137,9 @@ class PipelinedStoreTest(VaultTestCase):
             insert_threads.add(threading.get_ident())
             return real_insert(db, pending, vectors)
 
-        core.embed = slow_embed
+        embeddings.embed = slow_embed
         results = {}
-        with mock.patch.object(core, "_insert_pending_chunks", tracking_insert):
+        with mock.patch.object(index_db, "_insert_pending_chunks", tracking_insert):
             for conc in (1, 4):
                 config.EMBED_CONCURRENCY = conc
                 stats = core.index_vault(rebuild=True, verbose=False)
@@ -230,8 +233,8 @@ class QueryEmbedSidecarTest(unittest.TestCase):
         self.assertEqual(core._hydrate_query_embed_from_disk(), 0)
 
     def test_query_embed_never_writes_index_db(self):
-        with mock.patch.object(core, "writer_connect", side_effect=AssertionError("index.db write")), \
-             mock.patch.object(core, "_ollama_embed_request", return_value=[[0.1, 0.2]]):
+        with mock.patch.object(index_db, "writer_connect", side_effect=AssertionError("index.db write")), \
+             mock.patch.object(embeddings, "_ollama_embed_request", return_value=[[0.1, 0.2]]):
             vec = core.query_embed("novel query never seen")
         self.assertEqual(len(vec), 2)
         self.assertFalse((self.tmp / "index-x.db").exists())
@@ -257,7 +260,7 @@ class GroupedVaultFlushTest(VaultTestCase):
             vecs = _fake_embed(texts)
             return [None if "poisoned" in t else v for t, v in zip(texts, vecs)]
 
-        core.embed = drop_poisoned
+        embeddings.embed = drop_poisoned
         saved_backoff = config.EMBED_FAIL_BACKOFF
         config.EMBED_FAIL_BACKOFF = 0.0
         out = {}
@@ -271,8 +274,8 @@ class GroupedVaultFlushTest(VaultTestCase):
                     calls.append(len(pending))
                     return real_store(db, pending, **kwargs)
 
-                with mock.patch.object(core, "_VAULT_FLUSH_CHUNKS", group), \
-                     mock.patch.object(core, "_embed_and_store_pending", counting_store):
+                with mock.patch.object(indexing, "_VAULT_FLUSH_CHUNKS", group), \
+                     mock.patch.object(index_db, "_embed_and_store_pending", counting_store):
                     stats = core.index_vault(rebuild=True, verbose=False)
                 out[group] = ((stats.added, stats.changed, stats.removed, stats.chunks), self._snapshot())
                 flushes[group] = calls

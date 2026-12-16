@@ -4,11 +4,27 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
-Development toward 1.0.0 on `develop`: removals and default flips only, each
-behind a 0.45 deprecation. Plan: [docs/release-1.0.md](docs/release-1.0.md).
+Development toward 1.0.0 on `develop`: removals, default flips and the
+features built on them. Most removals sit behind a 0.45 deprecation; D11 and
+D12 do not (see the release plan's soak coverage). Plan:
+[docs/release-1.0.md](docs/release-1.0.md).
 Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Changed
+
+- **1.0 MCP surface: SQL reads, universal writes.** The surface is now 10 tools and about 14k chars (was 13 tools and 24k).
+  - `query` is read-only SQLite over the `notes`/`props`/`links`/`chunks`/`fts`/`milestones` views.
+    - Its description is in DDL form, listing the live frontmatter columns.
+    - Every reply reports index lag.
+  - `edit_note` takes `if_match` plus a JSON Merge Patch, `{old,new}` edits and append.
+  - `edit_table` runs one SQL `UPDATE`/`INSERT`/`DELETE` on a note's GFM table.
+  - `read_note` and writes return `etag`.
+  - Removed: `filter_notes`, `graph_neighbors`, `history`, `patch_note`, `append_note`, `patch_table`, and `expected_*` on MCP.
+  - The `core` toolset is six tools.
+  - Bake-off (Qwen4-35B-A3B):
+    - reads: 52/52 vs 50/52 for the 0.45 tools, at about half the prompt tokens;
+    - writes: 24/24 vs 20/24, at a quarter of the prompt tokens.
+  - See [docs/mcp-1.0.md](docs/mcp-1.0.md).
 
 - **1.0 reply keys and surface (operator decisions 2026-12-11).** One name per
   concept: `bytes`, `modified` (float; write guard `expected_modified`, old
@@ -20,6 +36,60 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   states Markdown notes only. See UPGRADING (D11–D13).
 
 ### Fixed
+
+- **`set_field` no longer turns numbers into strings.**
+  - A numeric or boolean string sent for a numeric or boolean field keeps that field's type.
+  - `set_field.value` no longer defaults to `""`.
+  - The 0.45 tools wrote `level: "6"` in 4 of 24 bench writes.
+
+- **Engine internals: no re-export lists, one owner for reply keys (review
+  findings 11, 12).** `apo_engine.core` and `apo_engine.ops` are read-through
+  facades: `core.<name>`/`ops.<name>` resolve to the module that defines the
+  name, assigning to them raises and names that module, and `ops` no longer
+  exposes private `_x` names (import them from the role module). The
+  `__owned__` lists and the "re-export every function" rule are gone, 173
+  unused imports with them; `just check` runs everything CI does and `just lint`
+  runs ruff's correctness rules (`[tool.ruff]` in `engine/pyproject.toml`).
+  Plugins that patched `core.embed` patch `embeddings.embed`. The 1.0 reply key
+  names live in `reply_keys`, and a test keeps retired keys out of every reply.
+  `ref=` replies drop `source: "git_ref"`; `history` without git reports the
+  file's own `modified`. The argument alias policy is written down in
+  UPGRADING.
+
+- **Smaller fixes from the 2026-12-15 review.** Watcher liveness comes from
+  `watch.lock`, so a hand-started watcher no longer lets `reindex` run a second
+  index writer, and the launchd wrapper runs in discovery mode without
+  `APO_NOTES_ROOT`. A truncated section read (`heading=`, `chunk_hash=`) is no
+  write proof, like a whole-note preview. `move_note` plans under the moved
+  vault's own rules and backs files up by copy where hard links are missing.
+  `apo_admin` reads `"false"` as false and reports bad values as
+  `bad_parameters`. A read-only reader survives an index from an older engine.
+  A failed index enqueue is reported in the reply. The Docker image documents
+  its one reachable mode (0.0.0.0 with auth), ships `git`, and is built in CI;
+  a missing `git` binary is a failed result, not a crash. A test keeps the
+  version strings in sync. Employer ticket data left the public tree.
+
+- **Every vault writer takes the note lock; git sync waits for writes.**
+  `lint_fix`, hygiene, `okf fix`/`linkify` and contract migrate wrote with no
+  lock and could overwrite an agent's edit. They now rewrite each note under its
+  lock, re-fix from current text if it changed, and skip a note still busy after
+  `APO_NOTE_LOCK_WAIT_S`. Git sync's merge, rebase and commit hold every note
+  lock (`APO_SYNC_LOCK_WAIT_S`, then `busy` and a retry), roll back crashed
+  move transactions first, and never commit engine staging files. This also
+  serializes sync across the watcher and MCP processes (review finding 13).
+
+- **1.0 surface fixes from the 2026-12-15 review.** The vault CLI refuses to
+  write when a read reply has no `modified` (a 0.45 engine), instead of writing
+  unguarded. `apo_admin lint_fix` refuses a `read_only` vault. `patch_table
+  strict=false` returns `ok: true` with `partial` and `first_error` when some
+  rows were written (it set `isError` for a call that changed the note); a
+  strict failure marks earlier rows `rolled_back`. Vault-scoped tokens can call
+  `move_note` and `delete_note`, with `src`/`dst`/`path` prefixes checked.
+  `move_note` is annotated destructive (`overwrite=true` replaces `dst` unseen).
+  `vault stats` reports `write_habits.expected_modified_set`. A stale
+  `chunk_hash` on `read_note` says how to recover. Docs, the Dockerfile and the
+  archival contract no longer teach removed names, and
+  `check_stale_vocabulary.py` now rejects the 1.0 removals in docs.
 
 - **Core toolset finds backlinks again.** Removing `backlinks` (D12) also dropped
   the word from the `more_tools` description, so core agents asked "which notes link
@@ -44,6 +114,25 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   list, release-plan status) fixed; UPGRADING and the glossary describe sidecars.
 
 ### Added
+
+- **Agents can register and rename OKF types, with the host's OK.**
+  `apo_admin invoke okf_types`: `list`, `add_type` (class, history_fields,
+  field_types, dated_lists), `rename_type` (contract keys and every note's type
+  in one transaction) and `add_rule` (soft folder rules only). Each change is
+  validated and dry-run first, keeps the contract's comments, and needs
+  `confirm=true`; hard rules, computed fields and other contracts stay
+  host-only. The contract refusal and the `vault types` tip name the route.
+  Writes get `type.unregistered` (or `type.spelling` for a case-only variant).
+  `vault types` reports spelling drift once, not again for the mirrored `type`.
+
+- **Links follow moves (D14).** `move_note` rewrites every in-vault link the
+  move would break or retarget, including the moved note's own relative links
+  and frontmatter link fields, and leaves links that still resolve as written.
+  The note, its sidecar and all rewritten notes change in one journaled
+  transaction (`note_txn`): a failure restores every file, and a crash is rolled
+  back on the next move or watcher start. A link it cannot rewrite safely
+  refuses the move (`link_rewrite_failed`). `rewrite_links=false` opts out. On a
+  3,200-note vault, a move that rewrites 640 links takes about one second.
 
 - **History milestones link to git.** In git mode `history(path)` adds
   `commit_after` to each milestone: the note's first commit at or after its date,
@@ -205,6 +294,19 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   needed.
 
 ### Fixed
+
+- **A table edit stripped backslashes from rows it did not touch.** Any table
+  op (`update_cell`, `update_row`, `append_row`, `delete_row`, `replace_table`,
+  `alter_table_schema`) rewrote `C:\Users\jn` as `C:Usersjn` and `\d+` as `d+`
+  in every row, and replied `ok: true`. The parser now unescapes only `\|`, as
+  GFM does, and keeps every other backslash literally; writes escape pipes only.
+
+- **Vault writes could create host-tool configuration.** The path guard refused
+  only `.git`, `.env*` and `.apo`, so `write_note` could create
+  `.claude/settings.json`, `.mcp.json`, `.github/workflows/*.yml` or
+  `.pre-commit-config.yaml` inside a vault, which hosts, hooks and git sync then
+  run or push. Reads, writes, deletes and the index now refuse every path
+  segment that starts with a dot (`bad_path`).
 
 - **`append_note` said a new section went "under" the old one.** Appending
   text that opens its own heading (`## 2026-12-08 …`) after the last section,
@@ -1963,7 +2065,7 @@ fallback when folder exclude empties the hit pool.
 
 ### Changed
 
-- Thread eval queries: disambiguate nightwatch + soc2 labels (avoid generic ``thread`` token).
+- Thread eval queries: disambiguate monitoring + audit labels (avoid generic ``thread`` token).
 
 ## [0.26.5] — 2026-08-31
 
@@ -2013,8 +2115,8 @@ wikilink resolution. Thread eval fixture (12 queries) now **hit@5 91.7%**, **MRR
 ### Added
 
 - **`docs/examples/search-eval-threads.example.yaml`** — 12 labeled thread queries for
-  `apo-engine search-eval`; nightwatch expect fixed to
-  `plat-790-nightwatch-request-context.md`.
+  `apo-engine search-eval`; monitoring expect fixed to
+  the thread's current path.
 - **1-hop neighbor promotion** — notes linked to top slug/ticket hits get a modest rank
   boost in `search()` and `search_expanded()` via `_neighbor_paths_for` /
   `_neighbor_rank_boost`.
@@ -2059,7 +2161,7 @@ wiki-link graph traversal, and ticket/slug recall boosts measured on the
 ### Changed
 
 - **`core.search()` post-fusion boosts** — ticket/slug filename match
-  (`itops-713`, `dv-2295`, `plat-787`, …), eval-artifact `table_row` demotion
+  (ticket ids such as `ops-713`, `web-2295`, …), eval-artifact `table_row` demotion
   (e.g. `apo-qmd-retrieval-pilot.md` history tables no longer outrank ticket threads),
   modest backlink-count boost; re-sort after all multipliers.
 - **MCP tool count 12 → 13** (`graph_neighbors`); schema char budget ceiling raised

@@ -19,16 +19,23 @@ from typing import Any, Collection
 # canonical name is absent and exactly one of its aliases is present.
 _RENAMES: dict[str, dict[str, tuple[str, ...]]] = {
     "search_notes": {"limit": ("k", "max_results", "num_results")},
-    "filter_notes": {"limit": ("k", "max_results", "num_results")},
-    "patch_note": {"ops": ("operations", "edits", "updates")},
-    "write_note": {"content": ("body", "text")},
-    "append_note": {"text": ("content", "body")},
+    "query": {"sql": ("query", "statement"), "limit": ("k", "max_results", "num_results")},
+    "write_note": {"content": ("body", "text"), "if_match": ("etag",)},
+    "edit_note": {"if_match": ("etag",), "frontmatter_patch": ("frontmatter", "merge_patch"),
+                  "edits": ("replacements",), "append": ("text", "append_text")},
+    "edit_table": {"sql": ("query", "statement"), "if_match": ("etag",)},
+    "move_note": {"if_match": ("etag",)},
+    "delete_note": {"if_match": ("etag",)},
 }
 
 # tool -> parameters that take a JSON object but sometimes arrive as a JSON string.
 _JSON_OBJECT_PARAMS: dict[str, tuple[str, ...]] = {
-    "filter_notes": ("where",),
+    "edit_note": ("frontmatter_patch",),
     "vault": ("request",),
+}
+# tool -> parameters that take a JSON list (a lone object is wrapped).
+_JSON_LIST_PARAMS: dict[str, tuple[str, ...]] = {
+    "edit_note": ("edits",),
 }
 
 
@@ -105,12 +112,13 @@ def coerce_arguments(
         edited[canonical] = edited.pop(present[0])
         used_alias = True
 
-    if name == "patch_note" and "ops" in args:
-        ops = _parse_json(args["ops"], (list, dict))
-        if isinstance(ops, dict):
-            ops = [ops]
-        if ops is not args["ops"]:
-            _edit()["ops"] = ops
+    for key in _JSON_LIST_PARAMS.get(name, ()):
+        if key in args:
+            val = _parse_json(args[key], (list, dict))
+            if isinstance(val, dict):
+                val = [val]
+            if val is not args[key]:
+                _edit()[key] = val
 
     for key in _JSON_OBJECT_PARAMS.get(name, ()):
         if key in args:

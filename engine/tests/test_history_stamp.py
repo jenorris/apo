@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from apo_engine import config, core, history_sidecar as hs, history_stamp, okf, ops, vaults
+from apo_engine import embeddings
 
 CONTRACT = textwrap.dedent(
     """\
@@ -85,8 +86,8 @@ def vault(tmp_path: Path, monkeypatch):
         mock.patch.object(config, "NOTES_ROOT", root),
         mock.patch.object(config, "INDEX_PATH", tmp_path / "index.db"),
         mock.patch.object(config, "COLLECTION", "history_stamp_test"),
-        mock.patch.object(core, "embed", _fake_embed),
-        mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+        mock.patch.object(embeddings, "embed", _fake_embed),
+        mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
     ]
     for p in patches:
         p.start()

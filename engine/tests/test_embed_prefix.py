@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 from apo_engine import config, core
+from apo_engine import embeddings
 
 _PREFIX = "Represent this sentence for searching relevant passages: "
 
@@ -26,7 +27,7 @@ class EmbedPrefixTest(unittest.TestCase):
 
         with mock.patch.object(config, "QUERY_PREFIX", _PREFIX), \
              mock.patch.object(config, "QUERY_EMBED_TTL", 0), \
-             mock.patch.object(core, "embed", _capture):
+             mock.patch.object(embeddings, "embed", _capture):
             core.query_embed("pacifica brake work")
         self.assertEqual(seen, [_PREFIX + "pacifica brake work"])
 
@@ -39,7 +40,7 @@ class EmbedPrefixTest(unittest.TestCase):
 
         with mock.patch.object(config, "QUERY_PREFIX", ""), \
              mock.patch.object(config, "QUERY_EMBED_TTL", 0), \
-             mock.patch.object(core, "embed", _capture):
+             mock.patch.object(embeddings, "embed", _capture):
             core.query_embed("plain query")
         self.assertEqual(seen, ["plain query"])
 
@@ -53,7 +54,7 @@ class EmbedPrefixTest(unittest.TestCase):
         with mock.patch.object(config, "QUERY_PREFIX", _PREFIX), \
              mock.patch.object(config, "QUERY_EMBED_TTL", 120), \
              mock.patch.object(config, "QUERY_EMBED_DISK_CACHE", False), \
-             mock.patch.object(core, "embed", _capture):
+             mock.patch.object(embeddings, "embed", _capture):
             core.query_embed("same query")
             core.query_embed("same query")
         # Second call served from cache — embed invoked once, prefixed once.

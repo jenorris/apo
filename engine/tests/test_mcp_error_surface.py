@@ -25,6 +25,10 @@ from pydantic import ValidationError as PydanticValidationError
 from pydantic import create_model
 
 from apo_engine import config, metrics_backend, ops, ops_place, tool_metrics
+from apo_engine import atomic_io
+from apo_engine import ops_mutate
+from apo_engine import ops_guard
+from apo_engine import ops_common
 from apo_engine.arg_coercion import coerce_arguments, optional_non_nullable
 from apo_engine.markdown_patch import apply_patch
 from apo_engine.patch_ops import PatchNoteOp, ReplaceTextOp
@@ -47,7 +51,7 @@ def vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(config, "COLLECTION", _COLLECTION)
     monkeypatch.setattr(config, "OKF_CONTRACT", "")
     monkeypatch.setattr(config, "OKF_ENFORCEMENT", "off")
-    ops._recent_touches.clear()
+    ops_guard._recent_touches.clear()
     return root
 
 
@@ -70,7 +74,7 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(config, "COLLECTION", _COLLECTION)
     monkeypatch.setattr(config, "OKF_CONTRACT", "")
     monkeypatch.setattr(config, "OKF_ENFORCEMENT", "off")
-    ops._recent_touches.clear()
+    ops_guard._recent_touches.clear()
     monkeypatch.setenv("APO_NOTES_ROOT", str(root))
     monkeypatch.setenv("APO_INDEX", str(tmp_path / "index.db"))
     monkeypatch.setenv("APO_RUNTIME_COLLECTION", _COLLECTION)
@@ -116,31 +120,23 @@ def _events(mod, tool: str) -> list[dict]:
 # --------------------------------------------------------------------------- #
 # 1. Metrics: app-level failures are recorded ok=0 with their error code
 # --------------------------------------------------------------------------- #
-def test_failing_patch_note_is_recorded_as_failure_end_to_end(server):
+def test_failing_edit_note_is_recorded_as_failure_end_to_end(server):
     (server.vault_root / "n.md").write_text(_NOTE, encoding="utf-8")
-
+    etag = _payload(_call(server, "read_note", {"path": "n.md"}))["etag"]
     bad = _payload(
-        _call(
-            server,
-            "patch_note",
-            {"path": "n.md", "ops": [{"op": "replace_text", "find": "absent", "replace": "x"}]},
-        )
+        _call(server, "edit_note", {"path": "n.md", "if_match": etag, "edits": [{"old": "absent", "new": "x"}]})
     )
-    assert bad["ok"] is False and bad["error"] == "match_not_found"
+    assert bad["ok"] is False and bad["error"] == "edit_not_found"
     good = _payload(
-        _call(
-            server,
-            "patch_note",
-            {"path": "n.md", "ops": [{"op": "set_field", "field": "status", "value": "done"}]},
-        )
+        _call(server, "edit_note", {"path": "n.md", "if_match": etag, "frontmatter_patch": {"status": "done"}})
     )
     assert good["ok"] is True
 
-    events = _events(server, "patch_note")
+    events = _events(server, "edit_note")
     assert len(events) == 2, events
     failed = [e for e in events if not e["ok"]]
     assert len(failed) == 1, events
-    assert failed[0]["error"] == "match_not_found"
+    assert failed[0]["error"] == "edit_not_found"
     passed = next(e for e in events if e["ok"])
     assert not passed.get("error")
     # resp_bytes is the tool payload size, not the repr of a ToolResult wrapper.
@@ -226,7 +222,7 @@ def _deny_writes(monkeypatch) -> None:
     def deny(path, content, **_kw):
         raise PermissionError(13, "Permission denied", f"{path.parent}/.{path.name}.ab12.tmp")
 
-    monkeypatch.setattr(ops, "atomic_write_text", deny)
+    monkeypatch.setattr(atomic_io, "atomic_write_text", deny)
 
 
 def _assert_io_error(out: dict, vault: Path, rel: str) -> None:
@@ -279,7 +275,7 @@ def test_move_note_oserror_is_io_error(vault, monkeypatch):
         raise PermissionError(13, "Permission denied")
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(ops_place.os, "replace", deny)
+        scoped.setattr(os, "replace", deny)
         out = ops.move_note("areas/n.md", "areas/moved.md")
     assert out["ok"] is False and out["error"] == "io_error", out
     assert out["src"] == "areas/n.md" and out["dst"] == "areas/moved.md"
@@ -288,7 +284,7 @@ def test_move_note_oserror_is_io_error(vault, monkeypatch):
 
 def test_io_error_scrubs_absolute_paths_from_custom_oserror_text(vault):
     full = vault / "areas" / "n.md"
-    out = ops._io_error(OSError(1, f"refusing to replace symlink {full}"), full, "areas/n.md")
+    out = ops_common._io_error(OSError(1, f"refusing to replace symlink {full}"), full, "areas/n.md")
     assert out["error"] == "io_error" and out["path"] == "areas/n.md"
     assert out["message"] == "cannot write areas/n.md: refusing to replace symlink areas/n.md"
 
@@ -478,14 +474,8 @@ def test_unknown_argument_hint_end_to_end_lists_real_parameters(server):
     text = _error_text(_call(server, "read_note", {"pth": "n.md"}))
     assert "does not accept argument 'pth'" in text
     assert "Valid arguments: path," in text and "Did you mean 'path'?" in text
-    op_text = _error_text(
-        _call(
-            server,
-            "patch_note",
-            {"path": "n.md", "ops": [{"op": "set_field", "field": "a", "text": "b"}]},
-        )
-    )
-    assert "ops[0] (set_field): unknown key 'text'" in op_text
+    edit_text = _error_text(_call(server, "edit_note", {"path": "n.md", "if_match": "1", "ops": []}))
+    assert "edit_note has no ops" in edit_text
 
 
 # --------------------------------------------------------------------------- #
@@ -493,48 +483,45 @@ def test_unknown_argument_hint_end_to_end_lists_real_parameters(server):
 # --------------------------------------------------------------------------- #
 _OP = {"op": "set_field", "field": "status", "value": "done"}
 
+_FMP = {"status": "done"}
+_EDIT = {"old": "a", "new": "b"}
+
 _COERCION_CASES = [
     # (tool, arguments, droppable None keys, expected arguments, used_alias)
     ("search_notes", {"query": "q", "k": 3}, (), {"query": "q", "limit": 3}, True),
     ("search_notes", {"query": "q", "max_results": 3}, (), {"query": "q", "limit": 3}, True),
-    ("filter_notes", {"num_results": 3}, (), {"limit": 3}, True),
-    ("patch_note", {"path": "n.md", "operations": [_OP]}, (), {"path": "n.md", "ops": [_OP]}, True),
-    ("patch_note", {"edits": [_OP]}, (), {"ops": [_OP]}, True),
-    ("patch_note", {"updates": [_OP]}, (), {"ops": [_OP]}, True),
-    ("patch_note", {"ops": json.dumps([_OP])}, (), {"ops": [_OP]}, False),
-    ("patch_note", {"ops": _OP}, (), {"ops": [_OP]}, False),
-    ("patch_note", {"ops": json.dumps(_OP)}, (), {"ops": [_OP]}, False),
-    ("patch_note", {"operations": json.dumps(_OP)}, (), {"ops": [_OP]}, True),
-    ("filter_notes", {"where": '{"status": "active"}'}, (), {"where": {"status": "active"}}, False),
+    ("query", {"query": "SELECT 1"}, (), {"sql": "SELECT 1"}, True),
+    ("query", {"sql": "SELECT 1", "k": 3}, (), {"sql": "SELECT 1", "limit": 3}, True),
+    ("edit_note", {"path": "n.md", "etag": "1"}, (), {"path": "n.md", "if_match": "1"}, True),
+    ("edit_note", {"frontmatter": _FMP}, (), {"frontmatter_patch": _FMP}, True),
+    ("edit_note", {"text": "x"}, (), {"append": "x"}, True),
+    ("edit_note", {"frontmatter_patch": json.dumps(_FMP)}, (), {"frontmatter_patch": _FMP}, False),
+    ("edit_note", {"edits": json.dumps([_EDIT])}, (), {"edits": [_EDIT]}, False),
+    ("edit_note", {"edits": _EDIT}, (), {"edits": [_EDIT]}, False),
+    ("edit_table", {"statement": "DELETE FROM t", "etag": "1"}, (), {"sql": "DELETE FROM t", "if_match": "1"}, True),
     ("vault", {"request": '{"action": "list"}'}, (), {"request": {"action": "list"}}, False),
     ("write_note", {"path": "n.md", "body": "x"}, (), {"path": "n.md", "content": "x"}, True),
     ("write_note", {"path": "n.md", "text": "x"}, (), {"path": "n.md", "content": "x"}, True),
-    ("append_note", {"path": "n.md", "content": "x"}, (), {"path": "n.md", "text": "x"}, True),
-    ("append_note", {"path": "n.md", "body": "x"}, (), {"path": "n.md", "text": "x"}, True),
-    ("filter_notes", {"limit": None, "folder": "a"}, ("limit",), {"folder": "a"}, False),
-    ("filter_notes", {"limit": None, "k": 2}, ("limit",), {"limit": 2}, True),
+    ("query", {"limit": None, "sql": "SELECT 1"}, ("limit",), {"sql": "SELECT 1"}, False),
 ]
 
 _NO_REWRITE_CASES = [
     # Alias and canonical name both given: normal validation decides.
     ("search_notes", {"query": "q", "k": 3, "limit": 5}),
-    ("patch_note", {"ops": [_OP], "operations": [_OP]}),
+    ("edit_note", {"if_match": "1", "etag": "2"}),
     ("write_note", {"path": "n.md", "content": "a", "text": "b"}),
-    ("append_note", {"path": "n.md", "text": "a", "content": "b"}),
     # Two aliases for one parameter: ambiguous.
     ("search_notes", {"query": "q", "k": 3, "max_results": 5}),
     ("write_note", {"path": "n.md", "body": "a", "text": "b"}),
+    ("query", {"query": "SELECT 1", "statement": "SELECT 2"}),
     # Malformed or wrong-shaped JSON strings fall through untouched.
-    ("patch_note", {"ops": "[{op: set_field"}),
-    ("patch_note", {"ops": '"just a string"'}),
-    ("filter_notes", {"where": "{status: active"}),
-    ("filter_notes", {"where": "[1, 2]"}),
+    ("edit_note", {"edits": "[{old: a"}),
+    ("edit_note", {"frontmatter_patch": "[1, 2]"}),
     ("vault", {"request": "list"}),
     # Out of scope: other tools, other parameters, nullable or required None.
     ("read_note", {"path": "n.md", "max_bytes": 10, "offset": 2}),
     ("read_note", {"path": "n.md", "k": 3}),
-    ("write_note", {"path": "n.md", "content": "x", "overwrite": True, "mode": "w"}),
-    ("patch_note", {"ops": [{"op": "replace", "find": "a"}]}),
+    ("write_note", {"path": "n.md", "content": "x", "mode": "w"}),
     ("apo_admin", {"action": "list", "parameters": '{"a": 1}', "k": 1}),
     ("search_notes", {"query": "q", "limit": None}),
 ]
@@ -572,11 +559,6 @@ def test_optional_non_nullable_reads_the_tool_schema():
     assert optional_non_nullable(None) == frozenset()
 
 
-def test_ops_count_flag_sees_coerced_ops():
-    flags = tool_metrics.extract_arg_flags({"operations": json.dumps([_OP, _OP])}, tool="patch_note")
-    assert flags["ops_count"] == 2 and flags["used_alias"] is True
-
-
 def test_coercion_end_to_end_near_misses_succeed(server):
     root = server.vault_root
 
@@ -584,29 +566,25 @@ def test_coercion_end_to_end_near_misses_succeed(server):
     assert wrote["ok"] is True, wrote
     assert (root / "n.md").read_text(encoding="utf-8").startswith("---\ntitle: N")
 
-    appended = _payload(
-        _call(server, "append_note", {"path": "n.md", "content": "- two", "heading": "Log"})
-    )
-    assert appended["ok"] is True, appended
-    assert "- two" in (root / "n.md").read_text(encoding="utf-8")
-
+    etag = wrote["etag"]
     for args in (
-        {"path": "n.md", "operations": [_OP]},
-        {"path": "n.md", "ops": json.dumps([{**_OP, "value": "a"}])},
-        {"path": "n.md", "ops": {**_OP, "value": "b"}},
+        {"path": "n.md", "etag": etag, "frontmatter": {"status": "a"}},
+        {"path": "n.md", "frontmatter_patch": json.dumps({"status": "b"})},
         # null for optional non-nullable parameters is dropped.
-        {"path": "n.md", "ops": [{**_OP, "value": "c"}], "strict": None, "vault": None},
+        {"path": "n.md", "frontmatter_patch": {"status": "c"}, "vault": None},
     ):
-        patched = _payload(_call(server, "patch_note", args))
-        assert patched["ok"] is True, (args, patched)
+        if "etag" not in args:
+            args = {**args, "if_match": etag}
+        edited = _payload(_call(server, "edit_note", args))
+        assert edited["ok"] is True, (args, edited)
+        etag = edited["etag"]
     assert "status: c" in (root / "n.md").read_text(encoding="utf-8")
 
-    for tool, args in (
-        ("filter_notes", {"where": '{"status": "c"}', "k": 1, "offset": None}),
-        ("vault", {"request": '{"action": "list"}'}),
-    ):
-        result = _call(server, tool, args)
-        assert not result.is_error, result.content[0].text
+    # Coerced past validation: with no index yet, query answers no_index (not a schema error).
+    q = _payload(_call(server, "query", {"query": "SELECT path FROM notes", "k": 1}))
+    assert q.get("error") in (None, "no_index"), q
+    result = _call(server, "vault", {"request": '{"action": "list"}'})
+    assert not result.is_error, result.content[0].text
 
     (event,) = _events(server, "write_note")
     assert event["ok"] and event.get("used_alias") is True
@@ -616,11 +594,10 @@ def test_coercion_end_to_end_near_misses_succeed(server):
     "tool, args",
     [
         ("write_note", {"path": "n.md", "content": "a", "text": "b"}),
-        ("append_note", {"path": "n.md", "text": "a", "body": "b"}),
-        ("patch_note", {"path": "n.md", "ops": [_OP], "operations": [_OP]}),
-        ("filter_notes", {"limit": 1, "k": 2}),
-        ("patch_note", {"path": "n.md", "ops": "[{op: set_field"}),
-        ("filter_notes", {"where": "{status: active"}),
+        ("edit_note", {"path": "n.md", "if_match": "1", "etag": "2", "append": "x"}),
+        ("query", {"sql": "SELECT 1", "limit": 1, "k": 2}),
+        ("edit_note", {"path": "n.md", "if_match": "1", "edits": "[{old: a"}),
+        ("edit_note", {"path": "n.md", "if_match": "1", "frontmatter_patch": "{status: x"}),
     ],
 )
 def test_coercion_end_to_end_ambiguous_calls_still_fail_validation(server, tool, args):

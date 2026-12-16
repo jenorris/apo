@@ -33,3 +33,13 @@ def test_old_names_are_not_listed_and_refuse_with_the_new_name(tmp_path, monkeyp
     assert set(RETIRED_TOOL_NAMES.values()) <= listed
     with pytest.raises(ToolError, match="use read_note"):
         asyncio.run(mod.mcp.call_tool("read", {"path": "x.md"}))
+
+
+@pytest.mark.parametrize("old, new", [
+    ("patch_note", "edit_note"), ("append_note", "edit_note"), ("patch_table", "edit_table"),
+    ("filter_notes", "query"), ("graph_neighbors", "query"), ("history", "query"),
+])
+def test_045_tools_refuse_with_the_10_replacement(tmp_path, monkeypatch, old, new):
+    mod = _server(tmp_path, monkeypatch)
+    with pytest.raises(ToolError, match=f"use {new} "):
+        asyncio.run(mod.mcp.call_tool(old, {}))

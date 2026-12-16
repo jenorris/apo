@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from apo_engine import cli_ops, ops
+from apo_engine import ops_search
 
 
 class CliOpsNoHybridTest(unittest.TestCase):
@@ -20,7 +21,7 @@ class CliOpsNoHybridTest(unittest.TestCase):
             captured.update(kwargs)
             return {"ok": True, "results": [], "vault": "default", "has_more": False}
 
-        with mock.patch.object(ops, "search", side_effect=fake_search):
+        with mock.patch.object(ops_search, "search", side_effect=fake_search):
             rc = cli_ops.main(["search", "hello", "--no-hybrid"])
         self.assertEqual(rc, 0)
         self.assertFalse(captured.get("hybrid"))
@@ -32,7 +33,7 @@ class CliOpsNoHybridTest(unittest.TestCase):
             captured.update(kwargs)
             return {"ok": True, "results": [], "vault": "default", "has_more": False}
 
-        with mock.patch.object(ops, "search", side_effect=fake_search):
+        with mock.patch.object(ops_search, "search", side_effect=fake_search):
             rc = cli_ops.main(["search", "hello"])
         self.assertEqual(rc, 0)
         self.assertTrue(captured.get("hybrid"))

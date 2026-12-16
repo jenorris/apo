@@ -5,7 +5,10 @@ Status: D1–D9 merged on `develop`; D10 (`release/1.0`, rc.1) pending. Owner: m
 1.0 is a surface contract: one way to do each thing, safe write defaults, one
 error channel, one key per concept in replies. It is run as **expand on `main`,
 contract on `develop`**: 0.45 adds every new name and warns on every old one;
-`develop` only removes and flips. Nothing breaks without a 0.45 warning first.
+`develop` removes and flips, and also carries features built on the new surface
+(history sidecars, `--toolset core`, large-note preview, paged toc). The
+2026-12-11 decisions below remove some names with no 0.45 warning (D11, D12);
+see **Soak coverage**.
 
 ## Decisions (2026-12-06)
 
@@ -17,12 +20,25 @@ contract on `develop`**: 0.45 adds every new name and warns on every old one;
 | Hosts' allow-lists | `vault` and `apo_admin` are not auto-allowed until `vault` is read-only (D4) |
 | Lean surface | ~~Keep `apo mcp` as the scoped stdio front end; no server profile~~ Reversed 2026-12-08: `apo-mcp --toolset core` (`APO_MCP_TOOLSET`), default `full`, gated on the agent-success bench ([audit](audits/1.0-tool-surface.md)). `apo mcp` stays as the vault CLI's front end |
 | Contract filenames | `system/contracts/<id>.yaml`, dual-read for all of 1.x; never a breaking flip |
-| Reply renames | Flip without dual-emit; the vault CLI reads both forms from 0.45 |
+| Reply renames | Flip without dual-emit; the vault CLI reads both forms from 0.45 for D6 keys. For D11 (`modified`) the 1.0 CLI refuses to write against a 0.45 engine rather than write unguarded |
 | Soak | Cut `release/1.0` after 7 days of zero deprecation counts, launchd jobs under `APO_STRICT_DEPRECATIONS=1` |
 | 0.45 after 1.0 | 30 days of critical fixes on `maint/0.45` |
-| Reply keys (2026-12-11) | One name per concept: `bytes` (file size), `modified` (float epoch; the write guard is `expected_modified`), `tip` (all advice), `op_index` on result rows, `bad_request` for every bad argument. No dual-emit |
+| Reply keys (2026-12-11) | One name per concept: `bytes` (file size), `modified` (float epoch; the write guard is `expected_modified`), `tip` (all advice), `op_index` on result rows, `bad_request` for a malformed argument (specific codes such as `bad_path`, `bad_vault`, `bad_name` remain where they name the fix). No dual-emit |
 | Duplicate surface (2026-12-11) | 1.0 ships with the new surface only, no deprecation: `backlinks` (use `graph_neighbors(direction="in")`), the `append`/`prepend`/`append_eof` patch ops (use `append_note`) and the `target` alias are removed |
 | Error channel (2026-12-11) | Retired tool names, schema validation failures and the `call_more` guard stay protocol-level `ToolError`s (text), not `{ok:false}` replies |
+| D14 Links follow moves (2026-12-15) | `move_note` rewrites every in-vault link a move would break or retarget, on by default (`rewrite_links=false` opts out); the reply lists each note changed. A link that still resolves to the moved note is left as written. If the move makes a name ambiguous, those links get the full path; `#heading`, `\|alias` and `!` embeds are kept. Referrers are re-read and re-parsed under the note locks, never edited from index line numbers alone. The note, its sidecar and every referrer change in **one transaction**: staged, journaled under `~/.apo`, then applied; a failure rolls every file back, and a crash is rolled back on the next move or watcher start. Cross-vault and cross-repo links are reported, not rewritten |
+
+## Soak coverage
+
+The soak counts deprecation codes recorded by the live 0.45 server. 0.45.1 has
+no code for the D11/D12 removals (`expected_mtime`, the `mtime` reply key,
+`backlinks`, the `append`/`prepend`/`append_eof` ops, `target`), so zero counts
+on 0.45.1 do not show those callers are gone. Live `vault stats` on 2026-12-15
+showed `expected_mtime` on 130 of 232 `patch_note` calls in seven days.
+
+Before the seven-day clock starts, deploy 0.45.2 (jenorris/apo#128, which
+counts the 1.0 removals) to the live server. Until then, the gate does not
+cover D11/D12.
 
 ## Branch model
 
@@ -81,8 +97,8 @@ D0 setup · D1 strict default (M4) · D2 refuse blind overwrite (M4) · D3 remov
 from MCP (M5, M6) · D4 `vault` read-only, remove `apo_admin delete_note` (M5, M6) ·
 D5 remove tool aliases (M11) · D6a reply renames (M2, M10) · D6b reply omissions ·
 D7 `isError` on refusals · D8 body-only `replace_text`, `history` refusal (M7, M11) ·
-D9 remove `memory_status`, `memory://`, env aliases, `cli_apo` (M6, M11) · D10
-`release/1.0`, rc.1.
+D9 remove `memory_status`, `memory://`, env aliases, `cli_apo` (M6, M11) · D14
+links follow moves (one transaction) · D10 `release/1.0`, rc.1.
 
 ## Deprecation timeline
 

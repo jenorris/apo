@@ -2,38 +2,17 @@
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
-import heapq
-import json
 import logging
-import os
-import re
-import sqlite3
-import struct
-import threading
-import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key, lru_cache
-from itertools import islice
-from pathlib import Path
-from typing import Any, Iterable, Iterator
+from functools import lru_cache
 
-import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
-from .index_models import Hit, IndexStats, QueueStats
+from . import config, oversize, vaults
 from .content import body_start_line, note_frontmatter
 from .content import body_start_line as _body_start_line, content_hash as _content_hash
 from .markdown_sections import BREADCRUMB_SEP, split_sections
@@ -327,5 +306,3 @@ def compute_chunk_id(
     """Composite chunk ID aligned with memsearch / OpenClaw format."""
     raw = f"markdown:{source}:{start_line}:{end_line}:{content_hash}:{model}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
-
-__owned__ = ['_CLEAN_CACHE_MIN_CHARS', '_index_text_cached', 'index_text', '_fits_uncleaned', 'slice_lines', 'section_markdown', 'chunk_markdown', '_note_title', '_markdown_chunk_rows', '_mmd_chunk_rows', 'compute_chunk_id']

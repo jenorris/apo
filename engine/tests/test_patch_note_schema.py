@@ -80,31 +80,15 @@ def _tool_params(tool) -> dict:
 
 
 class PatchNoteSchemaTest(unittest.TestCase):
-    def test_ops_description_names_contract(self):
-        ops = _ops_schema(_patch_note_tool())
-        desc = ops.get("description") or ""
-        for token in (
-            "discriminated",
-            "field",
-            "find",
-            "replace",
-            "patch_table",
-            "set_field",
-            "replace_text",
-            "append_note",
-            "place",
-        ):
-            self.assertIn(token, desc, msg=f"ops description missing {token!r}: {desc!r}")
-        # Prefer compact key map over shipping full JSON examples in schema.
-        self.assertNotIn('"op":"set_field"', desc)
-
     def test_tool_descriptions_prefer_canonical_routing(self):
         mod, tools = _list_tools_lean(collection="patch_desc_test")
         by_name = {t.name: t for t in tools}
 
-        self.assertIn("prefer", (by_name["append_note"].description or "").lower())
-        self.assertIn("move_note", by_name["patch_note"].description or "")
-        self.assertIn("patch_table", by_name)
+        for gone in ("append_note", "patch_note", "patch_table", "filter_notes", "graph_neighbors", "history"):
+            self.assertNotIn(gone, by_name)
+        self.assertIn("edit_note", by_name)
+        self.assertIn("edit_table", by_name)
+        self.assertIn("query", by_name)
         self.assertNotIn("place_note", by_name)
         self.assertIn("delete_note", by_name)  # top-level tools since 0.45
         self.assertIn("move_note", by_name)
@@ -118,15 +102,14 @@ class PatchNoteSchemaTest(unittest.TestCase):
         self.assertIn("content", write_params)
         self.assertNotIn("text", write_params)
         self.assertNotIn("body", write_params)
-        write_desc = (by_name["write_note"].description or "").lower()
-        self.assertIn("content", write_desc)
+        self.assertIn("if_match", write_params)
+        self.assertNotIn("expected_modified", write_params)
+        self.assertIn("edit_note", by_name["write_note"].description or "")
 
-        append_params = _tool_params(by_name["append_note"])
-        self.assertIn("text", append_params)
-        self.assertNotIn("content", append_params)
-        self.assertNotIn("body", append_params)
-        append_desc = (by_name["append_note"].description or "").lower()
-        self.assertIn("text", append_desc)
+        edit_params = _tool_params(by_name["edit_note"])
+        for p in ("if_match", "frontmatter_patch", "edits", "append", "heading"):
+            self.assertIn(p, edit_params)
+        self.assertIn("sql", _tool_params(by_name["edit_table"]))
 
         read_params = _tool_params(by_name["read_note"])
         self.assertIn("chunk_hash", read_params)
@@ -136,13 +119,6 @@ class PatchNoteSchemaTest(unittest.TestCase):
         self.assertIn("limit", search_params)
         self.assertIn("folders", search_params)
         self.assertNotIn("top_k", search_params)
-
-        filter_params = _tool_params(by_name["filter_notes"])
-        self.assertIn("where", filter_params)
-        self.assertNotIn("filters", filter_params)
-        self.assertIn("fields", filter_params)
-        self.assertIn("sort", filter_params)
-        self.assertIn("order", filter_params)
 
         # vault is a discriminated union on `action` (mcp_action_schemas.VaultAction):
         # one top-level `request` param whose `oneOf` variants each carry their own
@@ -167,44 +143,16 @@ class PatchNoteSchemaTest(unittest.TestCase):
                 "types",
                 "export",
                 "grammar",
+                "schema",
             },
         )
 
         instr = getattr(mod.mcp, "instructions", None) or ""
-        self.assertIn("append_note", instr)
+        self.assertIn("edit_note", instr)
+        self.assertIn("query(sql=)", instr)
         self.assertIn("chunk_hash=", instr)
-        self.assertIn("apo_admin", instr)
         self.assertNotIn("expand_section", instr)
         self.assertNotIn("telemetry", instr.lower())
-
-    def test_ops_items_are_typed_oneof(self):
-        tool = _patch_note_tool()
-        ops = _ops_schema(tool)
-        items = ops.get("items") or {}
-        variants = items.get("oneOf") or items.get("anyOf")
-        self.assertIsInstance(variants, list, msg=f"expected oneOf/anyOf, got: {json.dumps(items)[:800]}")
-        op_names: set[str] = set()
-        for v in variants:
-            props = v.get("properties") or {}
-            op_schema = props.get("op") or {}
-            if "const" in op_schema:
-                op_names.add(op_schema["const"])
-            elif "enum" in op_schema:
-                op_names.update(op_schema["enum"])
-            self.assertNotEqual(v.get("additionalProperties"), True)
-        self.assertEqual(
-            op_names,
-            {
-                "set_field",
-                "delete_field",
-                "replace_text",
-                "add_item",
-                "insert_after",
-                "replace_section",
-            },
-        )
-        props = _tool_params(tool)
-        self.assertNotIn("items", props)
 
     def test_set_field_requires_field(self):
         from apo_engine.patch_ops import SetFieldOp, ops_to_dicts

@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core
+from apo_engine import embeddings
 
 
 class QueryEmbedWarmTests(unittest.TestCase):
@@ -29,7 +30,7 @@ class QueryEmbedWarmTests(unittest.TestCase):
         for p in self._patches:
             p.start()
         (self.tmp / "vault").mkdir()
-        with mock.patch.object(core, "embed", return_value=[[0.1] * 16]):
+        with mock.patch.object(embeddings, "embed", return_value=[[0.1] * 16]):
             core.index_vault(rebuild=True, verbose=False)
 
     def tearDown(self):
@@ -43,7 +44,7 @@ class QueryEmbedWarmTests(unittest.TestCase):
     def test_query_embed_passes_keep_alive_to_ollama(self):
         core.clear_query_embed_cache()
         config.QUERY_EMBED_KEEP_ALIVE = "5m"
-        with mock.patch.object(core, "_ollama_embed_request", return_value=[[0.1, 0.2]]) as req:
+        with mock.patch.object(embeddings, "_ollama_embed_request", return_value=[[0.1, 0.2]]) as req:
             vec = core.query_embed("hello world")
         self.assertEqual(vec, [0.1, 0.2])
         req.assert_called_once()
@@ -51,7 +52,7 @@ class QueryEmbedWarmTests(unittest.TestCase):
 
     def test_disk_ttl_outlasts_memory_ttl(self):
         core.clear_query_embed_cache()
-        with mock.patch.object(core, "_ollama_embed_request", return_value=[[1.0, 2.0]]):
+        with mock.patch.object(embeddings, "_ollama_embed_request", return_value=[[1.0, 2.0]]):
             core.query_embed("long lived query")
         with core._query_embed_lock:
             core._query_embed_cache.clear()
@@ -59,7 +60,7 @@ class QueryEmbedWarmTests(unittest.TestCase):
         # tens of ms is enough — the setUp patch restores QUERY_EMBED_TTL on stop.
         config.QUERY_EMBED_TTL = 0.02
         time.sleep(0.05)
-        with mock.patch.object(core, "_ollama_embed_request", side_effect=AssertionError("no ollama")):
+        with mock.patch.object(embeddings, "_ollama_embed_request", side_effect=AssertionError("no ollama")):
             vec = core.query_embed("long lived query")
         self.assertEqual(vec, [1.0, 2.0])
 
@@ -68,7 +69,7 @@ class QueryEmbedWarmTests(unittest.TestCase):
         core._save_query_embed_disk("hydrated query", [0.5, 0.25])
         n = core._hydrate_query_embed_from_disk()
         self.assertEqual(n, 1)
-        with mock.patch.object(core, "_ollama_embed_request", side_effect=AssertionError("no ollama")):
+        with mock.patch.object(embeddings, "_ollama_embed_request", side_effect=AssertionError("no ollama")):
             vec = core.query_embed("hydrated query")
         self.assertEqual(vec, [0.5, 0.25])
 
@@ -88,7 +89,7 @@ class QueryEmbedWarmTests(unittest.TestCase):
 
     def test_warm_query_embed_preloads_ollama(self):
         core.clear_query_embed_cache()
-        with mock.patch.object(core, "_ollama_embed_request", return_value=[[0.0]]) as req:
+        with mock.patch.object(embeddings, "_ollama_embed_request", return_value=[[0.0]]) as req:
             stats = core.warm_query_embed(preload_ollama=True)
         self.assertTrue(stats["ollama_warmed"])
         self.assertTrue(stats["backend_warmed"])
@@ -98,7 +99,7 @@ class QueryEmbedWarmTests(unittest.TestCase):
     def test_warm_query_embed_preloads_llamacpp(self):
         core.clear_query_embed_cache()
         config.EMBED_BACKEND = "llamacpp"
-        with mock.patch.object(core, "_llamacpp_embed_request", return_value=[[0.0]]) as req:
+        with mock.patch.object(embeddings, "_llamacpp_embed_request", return_value=[[0.0]]) as req:
             stats = core.warm_query_embed(preload_ollama=True)
         self.assertFalse(stats["ollama_warmed"])
         self.assertTrue(stats["backend_warmed"])

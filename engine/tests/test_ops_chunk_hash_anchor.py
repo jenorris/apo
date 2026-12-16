@@ -11,6 +11,9 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops
+from apo_engine import ops_guard
+from apo_engine import ops_admin
+from apo_engine import embeddings
 from apo_engine.chunk_anchor import STALE_HASH_TIP
 
 _DIM = 16
@@ -45,19 +48,19 @@ class ChunkHashAnchorTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "chunk_hash_anchor_test"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
-            mock.patch.object(ops, "watcher_status", lambda: {"running": True}),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(ops_admin, "watcher_status", lambda: {"running": True}),
         ]
         for p in self._patches:
             p.start()
-        ops._recent_writes.clear()
+        ops_guard._recent_writes.clear()
         core.index_vault(rebuild=True, verbose=False)
 
     def tearDown(self):
         for p in self._patches:
             p.stop()
-        ops._recent_writes.clear()
+        ops_guard._recent_writes.clear()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _hit_hash(self) -> str:

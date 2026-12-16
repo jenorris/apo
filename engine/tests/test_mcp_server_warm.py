@@ -6,6 +6,7 @@ import threading
 from unittest import mock
 
 from apo_engine.mcp import server
+from apo_engine import embeddings
 
 
 def _main_with(transport: str | None, warm) -> list[str]:
@@ -56,6 +57,6 @@ def test_warm_failure_is_best_effort():
         mock.patch.object(server, "VAULTS", {"v": mock.Mock()}),
         mock.patch.object(server, "DEFAULT_VAULT", "v"),
         mock.patch.object(server, "_bound"),
-        mock.patch.object(core, "warm_query_embed", side_effect=RuntimeError("down")),
+        mock.patch.object(embeddings, "warm_query_embed", side_effect=RuntimeError("down")),
     ):
         server._start_query_embed_warm().join(timeout=5)

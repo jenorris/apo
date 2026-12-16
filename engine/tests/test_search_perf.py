@@ -13,6 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, embeddings, ops, ranking, vaults
+from apo_engine import ops_vault
+from apo_engine import index_db
 
 
 _DIM = 16
@@ -53,7 +55,7 @@ class SearchPerfTest(unittest.TestCase):
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "search_perf_test"),
             mock.patch.object(config, "QUERY_EMBED_DISK_CACHE", True),
-            mock.patch.object(core, "embed", _fake_embed),
+            mock.patch.object(embeddings, "embed", _fake_embed),
         ]
         for patch in self._patches:
             patch.start()
@@ -64,7 +66,7 @@ class SearchPerfTest(unittest.TestCase):
             patch.stop()
         vaults._usage_layout_cache.clear()
         core.clear_query_embed_cache()
-        ops._lint_sweep_cache.clear()
+        ops_vault._lint_sweep_cache.clear()
         ranking._frontmatter_boost_cache.clear()
         ranking._backlink_count_cache.clear()
         note_lint = __import__("apo_engine.note_lint", fromlist=["note_lint"])
@@ -72,7 +74,7 @@ class SearchPerfTest(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_hybrid_false_skips_query_embed(self):
-        with mock.patch.object(core, "query_embed", side_effect=AssertionError("embed called")):
+        with mock.patch.object(embeddings, "query_embed", side_effect=AssertionError("embed called")):
             out = ops.search("alpha widget", folder="areas/threads", hybrid=False, limit=3)
         self.assertTrue(out["ok"])
         self.assertTrue(out["results"])
@@ -80,7 +82,7 @@ class SearchPerfTest(unittest.TestCase):
 
     def test_query_embed_disk_cache_roundtrip(self):
         core.clear_query_embed_cache()
-        with mock.patch.object(core, "embed", wraps=_fake_embed) as emb:
+        with mock.patch.object(embeddings, "embed", wraps=_fake_embed) as emb:
             first = core.query_embed("cache me roundtrip")
             with core._query_embed_lock:
                 core._query_embed_cache.clear()
@@ -111,7 +113,7 @@ class SearchPerfTest(unittest.TestCase):
             barrier.wait()
             return core.query_embed("one concurrent query")
 
-        with mock.patch.object(core, "embed", blocked_embed):
+        with mock.patch.object(embeddings, "embed", blocked_embed):
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 futures = [pool.submit(query) for _ in range(workers)]
                 self.assertTrue(backend_started.wait(1.0))
@@ -149,7 +151,7 @@ class SearchPerfTest(unittest.TestCase):
 
         with (
             mock.patch.object(embeddings, "_query_embed_inflight", CountingFlights()),
-            mock.patch.object(core, "embed", failing_embed),
+            mock.patch.object(embeddings, "embed", failing_embed),
             ThreadPoolExecutor(max_workers=workers) as pool,
         ):
             futures = [pool.submit(query) for _ in range(workers)]
@@ -159,7 +161,7 @@ class SearchPerfTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "backend down"):
                     future.result()
 
-        with mock.patch.object(core, "embed", wraps=_fake_embed) as embed:
+        with mock.patch.object(embeddings, "embed", wraps=_fake_embed) as embed:
             self.assertTrue(core.query_embed("retry after failure"))
         self.assertEqual(embed.call_count, 1)
 
@@ -168,7 +170,7 @@ class SearchPerfTest(unittest.TestCase):
         ranking._frontmatter_boost_cache.clear()
         ranking._backlink_count_cache.clear()
         ranking._prefetch_path_boost_data([path])
-        with mock.patch.object(core, "reader_connect") as rc:
+        with mock.patch.object(index_db, "reader_connect") as rc:
             ranking._frontmatter_boost_fields(path)
             ranking._backlink_count(path)
             rc.assert_not_called()

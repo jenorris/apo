@@ -74,10 +74,9 @@ class ToolsetArgsTest(unittest.TestCase):
             if old is not None:
                 os.environ["APO_MCP_TOOLSET"] = old
 
-    def test_more_tools_names_backlinks(self):
-        # Agents ask "which notes link to X". Without the word, core agents never
-        # call more_tools and read files instead (agent-success backlinks 0/3).
-        self.assertIn("graph_neighbors (backlinks", toolset.MORE_DESC)
+    def test_core_instructions_route_links_to_query(self):
+        # Agents ask "which notes link to X": 1.0 answers it with SQL over the links view.
+        self.assertIn("query(sql=) for lists, counts, links", toolset.CORE_INSTRUCTIONS)
 
 
 class ToolsetServerTest(unittest.TestCase):
@@ -100,11 +99,11 @@ class ToolsetServerTest(unittest.TestCase):
 
     def test_full_is_the_default_surface(self):
         names = self._run(None, lambda c, m: _names(c))
-        self.assertEqual(len(names), 13)
+        self.assertEqual(len(names), 10)
         self.assertIn("delete_note", names)
         self.assertNotIn("more_tools", names)
 
-    def test_core_lists_seven_tools_and_the_on_demand_pair(self):
+    def test_core_lists_six_tools_and_the_on_demand_pair(self):
         async def fn(c, mod):
             return await c.list_tools(), mod.mcp.instructions
 
@@ -114,16 +113,16 @@ class ToolsetServerTest(unittest.TestCase):
         self.assertEqual(instructions, toolset.CORE_INSTRUCTIONS)
         by = {t.name: t for t in tools}
         self.assertNotIn("ref", by["search_notes"].input_schema["properties"])
-        ops = by["patch_note"].input_schema["properties"]["ops"]["items"]["oneOf"]
-        self.assertEqual({v["properties"]["op"]["const"] for v in ops}, set(toolset.CORE_PATCH_OPS))
         total = sum(_chars(t) for t in tools)
         self.assertLessEqual(total, CORE_TOOLS_CHAR_CEILING, f"core list_tools {total} chars")
 
     def test_core_accepts_hidden_params_and_reaches_more_tools(self):
         async def fn(c, mod):
             read = await c.call_tool("read_note", {"path": "areas/a.md", "start_line": 1, "end_line": 3})
-            patch = await c.call_tool("patch_note", {"path": "areas/a.md", "strict": False, "ops": [
-                {"op": "add_item", "heading": "Log", "item": "2026-12-02 — two"}]})
+            import json as _json
+            etag = _json.loads(read.content[0].text)["etag"]
+            patch = await c.call_tool("edit_note", {"path": "areas/a.md", "if_match": etag,
+                                                    "append": "- 2026-12-02 — two", "heading": "Log"})
             found = await c.call_tool("more_tools", {"query": "move_note"})
             moved = await c.call_tool("call_more", {"name": "move_note",
                                                     "arguments": {"src": "areas/a.md", "dst": "areas/b.md"}})
@@ -135,6 +134,17 @@ class ToolsetServerTest(unittest.TestCase):
         self.assertIn("move_note", found.content[0].text)
         self.assertFalse(moved.is_error)
         self.assertTrue((self.vault / "areas" / "b.md").is_file())
+
+    def test_refusal_through_call_more_sets_is_error(self):
+        """OQ4: an ok:false reply from a proxied tool reaches the host as isError."""
+        async def fn(c, mod):
+            return await c.call_tool("call_more", {"name": "move_note",
+                                                   "arguments": {"src": "areas/missing.md", "dst": "areas/b.md"}},
+                                     raise_on_error=False)
+
+        res = self._run("core", fn)
+        self.assertTrue(res.is_error, res)
+        self.assertIn("not_found", res.content[0].text)
 
     def test_call_more_refuses_listed_tools_and_admin(self):
         async def fn(c, mod):

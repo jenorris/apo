@@ -24,6 +24,17 @@ What changes for each caller, and what to do about it. Release notes are in
    0.45 CLI reads `mtime`, which a 1.0 engine no longer sends, so its writes
    would go out without a write guard (D11).
 
+### MCP surface: SQL reads, universal writes (2026-12-16)
+
+Breaking: 13 tools become 10.
+- **Removed:** `filter_notes`, `graph_neighbors`, `history`, `patch_note`, `append_note` and `patch_table`.
+- **Added:** `query` (read-only SQL), `edit_note` (JSON Merge Patch, `{old,new}` / `{after,new}` edits, append) and `edit_table` (one SQL statement on a GFM table).
+- **Write guard:** `expected_modified` and the `expected_*_hash` params are replaced by `if_match=<etag>`. Reads and writes return `etag`.
+- **`set_field`** keeps a numeric or boolean field's type when sent a string.
+
+Deploy the vault CLI and `apo-remote` from the same release: both now call the 1.0 tools.
+Migration table and rationale: [docs/mcp-1.0.md](docs/mcp-1.0.md).
+
 ### Landed on `develop` (1.0.0.devN)
 
 - **D1** `patch_note` is strict by default: one failed op undoes the call, and
@@ -41,8 +52,9 @@ What changes for each caller, and what to do about it. Release notes are in
   `patch_note` requires `path` and `ops`. Lint `suggested_op` for archive and
   misfiled notes is now `{tool: "move_note", src, dst}`.
 - **D4** `vault` is read-only (`readOnlyHint: true`). Its `lint` action drops
-  `fix`/`confirm`, and `clone` is gone; a vault-route call that asks for either
-  gets `error: "moved_to_admin"`. Use `apo_admin invoke lint_fix` and
+  `fix`/`confirm`, and `clone` is gone. Over MCP the published `vault` schema
+  has neither, so the host gets a schema `ToolError`; the in-process and CLI
+  routes reply `error: "moved_to_admin"`. Use `apo_admin invoke lint_fix` and
   `vault_clone`. `apo_admin delete_note` is gone: use the `delete_note` tool.
   `apo_admin` has 10 capabilities. Hosts may now auto-allow `vault`.
 - **D5** The hidden tool aliases `read`, `search`, `write`, `append`, `patch`
@@ -61,7 +73,7 @@ What changes for each caller, and what to do about it. Release notes are in
   frontmatter is `match_not_found` with a pointer to `set_field`;
   `body_only=false` restores whole-file replace. `history(path=)` with
   `since`, `until`, `preview`, `heading`, `exclude` or `fields` is refused
-  (`bad_request`), and its reply says `mode: git|mtime` (was `source`).
+  (`bad_request`), and its reply says `mode: git|modified` (was `source`).
 - **D9a** `apo_admin memory_status` (use `status`, 9 capabilities), the
   `memory://vaults` resource (use `apo://vaults`), and the venv-only `apo`
   console script (`apo_engine.cli_apo`) are gone. The `apo` on PATH is the
@@ -81,9 +93,11 @@ What changes for each caller, and what to do about it. Release notes are in
   `tip`. It has **no `mtime` or region hashes** and does not count as a read for
   write proofs, so a partial read cannot back a `write_note` that replaces the
   note. Pass `force=true` for the whole body (as before, with `mtime` and hashes).
-  `heading=`, `chunk_hash=`, `mode=toc`, line ranges, `max_chars`, `raw` and
-  `lint=true` reads are unchanged. Do now: callers that read a large note in full
-  to rewrite it pass `force=true`.
+  The same rule covers a truncated section: a `heading=` or `chunk_hash=` read
+  that returns `preview_truncated: true` carries no `modified`, no region hashes
+  and no read record. `mode=toc`, line ranges, `max_chars`, `raw` and
+  `lint=true` reads are unchanged. Do now: callers that read a large note or
+  section in full to rewrite it pass `force=true`.
 - **Newer dated sections rank first.** When a search query names no date
   (`YYYY-MM-DD`, `YYYY-MM` or a year), hits from one note whose section titles
   start with a date, and whose score is within 80% of that note's best dated hit,
@@ -132,8 +146,9 @@ What changes for each caller, and what to do about it. Release notes are in
   `APO_SERVER_URL` and `APO_TOKEN` with the new name (`--server-url`,
   `--bearer-token`, `APO_MCP_URL`, `APO_MCP_TOKEN`), as the engine does (D9b).
 - **Errors that are not `{ok:false}`.** A retired tool name, an argument the
-  schema rejects (unknown key, wrong type) and the core toolset's `call_more`
-  guard fail at the protocol level: the host gets a text `ToolError`
+  schema rejects (unknown key, wrong type), the core toolset's `call_more`
+  guard and a vault-scoped token's `vault_out_of_scope` refusal fail at the
+  protocol level: the host gets a text `ToolError`
   (`isError=true`), not a JSON reply with `error`. Every other refusal is
   `{ok:false, error, message}`.
 - **History sidecars** (docs/contracts/history-sidecar.md). Files named
@@ -148,6 +163,41 @@ What changes for each caller, and what to do about it. Release notes are in
   ran table ops strict). `strict=false` now applies the rows that succeed and
   reports `partial`, as `patch_note` does.
 - Warnings joined in one reply use ` | ` throughout (the watcher tip used `; `).
+- **D14 Links follow moves.** `move_note` rewrites every in-vault link the
+  move would break or retarget: wikilinks by path, relative Markdown links,
+  link fields in frontmatter and YAML notes, and the moved note's own relative
+  links. A link that still resolves (for example `[[name]]` after a folder
+  move) is left as written; `#heading`, `|alias`, `\|` in tables, `!` embeds,
+  `%20` and `<…>` are kept. If the move makes a name ambiguous, those links get
+  the full path. The note, its history sidecar and every rewritten note change
+  in one transaction: on any failure nothing changes (`io_error`), and a crash
+  is rolled back by the next move or watcher start. If a link cannot be
+  rewritten safely the move is refused (`link_rewrite_failed`, with
+  `problems`). The reply adds `links_rewritten: [{path, links}]` (omitted when
+  none), `links_retargeted` (with `overwrite=true`, links that named the
+  replaced note) and `links_not_rewritten` (links from other vaults). Pass
+  `rewrite_links=false` for the 0.45 behaviour.
+- **Agents can change the OKF type registry, with confirmation.** New admin
+  capability `apo_admin invoke okf_types` (`list`, `add_type`, `rename_type`,
+  `add_rule` for soft rules), validated and dry-run first, applied in one
+  transaction (10 admin capabilities). Contract writes through note tools stay
+  refused, and the refusal now names this route. Writes with a type the
+  contract does not name get `type.unregistered`; a case-only variant gets
+  `type.spelling`. See docs/contracts/okf-types.md.
+- **Writers outside the ops layer take note locks.** `lint_fix`, hygiene,
+  `okf fix`, `okf linkify` and `contracts migrate` rewrite each note under its
+  lock and re-fix it from current text if an agent changed it meanwhile; a note
+  still busy after `APO_NOTE_LOCK_WAIT_S` (10 s) is skipped and listed
+  (`skipped_busy` on `lint_fix`). Git sync runs merge, rebase and commit under
+  every note lock, rolls back crashed move transactions first, and never
+  commits engine staging files; if writes do not finish within
+  `APO_SYNC_LOCK_WAIT_S` (30 s) it returns `error: "busy"` (not a block) and
+  retries. `pull` is now `git fetch` then `git merge --ff-only @{u}`.
+- **Vault-scoped tokens** (`apo_vaults` claim) can call `move_note` and
+  `delete_note`; `src`, `dst` and `path` prefixes are checked against the token's
+  vaults. 0.45 scoped clients moved notes with the `place` op, which D3 removed.
+  `more_tools` and `call_more` stay refused for scoped tokens, so register
+  scoped clients with the `full` toolset.
 
 ### Write defaults
 
@@ -161,7 +211,7 @@ What changes for each caller, and what to do about it. Release notes are in
 
 | Old | New (available in 0.45) |
 |---|---|
-| `patch_note(ops=[{op: place, src, dst}])` (in-vault move) | `move_note(src, dst, overwrite?, expected_modified?)` |
+| `patch_note(ops=[{op: place, src, dst}])` (in-vault move) | `move_note(src, dst, overwrite?, expected_modified?, rewrite_links?)` |
 | `place` with a host file or another vault | `apo_admin invoke import_note` (`confirm=true`) |
 | `apo_admin invoke delete_note` | `delete_note(path, expected_modified?)` |
 | `vault(action=lint, fix=true, confirm=true)` | `apo_admin invoke lint_fix` (`confirm=true`) |
@@ -185,14 +235,39 @@ MCP `isError` flag.
 | `read_note(ref=)` | `git_tip_mtime` | `git_tip_modified` |
 | `history(path=)` without git | `mode: "mtime"` | `mode: "modified"` |
 | `vault lint`, `apo_admin lint_fix` | `total_flaws` | `flaws_total` |
+| `vault stats` `write_habits` | `expected_mtime_set` | `expected_modified_set` |
 
-No reply carries both names. Use the 1.0 vault CLI with a 1.0 engine (see step 3). Omitted
+No reply carries both names. `read_note(ref=)`, `search_notes(ref=)` and
+`filter_notes(ref=)` replies drop `source: "git_ref"`; `ref` and `tree_oid` mark
+them. `history(path)` without git reports the file's own `modified`, not the
+index row's. The 1.0 key names live in `engine/src/apo_engine/reply_keys.py`,
+with the retired ones a test keeps out of every reply.
+
+### Argument aliases (1.0 policy)
+
+Two kinds, never mixed:
+
+- **Read as the canonical name, silently,** when the canonical name is absent
+  and exactly one alias is present. These are common model guesses with one
+  meaning: `search_notes`/`filter_notes` `k`, `max_results`, `num_results` →
+  `limit`; `patch_note` `operations`, `edits`, `updates` → `ops`; `write_note`
+  `body`, `text` → `content`; `append_note` `content`, `body` → `text`. Both
+  names together, or two aliases, fail validation.
+- **Refused with a pointer** (`ToolError` or `bad_request` naming the 1.0 name):
+  every name 1.0 removed or renamed — `expected_mtime`, the `place`,
+  `append`/`prepend`/`append_eof` ops, the `target` alias, `backlinks`, the
+  hidden tool aliases (`read`, `search`, …).
+
+A new alias goes in `arg_coercion._RENAMES` only if it has one meaning and the
+canonical name is not ambiguous with it. Use the 1.0 vault CLI with a 1.0 engine (see step 3). Omitted
 default-valued keys: D6b above.
 
 ### Host configuration
 
-- Allow-lists: add `move_note` if you want it auto-approved. Never auto-allow
-  `delete_note`, `vault` (until 1.0), or `apo_admin`.
+- Allow-lists: never auto-allow `move_note`, `delete_note`, `vault` (until
+  1.0), or `apo_admin`. `move_note` is annotated destructive: `overwrite=true`
+  replaces the note at `dst` and its history sidecar, and only `src` is
+  checked against `expected_modified`.
 - After any upgrade with schema changes, fully quit and reopen MCP hosts.
 - Optional, new in 1.0: register everyday agents and small models with
   `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`). It lists 7 tools (including

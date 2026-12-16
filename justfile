@@ -59,6 +59,21 @@ client-install:
 cli-test:
     cd cli && ../engine/.venv/bin/python -m unittest discover -s tests
 
+# Lint the engine (ruff, correctness rules in engine/pyproject.toml).
+lint:
+    @test -x engine/.venv/bin/ruff || { echo "ruff not installed: add it to the dev extra and run uv sync --extra dev"; exit 1; }
+    cd engine && .venv/bin/ruff check src tests
+
+# Everything CI checks, in one command: tests, CLI tests, lint, public facts,
+# stale vocabulary, filter_notes wire examples.
+check:
+    just test
+    just cli-test
+    just lint
+    engine/.venv/bin/python scripts/check_public_facts.py
+    engine/.venv/bin/python scripts/check_stale_vocabulary.py
+    ./scripts/check-filter-notes-wire.sh
+
 # Re-sync the locked environment and refresh PATH links.
 tool-reinstall:
     just setup
@@ -181,7 +196,7 @@ inspect:
     # Needs Node (npx) + ripgrep (rg). Prefer `just tool-list` if those are missing.
     npx -y @modelcontextprotocol/inspector --cli {{mcp_py}} {{mcp_srv}} --env APO_NOTES_ROOT=${APO_NOTES_ROOT} --method tools/list | rg '"name"' | wc -l
 
-# Pure-Python MCP tool count (no Node). Expect 13 tools.
+# Pure-Python MCP tool count (no Node). Expect 10 tools.
 tool-list:
     {{mcp_py}} -c 'import asyncio; from importlib.util import spec_from_file_location, module_from_spec; from pathlib import Path; p=Path("{{mcp_srv}}"); s=spec_from_file_location("apo_mcp_server", p); m=module_from_spec(s); s.loader.exec_module(m); tools=asyncio.run(m.mcp.list_tools()); print(len(tools)); print("\n".join(sorted(t.name for t in tools)))'
 

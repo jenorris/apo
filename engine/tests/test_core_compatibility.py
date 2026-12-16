@@ -24,6 +24,7 @@ from apo_engine import (
     ops_admin,
     ops_common,
     ops_guard,
+    ops_move,
     ops_mutate,
     ops_place,
     ops_read,
@@ -63,18 +64,24 @@ def test_core_module_identity_is_shared_by_dependents() -> None:
     assert mcp_backend.core.Hit is core.Hit
 
 
-def test_public_embed_patch_point_is_resolved_at_call_time(monkeypatch) -> None:
+def test_embed_patch_point_is_the_embeddings_module(monkeypatch) -> None:
     replacement = object()
-    monkeypatch.setattr(core, "embed", replacement)
+    monkeypatch.setattr(embeddings, "embed", replacement)
+    monkeypatch.setattr(embeddings, "query_embed", replacement)
+    # core reads through at access time; indexing/index_db/retrieval call embeddings.<fn>.
+    assert core.embed is replacement
+    assert core.query_embed is replacement
+    for module in (indexing, index_db, retrieval):
+        assert "embed" not in module.__dict__ and "query_embed" not in module.__dict__, module.__name__
 
-    assert core.index_file.__globals__["embed"] is replacement
 
-
-def test_public_query_embed_patch_point_is_resolved_at_call_time(monkeypatch) -> None:
-    replacement = object()
-    monkeypatch.setattr(core, "query_embed", replacement)
-
-    assert core.search.__globals__["query_embed"] is replacement
+def test_core_and_ops_refuse_assignment() -> None:
+    with pytest.raises(AttributeError, match="patch apo_engine.embeddings.embed"):
+        core.embed = object()
+    with pytest.raises(AttributeError, match="patch apo_engine.ops_guard._guard_write"):
+        ops._guard_write = object()
+    with pytest.raises(AttributeError, match="private to apo_engine.ops_guard"):
+        ops._guard_write
 
 
 def test_core_exports_are_owned_by_domain_modules() -> None:
@@ -113,6 +120,7 @@ def test_no_replacement_god_module() -> None:
         ops_read: 1700,
         ops_mutate: 1800,
         ops_place: 700,
+        ops_move: 300,
         ops_vault: 800,
     }
     for module, limit in limits.items():
@@ -122,7 +130,7 @@ def test_no_replacement_god_module() -> None:
         assert lines <= limit, (module.__name__, lines, limit)
 
 
-def test_ops_reexports_role_module_functions() -> None:
+def test_ops_reaches_every_public_role_function() -> None:
     role_modules = (
         ops_common,
         ops_admin,
@@ -130,21 +138,20 @@ def test_ops_reexports_role_module_functions() -> None:
         ops_search,
         ops_read,
         ops_mutate,
+        ops_move,
         ops_place,
         ops_vault,
     )
     for module in role_modules:
         for name, value in vars(module).items():
-            if callable(value) and getattr(value, "__module__", None) == module.__name__:
+            if callable(value) and not name.startswith("_") and getattr(value, "__module__", None) == module.__name__:
                 assert getattr(ops, name) is value, (module.__name__, name)
 
 
-def test_ops_setattr_reaches_the_module_that_calls_the_name(monkeypatch) -> None:
+def test_ops_sees_a_patch_on_the_role_module(monkeypatch) -> None:
     replacement = object()
-    monkeypatch.setattr(ops, "_guard_write", replacement)
-
-    assert ops_mutate._guard_write is replacement
-    assert ops_guard._guard_write is replacement
+    monkeypatch.setattr(ops_admin, "watcher_status", replacement)
+    assert ops.watcher_status is replacement
 
 
 def test_lower_level_modules_do_not_import_core() -> None:
@@ -255,15 +262,15 @@ def test_domain_module_imports_alone_and_resolves_its_names(name: str) -> None:
 
 
 def test_retrieval_and_ranking_dependencies_are_ordinary_imports() -> None:
-    assert retrieval.reader_connect is index_db.reader_connect
-    assert retrieval.query_embed is embeddings.query_embed
+    assert retrieval.index_db is index_db
+    assert retrieval.embeddings is embeddings
     assert retrieval.RRF_K == index_db.RRF_K
     assert retrieval.ranking is ranking
     assert retrieval._FM_KEY_SAFE is content._FM_KEY_SAFE
     assert retrieval._scoped_vector_hits is index_db._scoped_vector_hits
     assert retrieval._collapse_part_hits is index_db._collapse_part_hits
-    assert index_db.embed is embeddings.embed
-    assert link_index.writer_connect is index_db.writer_connect
+    assert index_db.embeddings is embeddings
+    assert link_index.index_db is index_db
     assert chunking._index_text_for_embedding is retrieval._index_text_for_embedding
 
 
@@ -273,3 +280,26 @@ def test_module_wiring_injection_is_gone() -> None:
         # No domain module carries a copy of another module's namespace.
         assert "index_file" not in module.__dict__, module.__name__
         assert "_VAULT_FLUSH_CHUNKS" not in module.__dict__, module.__name__
+
+
+# Large modules outside the ops/index split, capped at their 2026-12-15 size
+# (review finding 11): split or trim before raising a cap.
+_LARGE_MODULE_CAPS = {
+    "note_lint.py": 1605,
+    "host_projection.py": 1312,
+    "mcp/server.py": 1306,
+    "git_sync.py": 1220,
+    "okf_cli.py": 991,
+    "tool_metrics.py": 932,
+    "git_catalog.py": 887,
+    "vaults.py": 874,
+    "link_rewrite.py": 490,
+    "note_txn.py": 344,
+}
+
+
+def test_large_modules_do_not_grow() -> None:
+    package = Path(core.__file__).parent
+    for rel, cap in _LARGE_MODULE_CAPS.items():
+        lines = (package / rel).read_text(encoding="utf-8").count("\n") + 1
+        assert lines <= cap, (rel, lines, cap)

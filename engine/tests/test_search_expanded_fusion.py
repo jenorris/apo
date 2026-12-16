@@ -16,6 +16,7 @@ import unittest
 from unittest import mock
 
 from apo_engine import config, core, rerank
+from apo_engine import retrieval
 
 
 def _hit(chunk_hash: str, text: str = "body") -> core.Hit:
@@ -29,7 +30,7 @@ class TopRankBonusTest(unittest.TestCase):
         # exactly as documented, then renormalizes against the boosted top.
         hits = [_hit("r0"), _hit("r1"), _hit("r2"), _hit("r3")]
         with (
-            mock.patch.object(core, "search_lex_only", return_value=hits),
+            mock.patch.object(retrieval, "search_lex_only", return_value=hits),
             mock.patch.object(config, "RERANK", False),
         ):
             out = core.search_expanded(
@@ -59,7 +60,7 @@ class TopRankBonusTest(unittest.TestCase):
         # must differ from what plain (unboosted) RRF alone would have produced.
         hits = [_hit("r0"), _hit("r1")]
         with (
-            mock.patch.object(core, "search_lex_only", return_value=hits),
+            mock.patch.object(retrieval, "search_lex_only", return_value=hits),
             mock.patch.object(config, "RERANK", False),
         ):
             out = core.search_expanded(
@@ -79,7 +80,7 @@ class PositionAwareRerankBlendTest(unittest.TestCase):
         hits = [_hit(f"h{i}") for i in range(12)]
         rerank_scores = [float(11 - i) for i in range(12)]  # h0 worst, h11 best
         with (
-            mock.patch.object(core, "search_lex_only", return_value=hits),
+            mock.patch.object(retrieval, "search_lex_only", return_value=hits),
             mock.patch.object(config, "RERANK", True),
             mock.patch.object(config, "RERANK_POOL", 12),
             mock.patch.object(
@@ -101,20 +102,20 @@ class PositionAwareRerankBlendTest(unittest.TestCase):
         boosted_top = max(boosted.values())
         # search_expanded() rounds the retrieval score to 4 places (the value it
         # sets on Hit.score) BEFORE the blend consumes it — match that here.
-        retrieval = {i: round(boosted[i] / boosted_top, 4) for i in range(12)}
+        retrieval_score = {i: round(boosted[i] / boosted_top, 4) for i in range(12)}
 
         lo, hi = min(rerank_scores), max(rerank_scores)
         span = hi - lo
         for i in range(12):
             rr_norm = (rerank_scores[i] - lo) / span
             w = 0.75 if i < 3 else 0.60 if i < 10 else 0.40
-            expected = round(w * retrieval[i] + (1 - w) * rr_norm, 4)
+            expected = round(w * retrieval_score[i] + (1 - w) * rr_norm, 4)
             self.assertAlmostEqual(by_hash[f"h{i}"], expected, places=4, msg=f"h{i} (rrf_rank {i})")
 
     def test_rerank_unavailable_falls_back_to_fused_order(self):
         hits = [_hit("a"), _hit("b")]
         with (
-            mock.patch.object(core, "search_lex_only", return_value=hits),
+            mock.patch.object(retrieval, "search_lex_only", return_value=hits),
             mock.patch.object(config, "RERANK", True),
             mock.patch.object(
                 rerank, "rerank_scores", return_value=(None, {"applied": False, "detail": "unavailable"})

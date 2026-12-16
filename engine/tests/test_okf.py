@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from apo_engine import okf
+from apo_engine.okf import contract as okf_contract
 
 _MINI_CONTRACT = """
 okf_version: "0.1"
@@ -206,7 +207,7 @@ class OkfStampTests(unittest.TestCase):
     def test_double_star_glob_matches_nested_paths(self):
         """``**`` path_rules must work on Py 3.11/3.12 (no PurePath.full_match)."""
         # Exercise the regex backport even when full_match exists.
-        okf._GLOB_RE_CACHE.clear()
+        okf_contract._GLOB_RE_CACHE.clear()
         cases = [
             ("areas/threads/foo.md", "areas/threads/**/*.md", True),
             ("areas/threads/nested/foo.md", "areas/threads/**/*.md", True),
@@ -220,7 +221,7 @@ class OkfStampTests(unittest.TestCase):
         ]
         for rel, pat, want in cases:
             self.assertEqual(
-                okf._compile_glob(pat).fullmatch(rel) is not None,
+                okf_contract._compile_glob(pat).fullmatch(rel) is not None,
                 want,
                 msg=f"regex {rel!r} vs {pat!r}",
             )

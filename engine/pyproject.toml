@@ -47,7 +47,7 @@ otlp = [
 # joserfc/starlette back test_mcp_auth_google.py (mock RS256 JWKS + an ASGI
 # TestClient) — real deps today only via fastmcp's transitive install, which
 # a fastmcp version bump could silently drop.
-dev = ["pytest>=8.0", "pytest-xdist>=3.5", "joserfc>=1.0", "starlette>=0.37"]
+dev = ["pytest>=8.0", "pytest-xdist>=3.5", "joserfc>=1.0", "starlette>=0.37", "ruff>=0.8"]
 
 [project.scripts]
 apo-engine = "apo_engine.cli:main"
@@ -69,3 +69,16 @@ apo-mcp = "apo_engine.mcp.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+# Correctness only for now: unused imports, undefined names, redefinitions,
+# unused variables, f-strings without placeholders. Style rules can follow.
+select = ["F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests import fixtures and modules for their side effects or patch targets.
+"tests/*" = ["F401", "F811"]

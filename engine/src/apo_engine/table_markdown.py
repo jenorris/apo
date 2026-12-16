@@ -43,18 +43,23 @@ class Table:
 
 
 def _split_row(line: str) -> list[str]:
-    """Split a GFM table row into cells, honoring escaped pipes (``\\|``)."""
+    """Split a GFM table row into cells, honoring escaped pipes (``\\|``).
+
+    Like GFM, a backslash pairs with the next character. Only ``\\|`` is
+    unescaped (to ``|``); every other pair stays literal, so ``C:\\Users`` and
+    ``\\d+`` survive a parse/serialize round trip byte for byte.
+    """
     s = line.strip()
     if s.startswith("|"):
         s = s[1:]
-    if s.endswith("|") and not s.endswith("\\|"):
+    if s.endswith("|") and (len(s) - 1 - len(s[:-1].rstrip("\\"))) % 2 == 0:
         s = s[:-1]
     cells: list[str] = []
     buf: list[str] = []
     escaped = False
     for ch in s:
         if escaped:
-            buf.append(ch)
+            buf.append(ch if ch == "|" else "\\" + ch)
             escaped = False
         elif ch == "\\":
             escaped = True
@@ -235,7 +240,8 @@ def header_flatten_text(breadcrumb: list[str], headers: list[str]) -> str:
 # Serialize
 # --------------------------------------------------------------------------- #
 def _escape_cell(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").strip()
+    # Backslashes stay literal: ``_split_row`` unescapes only ``\\|``.
+    return value.replace("|", "\\|").replace("\n", " ").strip()
 
 
 def records_to_gfm(

@@ -456,7 +456,7 @@ def iter_lists(lines: list[str], lo: int, hi: int):
         if not blk:
             return
         yield blk
-        kind, first, last = blk[0], blk[1], blk[2]
+        first, last = blk[1], blk[2]
         n = max(last, first) + 1
 
 

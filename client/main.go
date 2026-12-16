@@ -80,8 +80,8 @@ Usage:
   apo-remote call <tool> [--args '<json>']          call any tool by name (reads stdin if --args omitted)
   apo-remote search <query> [--folder F] [--vault V] [--limit N]
   apo-remote read <path> [--heading H]
-  cmd | apo-remote append <path> [--heading H] [--chunk-hash C] [--vault V] [--position start|end] [--create]
-                                              pipe stdout straight into a note (append_note; errors if the
+  cmd | apo-remote append <path> [--heading H] [--vault V] [--position start|end] [--create]
+                                              pipe stdout straight into a note (edit_note append; errors if the
                                               note doesn't exist unless --create is given)
 
 Global flags (any subcommand):
@@ -306,24 +306,24 @@ func cmdRead(args []string) error {
 	return callAndPrint(sf, "read_note", toolArgs)
 }
 
-// cmdAppend wraps append_note for the common "pipe a command's output into a
-// note" case. Unlike cmdCall (JSON args from stdin), stdin here is the note
-// text itself — no JSON envelope, so `some-command | apo-remote append path.md`
-// works with zero ceremony. create defaults to false, matching append_note's
-// own default: this never conjures a new note out of a typo'd path unless
-// asked to.
+// cmdAppend pipes a command's output into a note. Unlike cmdCall (JSON args
+// from stdin), stdin here is the note text itself, so
+// `some-command | apo-remote append path.md` works with zero ceremony.
+// It reads the note for its etag, then calls edit_note(if_match, append).
+// --create writes a missing note with write_note; without it a typo'd path
+// errors instead of conjuring a new note.
 func cmdAppend(args []string) error {
 	sf, rest, err := splitFlags(args)
 	if err != nil {
 		return err
 	}
 	create, rest := hasBoolFlag(rest, "create")
-	positionals, flags, err := partition(rest, map[string]bool{"heading": true, "chunk-hash": true, "vault": true, "position": true})
+	positionals, flags, err := partition(rest, map[string]bool{"heading": true, "vault": true, "position": true})
 	if err != nil {
 		return err
 	}
 	if len(positionals) < 1 {
-		return fmt.Errorf("usage: cmd | apo-remote append <path> [--heading H] [--chunk-hash C] [--vault V] [--position start|end] [--create]")
+		return fmt.Errorf("usage: cmd | apo-remote append <path> [--heading H] [--vault V] [--position start|end] [--create]")
 	}
 	if len(positionals) > 1 {
 		return fmt.Errorf("unexpected argument %q for append", positionals[1])
@@ -343,23 +343,53 @@ func cmdAppend(args []string) error {
 		return fmt.Errorf("stdin was empty — nothing to append")
 	}
 
-	toolArgs := map[string]any{"path": path, "text": text}
-	if v := flags["heading"]; v != "" {
-		toolArgs["heading"] = v
+	ctx := context.Background()
+	sess, err := connect(ctx, sf.serverURL, sf.token)
+	if err != nil {
+		return err
 	}
-	if v := flags["chunk-hash"]; v != "" {
-		toolArgs["chunk_hash"] = v
-	}
+	defer sess.close()
+
+	base := map[string]any{"path": path}
 	if v := flags["vault"]; v != "" {
-		toolArgs["vault"] = v
+		base["vault"] = v
 	}
-	if v := flags["position"]; v != "" {
-		toolArgs["position"] = v
+	read, err := sess.call(ctx, "read_note", base)
+	if err != nil {
+		return err
 	}
-	if create {
-		toolArgs["create"] = true
+	etag := ""
+	if m, ok := read.raw.(map[string]any); ok {
+		if e, ok := m["etag"].(string); ok {
+			etag = e
+		}
 	}
-	return callAndPrint(sf, "append_note", toolArgs)
+	tool := "edit_note"
+	toolArgs := map[string]any{}
+	for k, v := range base {
+		toolArgs[k] = v
+	}
+	switch {
+	case etag != "":
+		toolArgs["if_match"] = etag
+		toolArgs["append"] = text
+		if v := flags["heading"]; v != "" {
+			toolArgs["heading"] = v
+		}
+		if v := flags["position"]; v != "" {
+			toolArgs["position"] = v
+		}
+	case create && flags["heading"] == "":
+		tool = "write_note"
+		toolArgs["content"] = text
+	default:
+		return printResult(read)
+	}
+	result, err := sess.call(ctx, tool, toolArgs)
+	if err != nil {
+		return err
+	}
+	return printResult(result)
 }
 
 // hasBoolFlag reports whether a bare "--name" flag (no value) is present
@@ -425,7 +455,10 @@ func callAndPrint(sf serverFlags, tool string, toolArgs map[string]any) error {
 	if err != nil {
 		return err
 	}
+	return printResult(result)
+}
 
+func printResult(result *callResult) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(result.raw); err != nil {
