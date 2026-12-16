@@ -102,8 +102,34 @@ async def arm_tools(mod, arm: str) -> tuple[list[dict], str]:
                         + ". Frontmatter keys are notes columns ([[links]] unwrapped, case-insensitive); list items"
                           " are props rows; fm is the raw JSON. fts needs WHERE q='term'. Prefer one SQL query over"
                           " search_notes for lists, counts, links, history. Examples: " + sql_read.EXAMPLES)
+                desc = _sql_desc_variant(desc, sql_read, fmc)
         out.append({"type": "function", "function": {"name": t.name, "description": desc, "parameters": params}})
     return out, (mod.mcp.instructions or "") + SYSTEM_SUFFIX[arm]
+
+
+SQL_DESC = os.environ.get("BAKEOFF_SQL_DESC", "full")
+
+
+def _sql_desc_variant(full: str, sql_read, fmc: list[str]) -> str:
+    """Instruction ablation: full | noexamples | minimal | ddl."""
+    q = lambda c: f'"{c}"' if c.upper() in _SQL_WORDS else c  # noqa: E731
+    if SQL_DESC == "noexamples":
+        return full.split(" Examples: ")[0]
+    if SQL_DESC == "minimal":
+        return ("Read-only SQLite over views " + ", ".join(sql_read.VIEWS)
+                + ". Call action=schema first for columns.")
+    if SQL_DESC == "ddl":
+        ddl = []
+        for v, cols in sql_read.VIEWS.items():
+            names = [c for c in cols if c not in ("<key>",)]
+            if v == "notes":
+                names += [q(c) for c in fmc]
+            ddl.append(f"CREATE VIEW {v}({', '.join(names)});")
+        ex = sql_read.EXAMPLES.split("; ")
+        return ("Read-only SQLite. " + " ".join(ddl)
+                + " -- [[links]] unwrapped, text compares case-insensitive; fts needs WHERE q='term'. -- "
+                + "; ".join(ex[:3]))
+    return full
 
 
 def _chat(url: str, model: str, messages: list, tools: list) -> dict:
