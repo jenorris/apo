@@ -749,23 +749,42 @@ _SCHEMA_ONLY = {"link_fields", "fields_at"}  # queryable and in schema(); left o
 _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
 
 
-def tool_description(vaults: list[str] | None = None) -> str:
-    """``query`` tool description: DDL column list + the rules the 2026-12 bake-off kept (no examples)."""
+DESC_MAX = 1140  # chars; with the name and params the query tool must stay under test_mcp_schema_size's 1,500
+
+
+def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_MAX) -> str:
+    """``query`` tool description: DDL column list + the rules the 2026-12 bake-off kept (no examples).
+
+    Frontmatter columns are listed most-used first and cut to fit ``max_chars``; the rest are
+    still columns (``schema()`` and every sql_error reply list them).
+    """
     try:
         keys = schema(vaults=vaults).get("frontmatter_columns") or []
     except Exception:  # noqa: BLE001 — no index yet at startup
         keys = []
-    ddl = []
-    for v, cols in VIEWS.items():
-        if v in _SCHEMA_ONLY:
-            continue
-        names = [c for c in cols if c not in ("<key>",)]
-        if v == "notes":
-            names += [f'"{k}"' if k.upper() in _SQL_WORDS else k for k in keys]
-        ddl.append(f"CREATE VIEW {v}({', '.join(names)});")
-    more = "" if keys else " Every frontmatter key is also a notes column."
-    return ("Read-only SQLite over all vaults. " + " ".join(ddl) + more
-            + " -- [[links]] unwrapped; text compares ignore case; list items are props rows; fts needs WHERE q='term'."
-            " within: containment at any depth. edges: route notes, JOIN notes USING(vault,path), WITH RECURSIVE for paths."
-            " types.registered=0: not in the OKF contract."
-            " A reply warning names any stale paths: read_note only those; all other rows are current.")
+    quoted = [f'"{k}"' if k.upper() in _SQL_WORDS else k for k in keys]
+
+    def ddl(shown: list[str], cut: bool) -> str:
+        out = []
+        for v, cols in VIEWS.items():
+            if v in _SCHEMA_ONLY:
+                continue
+            names = [c for c in cols if c not in ("<key>",)]
+            if v == "notes":
+                names += shown + (["…"] if cut else [])
+            out.append(f"{v}({', '.join(names)});")
+        return " ".join(out)
+
+    rules = (" -- [[links]] unwrapped; text compares ignore case; list items are props rows; fts needs WHERE q='term'."
+             " within: containment at any depth. edges: route notes, JOIN notes USING(vault,path), WITH RECURSIVE for paths."
+             " types.registered=0: not in the OKF contract."
+             " A reply warning names any stale paths: read_note only those; all other rows are current.")
+
+    def build(shown: list[str], cut: bool) -> str:
+        more = " Every frontmatter key is a notes column." if (cut or not keys) else ""
+        return "Read-only SQLite over all vaults. Views: " + ddl(shown, cut) + more + rules
+
+    shown = list(quoted)
+    while shown and len(build(shown, len(shown) < len(quoted))) > max_chars:
+        shown.pop()
+    return build(shown, len(shown) < len(quoted))
