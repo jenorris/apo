@@ -35,6 +35,7 @@ ARM_TOOLS = {
     "sql": {"read_note", "search_notes", "vault"},
 }
 SQL_ACTIONS = {"query", "schema"}
+_SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
 SYSTEM_SUFFIX = {
     "tools": "",
     "sql": ("\n\nReads: vault(request={action: schema}) lists the SQL views; "
@@ -90,10 +91,16 @@ async def arm_tools(mod, arm: str) -> tuple[list[dict], str]:
         if t.name == "vault":
             params = _filter_vault_schema(params, arm)
             if arm == "sql":
-                from apo_engine.sql_read import VIEWS
+                from apo_engine import sql_read
+                sch = sql_read.schema()
+                fmc = sch.get("frontmatter_columns") or []
                 desc = ("Read-only SQLite (query | schema). Views: "
-                        + "; ".join(f"{v}({', '.join(c for c in cols if c != 'q')})" for v, cols in VIEWS.items())
-                        + ". fm is frontmatter JSON. fts needs WHERE q='term'.")
+                        + "; ".join(f"{v}({', '.join(c for c in cols if c not in ('q', '<key>'))}"
+                                    + (", " + ", ".join(f'"{c}"' if c.upper() in _SQL_WORDS else c for c in fmc) if v == "notes" and fmc else "") + ")"
+                                    for v, cols in sql_read.VIEWS.items())
+                        + ". Frontmatter keys are notes columns ([[links]] unwrapped, case-insensitive); list items"
+                          " are props rows; fm is the raw JSON. fts needs WHERE q='term'. Prefer one SQL query over"
+                          " search_notes for lists, counts, links, history. Examples: " + sql_read.EXAMPLES)
         out.append({"type": "function", "function": {"name": t.name, "description": desc, "parameters": params}})
     return out, (mod.mcp.instructions or "") + SYSTEM_SUFFIX[arm]
 

@@ -57,6 +57,22 @@ def test_views_and_join(bakeoff):
     assert [x[0] for x in r["rows"]] == ["Aria", "Garrick", "Ilsa"]
 
 
+def test_frontmatter_columns_props_and_link_names(bakeoff):
+    r = _q("SELECT title FROM notes WHERE okf_type='character' AND status='ALIVE' "
+           "AND faction='red hand' AND location='Harrow' ORDER BY 1")
+    assert r["ok"], r
+    assert [x[0] for x in r["rows"]] == ["Garrick", "Ilsa"]
+    r = _q("SELECT n.title FROM notes n JOIN props p USING (vault, path) "
+           "WHERE p.key='tags' AND p.value='spy' ORDER BY 1")
+    assert [x[0] for x in r["rows"]] == ["Ilsa", "Vex"]
+    r = _q("WITH RECURSIVE inside(name) AS (SELECT 'Harrow' UNION SELECT l.source_name FROM links l "
+           "JOIN inside i ON l.target_name=i.name AND l.kind='part_of') SELECT name FROM inside ORDER BY 1")
+    assert [x[0] for x in r["rows"]] == ["Harrow", "The Drowned Lantern", "The Gull"]
+    from apo_engine import sql_read
+
+    assert "status" in sql_read.schema()["frontmatter_columns"]
+
+
 def test_multi_vault_and_scope(bakeoff):
     r = _q("SELECT vault, count(*) FROM notes WHERE okf_type IN ('Rule','Character') GROUP BY vault ORDER BY 1")
     assert r["rows"] == [["campaign", 10], ["rules", 3]]

@@ -50,11 +50,20 @@ VIEWS: dict[str, dict[str, str]] = {
         "modified": "index mtime, ISO-8601 UTC",
         "bytes": "file size",
         "fm": "frontmatter as JSON text: json_extract(fm, '$.status')",
+        "<key>": "every frontmatter key is also a column (status, level, faction, …): [[wikilinks]] unwrapped, case-insensitive; lists stay JSON text",
+    },
+    "props": {
+        "path": "note path",
+        "vault": "vault id",
+        "key": "frontmatter key",
+        "value": "scalar value or one list item; [[wikilinks]] unwrapped; case-insensitive",
     },
     "links": {
         "source": "linking note path",
         "vault": "vault id of the source",
         "target": "resolved target path, else the raw link key",
+        "target_name": "target note name (file stem, case-insensitive): WHERE target_name='Harrow'",
+        "source_name": "source note name (file stem)",
         "kind": "wikilink | md | <link_fields kind> (e.g. located_at)",
         "status": "resolved | dangling | ambiguous | external | foreign",
         "target_vault": "vault id for cross-vault links",
@@ -92,9 +101,19 @@ VIEWS: dict[str, dict[str, str]] = {
     },
 }
 
+EXAMPLES = (
+    "SELECT title FROM notes WHERE okf_type='character' AND status='dead'; "
+    "SELECT n.title FROM notes n JOIN props p USING(vault,path) WHERE p.key='tags' AND p.value='spy'; "
+    "SELECT source_name, kind FROM links WHERE target_name='Harrow'; "
+    "WITH RECURSIVE inside(name) AS (SELECT 'Harrow' UNION SELECT l.source_name FROM links l JOIN inside i "
+    "ON l.target_name=i.name AND l.kind='part_of') SELECT * FROM inside; "
+    "SELECT path, date, summary FROM milestones WHERE summary LIKE '%status%' (history: what changed, what it was before); "
+    "SELECT path FROM fts WHERE q='debt' ORDER BY rank"
+)
+
 _TIP = (
-    "Read-only SQLite over views notes, links, chunks, fts, milestones. "
-    "Frontmatter: json_extract(fm,'$.field'); lists: json_each(fm,'$.tags'). "
+    "Read-only SQLite over views notes, links, props, chunks, fts, milestones. "
+    "Frontmatter keys are notes columns (status, level, …); list items are props rows. "
     "Full text: SELECT … FROM fts WHERE q='term' ORDER BY rank. "
     "Semantic search stays search_notes; note bodies stay read_note."
 )
@@ -116,7 +135,26 @@ def _pick(requested: list[str] | None) -> tuple[dict[str, vaults_mod.VaultBindin
     return {n: all_b[n].resolved() for n in names if n in all_b}, unknown
 
 
-def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str) -> dict[str, str]:
+_STEM = "replace(substr({c}, length(rtrim({c}, replace({c},'/','')))+1), '.md','')"
+_UNWRAP = ("CASE WHEN {x} LIKE '[[%]]' THEN substr(replace(substr({x},3,length({x})-4),'|',char(0)),1,"
+           "coalesce(nullif(instr(replace(substr({x},3,length({x})-4),'|',char(0)),char(0)),0)-1,length({x}))) ELSE {x} END")
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,40}$")
+_FIXED = {"path", "vault", "okf_type", "title", "modified", "bytes", "fm"}
+
+
+def _fm_keys(db: sqlite3.Connection, n: int, alias: str, cap: int = 60) -> list[str]:
+    counts: dict[str, int] = {}
+    for i in range(n):
+        for k, c in db.execute(
+            f"SELECT j.key, count(*) FROM {alias}{i}.files f, json_each(f.frontmatter) j"
+            " WHERE json_valid(f.frontmatter) AND json_type(f.frontmatter)='object' GROUP BY j.key"
+        ):
+            counts[k] = counts.get(k, 0) + c
+    keys = [k for k in sorted(counts, key=lambda k: -counts[k]) if _IDENT.match(k) and k.lower() not in _FIXED]
+    return keys[:cap]
+
+
+def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: list[str] = ()) -> dict[str, str]:
     def arm(i: int, name: str, body: str) -> str:
         return body.format(s=f"{alias}{i}", v=_q(name))
 
@@ -126,15 +164,30 @@ def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str) -> dict[s
 
     notes = union(
         "SELECT path, {v} AS vault,"
-        " CASE WHEN json_valid(frontmatter) THEN json_extract(frontmatter,'$.okf_type') END AS okf_type,"
+        " CASE WHEN json_valid(frontmatter) THEN json_extract(frontmatter,'$.okf_type') END COLLATE NOCASE AS okf_type,"
         " coalesce(CASE WHEN json_valid(frontmatter) THEN json_extract(frontmatter,'$.title') END,"
-        "   replace(substr(path, length(rtrim(path, replace(path,'/','')))+1), '.md','')) AS title,"
+        "   replace(substr(path, length(rtrim(path, replace(path,'/','')))+1), '.md','')) COLLATE NOCASE AS title,"
         " strftime('%Y-%m-%dT%H:%M:%SZ', mtime, 'unixepoch') AS modified, bytes AS bytes,"
         " CASE WHEN json_valid(frontmatter) THEN frontmatter ELSE '{{}}' END AS fm"
-        " FROM {s}.files"
+        + "".join(
+            ", (SELECT CASE WHEN t IN ('array','object') THEN replace(replace(fm2,'[[',''),']]','')"
+            " ELSE " + _UNWRAP.format(x="fm2") + " END FROM (SELECT CASE WHEN json_valid(frontmatter) THEN"
+            f" json_extract(frontmatter,'$.\"{k}\"') END AS fm2, CASE WHEN json_valid(frontmatter) THEN"
+            f" json_type(frontmatter,'$.\"{k}\"') END AS t)) COLLATE NOCASE AS \"{k}\""
+            for k in keys)
+        + " FROM {s}.files"
+    )
+    props = union(
+        "SELECT f.path AS path, {v} AS vault, j.key AS key,"
+        " (" + _UNWRAP.format(x="coalesce(e.value, j.value)") + ") COLLATE NOCASE AS value"
+        " FROM {s}.files f, json_each(CASE WHEN json_valid(f.frontmatter) THEN f.frontmatter ELSE '{{}}' END) j"
+        " LEFT JOIN json_each(CASE WHEN j.type='array' THEN j.value ELSE '[]' END) e"
+        " WHERE j.type NOT IN ('object') AND (j.type<>'array' OR e.key IS NOT NULL)"
     )
     links = union(
-        "SELECT source AS source, {v} AS vault, coalesce(target_path, target_key) AS target, kind AS kind,"
+        "SELECT source AS source, {v} AS vault, coalesce(target_path, target_key) AS target,"
+        " " + _STEM.format(c="coalesce(target_path, target_key)") + " COLLATE NOCASE AS target_name,"
+        " " + _STEM.format(c="source") + " COLLATE NOCASE AS source_name, kind AS kind,"
         " status AS status, target_vault AS target_vault, heading AS heading, line AS line, text AS text"
         " FROM {s}.backlinks",
         need="status",
@@ -143,7 +196,7 @@ def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str) -> dict[s
         "SELECT path AS path, {v} AS vault, heading AS heading, chunk_hash AS chunk_hash, ord AS ord,"
         " start_line AS start_line, text AS text FROM {s}.chunks"
     )
-    return {"notes": notes, "links": links, "chunks": chunks}
+    return {"notes": notes, "props": props, "links": links, "chunks": chunks}
 
 
 def _fill_fts(db: sqlite3.Connection, names: list[str], term: str, alias: str) -> None:
@@ -280,11 +333,11 @@ def _open(bindings: dict[str, vaults_mod.VaultBinding]) -> tuple[sqlite3.Connect
 
 
 def _setup_views(db: sqlite3.Connection, names: list[str], cols: dict[str, set[str]], alias: str) -> set[str]:
-    for v, body in _view_sql(names, cols, alias).items():
+    for v, body in _view_sql(names, cols, alias, _fm_keys(db, len(names), alias)).items():
         db.execute(f"CREATE TEMP VIEW {v} AS {body}")
     db.execute("CREATE TEMP TABLE fts (path, vault, heading, chunk_hash, text, q, rank)")
     db.execute("CREATE TEMP TABLE milestones (path, vault, id, version, date, author, source, summary)")
-    return {"notes", "links", "chunks", "fts", "milestones"}
+    return {"notes", "props", "links", "chunks", "fts", "milestones"}
 
 
 _FTS_Q = re.compile(r"\bq\s*=\s*'((?:[^']|'')*)'", re.I)
@@ -385,9 +438,20 @@ def schema(*, vaults: list[str] | None = None) -> dict[str, Any]:
     bindings, unknown = _pick(vaults)
     if unknown:
         return {"ok": False, "error": "unknown_vault", "message": f"unknown vault(s): {', '.join(unknown)}"}
+    keys: list[str] = []
+    try:
+        db, _cols, alias = _open(bindings)
+        try:
+            keys = _fm_keys(db, len(bindings), alias)
+        finally:
+            db.close()
+    except FileNotFoundError:
+        pass
     return {
         "ok": True,
         "views": VIEWS,
+        "frontmatter_columns": keys,
+        "examples": EXAMPLES,
         "vaults": list(bindings),
         "tip": _TIP,
         "limits": {"row_cap": ROW_CAP, "max_row_cap": MAX_ROW_CAP, "time_cap_ms": TIME_CAP_MS, "cell_cap": CELL_CAP},
