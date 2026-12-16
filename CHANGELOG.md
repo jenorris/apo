@@ -29,6 +29,14 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 - **`query` views for contracts, containment and routes.** New views: `types` (OKF type registry and the types notes use), `link_fields`, `within` (containment at any depth), `edges` (route notes). `milestones` now gives list-field changes as `added`/`removed` rows in a new `change` column; before, `fooled: −[[Garrick]]` produced no field row. Hard-suite bench (H1–H8 campaign fixture, `BAKEOFF_SUITE=hard`): see `engine/benchmarks/sql_bakeoff/results/qwen4-hard-summary.md`.
 - **`query` replies:** a 0-row result that compares frontmatter columns carries `hint` with the values those columns hold. The stale-index `warning` now appears only when a returned path lags or the rows carry no paths; `index_lag` is still in every reply. `milestones` parses sidecars with libyaml (about 8x faster: 1,600 sidecars took 1.3 s per query before).
 
+- **`query` surface.**
+  - Repeat tip: a read-only call (`query`, `read_note`, `search_notes`) that repeats an earlier one in the session with an identical result, and no write since, gets `repeat_of` and a `tip`. Nothing else in the reply changes.
+  - Contracts can mark containment (`contains: true` on a `link_fields` entry, or `containment_kinds:`) for `within`, and declare `edge_kinds: [{from, to}]` pairs for `edges`; `route_from`/`route_to` stay.
+  - `fm` is cut at 600 characters (other text cells at 2,000); `cells_cut` says so.
+  - New `fields_at(path, vault, field, value, as_of)`: a field's value on a past date, rebuilt from `milestones` (prototype; needs `as_of='YYYY-MM-DD'`; limits in docs/mcp-1.0.md).
+  - Parsed history sidecars are cached in process by (path, mtime, size): on 3,200 notes with 1,600 sidecars, repeated `milestones` queries went from about 470 ms to about 240 ms.
+  - The tool description drops `CREATE VIEW` and cuts the frontmatter column list to fit its budget (most-used keys first); `schema()` has them all.
+
 - **1.0 reply keys and surface (operator decisions 2026-12-11).** One name per
   concept: `bytes`, `modified` (float; write guard `expected_modified`, old
   name refused), `tip`, `op_index` on patch result rows, `bad_request`.

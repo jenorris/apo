@@ -901,6 +901,10 @@ mcp.add_middleware(SchemaSlimMiddleware())
 from apo_engine.refusal_flag import RefusalFlagMiddleware  # noqa: E402
 
 mcp.add_middleware(RefusalFlagMiddleware())
+# Same read-only call, same result, nothing written since: say so (repeat_of + tip).
+from apo_engine.repeat_call_middleware import RepeatCallMiddleware  # noqa: E402
+
+mcp.add_middleware(RepeatCallMiddleware())
 # Innermost list middleware (sees pre-slim schemas): published toolset, full by default.
 APO_MCP_TOOLSET = apply_toolset(mcp, _TOOLSET_ARG)
 

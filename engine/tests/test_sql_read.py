@@ -162,7 +162,9 @@ def test_milestones_parse_with_libyaml(bakeoff, monkeypatch):
     import yaml
 
     from apo_engine import history_sidecar as hs
+    from apo_engine import sql_read
 
+    sql_read._SIDECAR_CACHE.clear()  # parsed sidecars are cached across queries
     calls = []
     real = yaml.load
     monkeypatch.setattr(yaml, "load", lambda s, Loader: calls.append(Loader) or real(s, Loader=Loader))
