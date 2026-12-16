@@ -5,7 +5,13 @@ and none of the ``forbid`` strings.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+
+
+def _has(text: str, token: str) -> bool:
+    """Whole-token, case-insensitive: '8' does not match '18', 'no' does not match "know"."""
+    return re.search(r"(?<![\w])" + re.escape(token.lower()) + r"(?![\w])", text) is not None
 
 
 @dataclass
@@ -19,8 +25,8 @@ class Task:
     def check(self, answer: str) -> tuple[bool, str]:
         lines = [ln for ln in (answer or "").splitlines() if ln.strip().upper().startswith(("ANSWER:", "**ANSWER"))]
         a = (lines[-1] if lines else (answer or "")).lower()
-        miss = [e for e in self.expect if not any(alt.lower() in a for alt in e.split("|"))]  # "a|b": any of
-        bad = [f for f in self.forbid if f.lower() in a]
+        miss = [e for e in self.expect if not any(_has(a, alt) for alt in e.split("|"))]  # "a|b": any of
+        bad = [f for f in self.forbid if _has(a, f)]
         return (not miss and not bad), (f"missing {miss}" if miss else "") + (f" forbidden {bad}" if bad else "")
 
 

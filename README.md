@@ -119,7 +119,7 @@ just okf indexes  --vault-root ~/Notes/Yours         # regenerate index.md listi
 
 | | |
 |--|--|
-| **Structured catalogs** | `query` — read-only SQLite over `notes`, `props`, `links`, `chunks`, `fts`, `milestones` views; any frontmatter key is a column |
+| **Structured catalogs** | `query` — read-only SQLite over `notes`, `props`, `links`, `chunks`, `fts`, `milestones`, `types`, `within`, `edges` views; any frontmatter key is a column |
 | **Surgical writes** | `edit_note` (JSON Merge Patch, `{old,new}` edits, append) and `edit_table` (one SQL statement on a GFM table), guarded by `if_match` etags |
 | **Vault contracts** | Optional OKF / search / git / usage contracts — stamp and validate on write; OKF CLI for lint/export/ingest |
 | **Hybrid search** | BM25 + dense vectors (RRF-style fusion) over chunked Markdown (+ YAML title/description fields) |

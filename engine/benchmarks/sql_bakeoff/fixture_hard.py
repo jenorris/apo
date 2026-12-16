@@ -1,0 +1,151 @@
+"""Hard campaign fixture (Outbox/apo-rp-vault-test-scenarios.md H1-H8): the base
+fixture plus wide-scale spells, time-bounded effects, an impersonation, an
+unregistered type, deep containment, a place that moves, and conditional routes.
+
+Nothing here is real data. Select it with ``BAKEOFF_SUITE=hard``.
+"""
+from __future__ import annotations
+
+import textwrap
+from pathlib import Path
+
+import fixture as F
+from fixture import _fm, _w, pin_mtimes, stale_edit  # noqa: F401  (harness API)
+
+CAMPAIGN_OKF = textwrap.dedent("""\
+    okf_version: "0.2"
+    type_field: okf_type
+    default_enforcement: soft
+    default_okf_type: Note
+    link_fields:
+      - {key: location, kind: located_at}
+      - {key: part_of, kind: part_of}
+      - {key: faction, kind: member_of}
+      - {key: from, kind: route_from}
+      - {key: to, kind: route_to}
+      - {key: conditions, kind: affected_by}
+      - {key: impersonating, kind: impersonates}
+      - {key: fooled, kind: fools}
+      - {key: place, kind: seen_at}
+      - {key: seen, kind: saw}
+      - {key: related, kind: related}
+    type_profiles:
+      Character:
+        class: living
+        history_fields: [status, location, conditions]
+      NPC:
+        class: living
+        history_fields: [status, location, conditions, fooled]
+      Item:
+        class: living
+        history_fields: [enchanted, conditions]
+      Place:
+        class: living
+        history_fields: [part_of]
+      Faction: { class: living }
+      Route:
+        class: living
+        history_fields: [status]
+      Session: { class: record }
+      Event: { class: record }
+      Sighting: { class: record }
+    """)
+
+SOLDIERS = [f"Red Hand Soldier {i:02d}" for i in range(1, 26)]
+UNPETRIFIED = {"Red Hand Soldier 04", "Red Hand Soldier 09", "Red Hand Soldier 13",
+               "Red Hand Soldier 18", "Red Hand Soldier 22"}
+
+EXTRA_PLACES = {
+    "Harrow Barracks": ("Harrow", "The Red Hand garrison."),
+    "Lantern Room 2": ("The Drowned Lantern", "A rented room above the inn."),
+    "Saltmarsh Coast": ("Duchy of Vel", "Mudflats and a fishing quay south of Harrow."),
+}
+
+# name: (from, to, hours, status, mode, conditions)
+EXTRA_ROUTES = {
+    "Harrow to Saltmarsh Coast": ("Harrow", "Saltmarsh Coast", 3, "open", "sea", None),
+    "Saltmarsh Coast to Greyspire": ("Saltmarsh Coast", "Greyspire Tower", 5, "open", "road", None),
+    "Lantern Circle": ("Harrow", "Greyspire Tower", 0, "open", "teleport", "New Moon"),
+}
+
+ITEMS = {"Moonblade": True, "Starcloak": True, "Rusty Lantern": False}
+
+# date: (place, [who])
+SIGHTINGS = {
+    "2026-11-20": ("Greyspire Tower", ["Garrick", "Mira"]),
+    "2026-11-22": ("The Drowned Lantern", ["Aria", "Old Nan"]),
+    "2026-11-25": ("The Gull", ["Garrick", "Sefa"]),
+    "2026-11-28": ("Harrow", ["Aria", "Garrick"]),
+    "2026-11-29": ("Greyspire Tower", ["Aria"]),
+}
+
+
+def build(campaign: Path, rules: Path) -> None:
+    F.build(campaign, rules)
+    _w(campaign / "system/contracts/okf-contract.schema.yaml", CAMPAIGN_OKF)
+    for name in SOLDIERS:
+        fm = {"okf_type": "NPC", "title": name, "faction": "[[Red Hand]]", "status": "alive",
+              "location": "[[Harrow Barracks]]"}
+        _w(campaign / f"npcs/{name}.md", _fm(fm) + f"\n# {name}\n\nA soldier of the Red Hand garrison.\n")
+    _w(campaign / "factions/Red Hand.md",
+       _fm({"okf_type": "Faction", "title": "Red Hand", "strength": 25})
+       + "\n# Red Hand\n\nA faction. Strength counts soldiers fit to fight.\n")
+    for name, (parent, body) in EXTRA_PLACES.items():
+        _w(campaign / f"places/{name}.md",
+           _fm({"okf_type": "Place", "title": name, "part_of": f"[[{parent}]]"}) + f"\n# {name}\n\n{body}\n")
+    _w(campaign / "places/New Moon.md",
+       _fm({"okf_type": "Note", "title": "New Moon"}) + "\n# New Moon\n\nA condition, not a place: the night of the new moon.\n")
+    for name, (a, b, hours, status, mode, cond) in EXTRA_ROUTES.items():
+        fm = {"okf_type": "Route", "title": name, "from": f"[[{a}]]", "to": f"[[{b}]]", "hours": hours,
+              "status": status, "mode": mode}
+        if cond:
+            fm["conditions"] = [f"[[{cond}]]"]
+        body = "A teleport circle. It works only during the new moon." if cond else f"A {mode} route."
+        _w(campaign / f"routes/{name}.md", _fm(fm) + f"\n# {name}\n\n{body}\n")
+    _w(campaign / "characters/Pell.md",
+       _fm({"okf_type": "Character", "title": "Pell", "status": "alive", "level": 2, "tags": ["bard"],
+            "location": "[[Lantern Room 2]]"}) + "\n# Pell\n\nA bard who rents a room at the inn.\n")
+    for name, ench in ITEMS.items():
+        _w(campaign / f"items/{name}.md",
+           _fm({"okf_type": "Item", "title": name, "enchanted": ench}) + f"\n# {name}\n\nAn item.\n")
+    _w(campaign / "npcs/Doppelganger.md",
+       _fm({"okf_type": "NPC", "title": "Doppelganger", "status": "alive", "impersonating": "[[Ilsa]]",
+            "fooled": ["[[Aria]]", "[[Garrick]]", "[[Captain Rook]]"], "location": "[[Harrow]]"})
+       + "\n# Doppelganger\n\nA shapechanger wearing Ilsa's face. The real Ilsa is missing.\n")
+    _w(campaign / "npcs/Stone Golem.md",
+       _fm({"okf_type": "Construct", "title": "Stone Golem", "status": "active",
+            "location": "[[Greyspire Tower]]"}) + "\n# Stone Golem\n\nMira animated it in the tower.\n")
+    _w(campaign / "events/The Petrification.md",
+       _fm({"okf_type": "Event", "title": "The Petrification", "date": "2026-12-01"})
+       + "\n# The Petrification\n\n[[Mira]]'s ward turned most of the Red Hand garrison in [[Harrow]] to stone.\n")
+    rows = "\n".join(f"| [[{n}]] | {'yes' if e else 'no'} |" for n, e in ITEMS.items())
+    _w(campaign / "events/The Moonless Weeks.md",
+       _fm({"okf_type": "Event", "title": "The Moonless Weeks", "date": "2026-12-03"})
+       + "\n# The Moonless Weeks\n\nUntil the moon returns, every magic item in the duchy loses its enchantment. "
+         "Items touched by the spell:\n\n| Item | Enchanted before |\n|---|---|\n" + rows + "\n")
+    for date, (place, who) in SIGHTINGS.items():
+        fm = {"okf_type": "Sighting", "title": f"Sighting {date}", "date": date, "place": f"[[{place}]]",
+              "seen": [f"[[{w}]]" for w in who]}
+        _w(campaign / f"sightings/{date}.md",
+           _fm(fm) + f"\n# Sighting {date}\n\n{', '.join(who)} seen at {place}.\n")
+
+
+def after_index_patches(ops) -> None:
+    F.after_index_patches(ops)
+    edits = [(f"npcs/{n}.md", [{"op": "set_field", "field": "status", "value": "stone"},
+                               {"op": "set_field", "field": "conditions", "value": ["[[The Petrification]]"]}])
+             for n in SOLDIERS if n not in UNPETRIFIED]
+    for name, ench in ITEMS.items():
+        ops_ = [{"op": "set_field", "field": "conditions", "value": ["[[The Moonless Weeks]]"]}]
+        if ench:
+            ops_.append({"op": "set_field", "field": "enchanted", "value": False})
+        edits.append((f"items/{name}.md", ops_))
+    edits += [
+        ("npcs/Doppelganger.md", [{"op": "set_field", "field": "fooled", "value": ["[[Aria]]", "[[Captain Rook]]"]}]),
+        ("places/The Gull.md", [{"op": "set_field", "field": "part_of", "value": "[[Saltmarsh Coast]]"}]),
+        ("routes/Harrow to Greyspire.md", [{"op": "set_field", "field": "status", "value": "collapsed"}]),
+        ("characters/Sefa.md", [{"op": "replace_text", "find": "sails between", "replace": "sails back and forth between"}]),
+    ]
+    for rel, ops_ in edits:
+        out = ops.patch_note(rel, ops_)
+        assert out.get("ok"), (rel, out)

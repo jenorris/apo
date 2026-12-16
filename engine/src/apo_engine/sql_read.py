@@ -8,7 +8,7 @@ Safety, outermost first:
 - Each vault's ``index-*.db`` is ATTACHed with ``mode=ro`` to a private in-memory
   connection under a random alias; ``sqlite_*master`` reads are denied, so a query
   cannot learn or name it.
-- Stable TEMP views (``notes``, ``links``, ``chunks``, ``fts``, ``milestones``) are the
+- Stable TEMP views (``notes``, ``links``, ``chunks``, ``fts``, ``milestones``, ``types``, ``link_fields``, ``within``, ``edges``) are the
   only names a query may read. A SQLite authorizer allows ``SELECT``, reads of those
   views (and the base tables only when a view is the reader), and functions; it denies
   everything else (PRAGMA, ATTACH, writes, ``load_extension``, attached base tables by name).
@@ -103,9 +103,40 @@ VIEWS: dict[str, dict[str, str]] = {
         "title": "note name (file stem)",
         "field": "changed frontmatter field, one row per change (e.g. status)",
         "old_value": "value before ([[links]] unwrapped)",
-        "new_value": "value after ([[links]] unwrapped)",
+        "new_value": "value after ([[links]] unwrapped); list fields: the item added",
+        "change": "set | added | removed (list items: removed puts the item in old_value)",
+    },
+    "types": {
+        "vault": "vault id",
+        "okf_type": "type name from the OKF contract or used by a note",
+        "registered": "1 when the vault's OKF contract defines it, else 0",
+        "class": "living | record | NULL (history is kept for living notes)",
+        "history_fields": "JSON list of tracked fields, or NULL",
+        "notes": "number of notes with this okf_type",
+    },
+    "link_fields": {
+        "vault": "vault id",
+        "key": "frontmatter key whose [[links]] are graph edges",
+        "kind": "links.kind those edges carry (e.g. location -> located_at)",
+    },
+    "within": {
+        "vault": "vault id",
+        "path": "contained note path",
+        "name": "contained note name (file stem)",
+        "ancestor": "containing note path, at any depth",
+        "ancestor_name": "containing note name: WHERE ancestor_name='Harrow' lists everything inside, nested",
+        "depth": "1 = direct",
+    },
+    "edges": {
+        "vault": "vault id",
+        "path": "edge note path (a note with route_from and route_to links, e.g. a route)",
+        "name": "edge note name",
+        "from_name": "start note name",
+        "to_name": "end note name",
     },
 }
+
+CONTAINMENT_KINDS = ("part_of", "located_at", "located_in", "contained_in", "inside")
 
 EXAMPLES = (
     "SELECT title FROM notes WHERE okf_type='character' AND status='dead'; "
@@ -118,7 +149,7 @@ EXAMPLES = (
 )
 
 _TIP = (
-    "Read-only SQLite over views notes, links, props, chunks, fts, milestones. "
+    "Read-only SQLite over views notes, links, props, chunks, fts, milestones, types, link_fields, within, edges. "
     "Frontmatter keys are notes columns (status, level, …); list items are props rows. "
     "Full text: SELECT … FROM fts WHERE q='term' ORDER BY rank. "
     "Semantic search stays search_notes; note bodies stay read_note."
@@ -203,7 +234,21 @@ def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: lis
         " start_line AS start_line, text AS text, " + _STEM.format(c="path") + " COLLATE NOCASE AS title"
         " FROM {s}.chunks"
     )
-    return {"notes": notes, "props": props, "links": links, "chunks": chunks}
+    kinds = ",".join(_q(k) for k in CONTAINMENT_KINDS)
+    within = (
+        "WITH RECURSIVE w(vault, path, name, ancestor, ancestor_name, depth) AS ("
+        f" SELECT vault, source, source_name, target, target_name, 1 FROM links WHERE kind IN ({kinds})"
+        " AND status='resolved'"
+        " UNION SELECT w.vault, w.path, w.name, l.target, l.target_name, w.depth + 1 FROM w JOIN links l"
+        f" ON l.vault = w.vault AND l.source = w.ancestor AND l.kind IN ({kinds}) AND l.status='resolved'"
+        " WHERE w.depth < 16) SELECT vault, path, name, ancestor, ancestor_name, depth FROM w"
+    )
+    edges = (
+        "SELECT f.vault AS vault, f.source AS path, f.source_name AS name, f.target_name AS from_name,"
+        " t.target_name AS to_name FROM links f JOIN links t ON t.vault = f.vault AND t.source = f.source"
+        " AND t.kind = 'route_to' WHERE f.kind = 'route_from'"
+    )
+    return {"notes": notes, "props": props, "links": links, "chunks": chunks, "within": within, "edges": edges}
 
 
 def _fill_fts(db: sqlite3.Connection, names: list[str], term: str, alias: str) -> None:
@@ -217,7 +262,29 @@ def _fill_fts(db: sqlite3.Connection, names: list[str], term: str, alias: str) -
         )
 
 
-_CHANGE = re.compile(r"([A-Za-z_][\w.-]*):\s*(.*?)\s*→\s*(.*?)\s*(?=;\s*[A-Za-z_][\w.-]*:|$)")
+_PART_SPLIT = re.compile(r";\s*(?=[A-Za-z_][\w.-]*:\s)")
+_PART = re.compile(r"^([A-Za-z_][\w.-]*):\s*(.*)$", re.S)
+_LIST_ITEM = re.compile("([+\u2212])(.*?)(?=\\s[+\u2212]|$)")
+
+
+def _changes(summary: str) -> list[tuple[str | None, str | None, str | None, str | None]]:
+    """Summary → (field, old, new, change) rows: ``f: A → B`` is set; ``f: +x −y`` is added/removed."""
+    out = []
+    for part in _PART_SPLIT.split(summary):
+        m = _PART.match(part.strip())
+        if not m:
+            continue
+        field, rest = m.group(1), m.group(2).strip()
+        if hs.ARROW in rest:
+            old, new = rest.split(hs.ARROW, 1)
+            out.append((field, _unwrap(old), _unwrap(new), "set"))
+            continue
+        for sign, item in _LIST_ITEM.findall(rest):
+            if sign == "+":
+                out.append((field, None, _unwrap(item), "added"))
+            else:
+                out.append((field, _unwrap(item), None, "removed"))
+    return out or [(None, None, None, None)]
 
 
 def _unwrap(v: str | None) -> str | None:
@@ -244,7 +311,7 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
                 p = Path(dirpath) / fn
                 rel = p.relative_to(root).as_posix()
                 try:
-                    data = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+                    data = yaml.load(p.read_text(encoding="utf-8"), Loader=hs._Loader) or {}  # libyaml: ~8x
                 except (OSError, yaml.YAMLError):
                     continue
                 for m in data.get("milestones") or []:
@@ -255,12 +322,39 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
                     base = (note, name, str(m.get("id") or ""), m.get("version"), str(m.get("date") or ""),
                             str(m.get("author") or ""), str(m.get("source") or ""), summary,
                             Path(note).stem)
-                    changes = [c.groups() for c in _CHANGE.finditer(summary)] or [(None, None, None)]
-                    for f, old, new in changes:
-                        db.execute("INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                                   (*base, f, _unwrap(old), _unwrap(new)))
+                    for f, old, new, change in _changes(summary):
+                        db.execute("INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                   (*base, f, old, new, change))
                         rows += 1
     return rows
+
+
+def _fill_contract(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultBinding], alias: str) -> None:
+    """``types`` and ``link_fields`` rows from each vault's OKF contract plus the types notes use."""
+    import json
+
+    from apo_engine import links as links_mod
+    from apo_engine import okf
+    from apo_engine.type_registry import registered_types
+
+    for i, (name, b) in enumerate(bindings.items()):
+        try:
+            c = okf.get_contract(Path(b.root))
+        except Exception:  # noqa: BLE001 - unreadable contract: no registry rows
+            c = None
+        used = dict(db.execute(
+            f"SELECT json_extract(frontmatter,'$.okf_type') AS t, count(*) FROM {alias}{i}.files"
+            " WHERE json_valid(frontmatter) AND t IS NOT NULL GROUP BY t"))
+        reg = registered_types(c)
+        profiles = (c.type_profiles or {}) if c else {}
+        for t in sorted(reg | set(used)):
+            prof = profiles.get(t) if isinstance(profiles.get(t), dict) else {}
+            hf = prof.get("history_fields")
+            db.execute("INSERT INTO temp.types VALUES (?,?,?,?,?,?)",
+                       (name, t, int(t in reg), prof.get("class"), json.dumps(hf) if hf else None, used.get(t, 0)))
+        lf = (links_mod.DEFAULT_LINK_FIELDS if c is None or c.link_fields is None else c.link_fields)
+        for key, kind in lf:
+            db.execute("INSERT INTO temp.link_fields VALUES (?,?,?)", (name, key, kind))
 
 
 def index_lag(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connection, alias: str) -> dict[str, Any]:
@@ -358,8 +452,33 @@ def _setup_views(db: sqlite3.Connection, names: list[str], cols: dict[str, set[s
     for v, body in _view_sql(names, cols, alias, _fm_keys(db, len(names), alias)).items():
         db.execute(f"CREATE TEMP VIEW {v} AS {body}")
     db.execute("CREATE TEMP TABLE fts (path, vault, heading, chunk_hash, text, q, rank, title COLLATE NOCASE)")
-    db.execute("CREATE TEMP TABLE milestones (path, vault, id, version, date, author, source, summary, title COLLATE NOCASE, field COLLATE NOCASE, old_value COLLATE NOCASE, new_value COLLATE NOCASE)")
-    return {"notes", "props", "links", "chunks", "fts", "milestones"}
+    db.execute("CREATE TEMP TABLE milestones (path, vault, id, version, date, author, source, summary, title COLLATE NOCASE, field COLLATE NOCASE, old_value COLLATE NOCASE, new_value COLLATE NOCASE, change)")
+    db.execute("CREATE TEMP TABLE types (vault, okf_type COLLATE NOCASE, registered, class, history_fields, notes)")
+    db.execute("CREATE TEMP TABLE link_fields (vault, key COLLATE NOCASE, kind COLLATE NOCASE)")
+    return set(VIEWS)
+
+
+_CMP = re.compile(r"""(?:\b\w+\.)?"?([A-Za-z_]\w*)"?\s*(?:=|LIKE|IN)\s*\(?\s*'""", re.I)
+
+
+def _zero_row_hint(db: sqlite3.Connection, sql: str, names: list[str], alias: str) -> str | None:
+    """0 rows: show the values the compared frontmatter columns really hold (at most 3 columns, 8 values)."""
+    cols = {c.lower() for c in _fm_keys(db, len(names), alias)} | {"okf_type"}
+    seen: list[str] = []
+    for m in _CMP.finditer(sql):
+        c = m.group(1)
+        if c.lower() in cols and c.lower() not in (x.lower() for x in seen):
+            seen.append(c)
+    parts = []
+    for c in seen[:3]:
+        try:
+            vals = [str(v)[:40] for (v,) in db.execute(
+                f'SELECT "{c}" FROM notes WHERE "{c}" IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC LIMIT 8')]
+        except sqlite3.DatabaseError:
+            continue
+        if vals:
+            parts.append(f"{c}: " + ", ".join(vals))
+    return ("0 rows. Values in use: " + "; ".join(parts)) if parts else None
 
 
 _FTS_Q = re.compile(r"\bq\s*=\s*'((?:[^']|'')*)'", re.I)
@@ -406,6 +525,8 @@ def query(
         if re.search(r"\bmilestones\b", low):
             notes_extra["milestones_source"] = "history sidecars read from disk at query time"
             _fill_milestones(db, bindings)
+        if re.search(r"\b(types|link_fields)\b", low):
+            _fill_contract(db, bindings, alias)
         lag = index_lag(bindings, db, alias)
 
         guard = _Guard(temp, {f"{alias}{i}" for i in range(len(names))})
@@ -452,14 +573,21 @@ def query(
             reply["truncated"] = f"row cap {cap}; add LIMIT/OFFSET or narrow WHERE"
         if cut:
             reply["cells_cut"] = f"text cells over {CELL_CAP} chars were cut; read_note for full text"
-        if any(v.get("stale") or v.get("unindexed") or v.get("deleted") for v in lag.values()):
-            lagging = sorted({p for v in lag.values() for p in v.get("examples", [])})
+        if not out_rows and (hint := _zero_row_hint(db, text, names, alias)):
+            reply["hint"] = hint
+        lagging = sorted({p for v in lag.values() for p in v.get("examples", [])})
+        if lagging:
+            # Warn only when it can matter: a returned path lags, or the rows carry no paths to check.
+            # index_lag stays in every reply either way.
             hit = sorted({str(c) for r in out_rows for c in r if isinstance(c, str) and c in lagging})
-            reply["warning"] = (
-                ("rows for " + ", ".join(hit) + " may be stale: read_note those paths. " if hit else
-                 "no returned row is affected. ")
-                + "Index lags the disk only for: " + ", ".join(lagging[:5]) + "; all other rows are current."
-            )
+            has_paths = any(isinstance(c, str) and c.endswith(".md") for r in out_rows for c in r)
+            total = sum((v.get("stale") or 0) + (v.get("unindexed") or 0) + (v.get("deleted") or 0) for v in lag.values())
+            if hit or (out_rows and not has_paths) or total > len(lagging):  # examples cap at 5 per vault
+                reply["warning"] = (
+                    ("rows for " + ", ".join(hit) + " may be stale: read_note those paths. " if hit else
+                     "rows carry no paths; if they involve these notes, read_note them. ")
+                    + "Index lags the disk only for: " + ", ".join(lagging[:5]) + "; all other notes are current."
+                )
         reply.update(notes_extra)
         return reply
     finally:
@@ -491,6 +619,7 @@ def schema(*, vaults: list[str] | None = None) -> dict[str, Any]:
     }
 
 
+_SCHEMA_ONLY = {"link_fields"}  # queryable and in schema(); left out of the tool description for size
 _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
 
 
@@ -502,6 +631,8 @@ def tool_description(vaults: list[str] | None = None) -> str:
         keys = []
     ddl = []
     for v, cols in VIEWS.items():
+        if v in _SCHEMA_ONLY:
+            continue
         names = [c for c in cols if c not in ("<key>",)]
         if v == "notes":
             names += [f'"{k}"' if k.upper() in _SQL_WORDS else k for k in keys]
@@ -509,4 +640,6 @@ def tool_description(vaults: list[str] | None = None) -> str:
     more = "" if keys else " Every frontmatter key is also a notes column."
     return ("Read-only SQLite over all vaults. " + " ".join(ddl) + more
             + " -- [[links]] unwrapped; text compares ignore case; list items are props rows; fts needs WHERE q='term'."
+            " within: containment at any depth. edges: route notes, JOIN notes USING(vault,path), WITH RECURSIVE for paths."
+            " types.registered=0: not in the OKF contract."
             " A reply warning names any stale paths: read_note only those; all other rows are current.")

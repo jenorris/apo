@@ -34,13 +34,18 @@ bake-off found that examples cost tokens and did not help.
 | `links` | `source, vault, target, target_name, source_name, kind, status, target_vault, heading, line, text` |
 | `chunks` | `path, title, vault, heading, chunk_hash, ord, start_line, text` |
 | `fts` | `path, title, vault, heading, chunk_hash, text, rank`. Needs `WHERE q='fts5 query'` |
-| `milestones` | `path, title, vault, id, version, date, author, source, summary, field, old_value, new_value` |
+| `milestones` | `path, title, vault, id, version, date, author, source, summary, field, old_value, new_value, change`. `change` is `set`, `added` or `removed`; a removed list item is in `old_value` |
+| `types` | `vault, okf_type, registered, class, history_fields, notes`: the OKF contract's type registry plus every type a note uses (`registered=0`: no contract defines it) |
+| `link_fields` | `vault, key, kind`: frontmatter keys whose links are graph edges. In `schema()`, not in the tool description |
+| `within` | `vault, path, name, ancestor, ancestor_name, depth`: containment at any depth over `part_of`, `located_at`, `located_in`, `contained_in` and `inside` links |
+| `edges` | `vault, path, name, from_name, to_name`: notes with `route_from` and `route_to` links (routes). Join `notes` for their fields |
 
 Rules:
 - Frontmatter values have `[[links]]` unwrapped.
 - Text compares ignore case.
 - Columns named after SQL words are quoted: `"from"`, `"to"`.
-- Every reply reports `index_lag`. When it is non-empty, confirm those notes with `read_note`, which reads the disk.
+- Every reply reports `index_lag`. A `warning` names lagging paths when a returned row may be stale (or the rows carry no paths); confirm those notes with `read_note`, which reads the disk.
+- A 0-row reply that compares frontmatter columns adds `hint`: the values those columns actually hold.
 
 Safety:
 - each index is attached `mode=ro`;
@@ -56,6 +61,10 @@ WITH RECURSIVE inside(name) AS (SELECT 'Harrow' UNION SELECT l.source_name FROM 
   JOIN inside i ON l.target_name=i.name AND l.kind='part_of') SELECT * FROM inside;    -- graph walk
 SELECT title, old_value FROM milestones WHERE field='status' AND new_value='dead';      -- history
 SELECT path FROM notes ORDER BY modified DESC LIMIT 10;                                 -- recent
+SELECT name FROM within WHERE ancestor_name='Harrow';                                   -- nested containment
+WITH RECURSIVE r(at, h) AS (SELECT 'Harrow', 0 UNION ALL SELECT e.to_name, r.h + n.hours FROM r
+  JOIN edges e ON e.from_name=r.at JOIN notes n USING (vault, path) WHERE n.status='open' AND r.h < 48)
+  SELECT min(h) FROM r WHERE at='Greyspire Tower';                                      -- shortest route
 ```
 
 ## Writes
