@@ -69,6 +69,11 @@ class CauseError(ValueError):
         self.message = message
 
 
+# Note formats a cause may name (Markdown, YAML and JSON notes; the formats the
+# resolver has always accepted). The resolved file must have one of them.
+_CAUSE_SUFFIXES = (".md", ".yaml", ".yml", ".json")
+
+
 def resolve_cause(root: Path, cause: str) -> str:
     """Normalize ``cause`` to the vault-relative path of an existing, non-living note.
 
@@ -88,7 +93,7 @@ def resolve_cause(root: Path, cause: str) -> str:
 
     if has_blocked_dot_segment(rel):
         raise CauseError(f"cause {cause!r} names a hidden path; name a note")
-    cands = [rel] if rel.lower().endswith((".md", ".yaml", ".yml", ".json")) else [rel + ".md", rel]
+    cands = [rel] if rel.lower().endswith(_CAUSE_SUFFIXES) else [rel + ".md", rel]
     base = root.resolve()
     for cand in cands:
         full = (root / cand).resolve()
@@ -98,6 +103,14 @@ def resolve_cause(root: Path, cause: str) -> str:
             rel = full.relative_to(base).as_posix()
             break
     else:
+        raise CauseError(f"cause {cause!r} does not resolve to a note in this vault")
+    # The checks above saw the typed name; a symlink (``leak.md -> .env``) or a
+    # case alias resolves elsewhere. Check the file it really is.
+    if hs.is_sidecar(rel):
+        raise CauseError(f"cause {cause!r} resolves to a history sidecar; name the note")
+    if has_blocked_dot_segment(rel):
+        raise CauseError(f"cause {cause!r} resolves to a hidden path; name a note")
+    if not rel.lower().endswith(_CAUSE_SUFFIXES):
         raise CauseError(f"cause {cause!r} does not resolve to a note in this vault")
     if rel.lower().endswith(".md"):
         from .type_profiles import class_for_fm

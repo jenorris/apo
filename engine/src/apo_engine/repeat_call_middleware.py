@@ -1,8 +1,13 @@
 """Tell the agent when a read-only call repeats one it already made (1.0 ``query`` surface).
 
-Per session (``session_context.request_conversation_id``: the client's conversation id, else the stdio process) the middleware remembers ``(tool, canonical args) -> result hash`` for the
-read-only tools. When the same call comes back with the same result and nothing wrote to the
-vault in between (same-session writes, and index file stat for everyone else's), the reply
+Per session the middleware remembers ``(tool, canonical args) -> result hash`` for the
+read-only tools. The session key is the caller's identity (access-token client or persona, plus
+its vault-scope claims) with the client's explicit conversation id; without either, the process
+(stdio and in-memory transports serve one client each). On an HTTP transport a call with
+neither a conversation id nor a caller identity is never tagged: one shared server holds many
+clients, and one client's call history must not show in another's replies.
+
+When the same call comes back with the same result and nothing wrote to the vault in between (same-session writes, and index file stat for everyone else's), the reply
 gains ``repeat_of: <n>`` (the earlier call's number in the session) and a short ``tip``.
 
 It never changes ``ok`` or any other field, never touches refusals, and keeps no state across
@@ -18,17 +23,21 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 from mcp.types import TextContent
 
-from apo_engine.session_context import request_conversation_id
+from apo_engine.caller_middleware import caller_from_token
+from apo_engine.session_context import explicit_conversation_id
 
 READ_ONLY_TOOLS = frozenset({"query", "read_note", "search_notes"})
 MAX_CALLS = 64
 MAX_SESSIONS = 256
 TIP = "same call and result as call {n}; answer from what you have"
-_VOLATILE = {"ms"}  # timing fields differ call to call
+_VOLATILE = {"ms"}
+_SCOPE_CLAIMS = ("apo_vaults", "apo_default_vault", "apo_read_only_vaults")
+_HTTP_TRANSPORTS = frozenset({"sse", "streamable-http", "http"})  # timing fields differ call to call
 
 
 def _canonical(obj: Any) -> str:
@@ -75,11 +84,29 @@ class RepeatCallMiddleware(Middleware):
         self._sessions: OrderedDict[str, _Session] = OrderedDict()
         self._lock = threading.Lock()
 
-    def _session(self, context: MiddlewareContext[Any]) -> _Session:
-        # The engine's session identity: an explicit conversation id from the client, else the
-        # process id (stdio: one process per session). The transport session id is not used:
-        # 2026-07-28 connections mint a new one per request.
-        sid = request_conversation_id() or "-"
+    def _session_key(self, context: MiddlewareContext[Any]) -> str | None:
+        """The bucket this call belongs to, or None (do not track or tag it)."""
+        try:
+            token = get_access_token()
+        except Exception:  # noqa: BLE001 - no request context
+            token = None
+        caller = caller_from_token(token) or ""
+        claims = (getattr(token, "claims", None) or {}) if token is not None else {}
+        scope = {k: claims[k] for k in _SCOPE_CLAIMS if k in claims}
+        conversation = explicit_conversation_id() or ""
+        ctx = getattr(context, "fastmcp_context", None)
+        transport = getattr(ctx, "transport", None) if ctx is not None else None
+        if transport in _HTTP_TRANSPORTS and not caller and not conversation:
+            # A shared HTTP server: nothing tells one anonymous client from the next (the
+            # transport session id is not used: 2026-07-28 connections mint one per request).
+            return None
+        # stdio / in-memory without a conversation id: the process serves one client.
+        return _canonical([caller, scope, conversation])
+
+    def _session(self, context: MiddlewareContext[Any]) -> _Session | None:
+        sid = self._session_key(context)
+        if sid is None:
+            return None
         with self._lock:
             s = self._sessions.get(sid)
             if s is None:
@@ -92,6 +119,8 @@ class RepeatCallMiddleware(Middleware):
     async def on_call_tool(self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]) -> Any:
         name = str(getattr(context.message, "name", "") or "")
         sess = self._session(context)
+        if sess is None:
+            return await call_next(context)
         with self._lock:
             sess.n += 1
             n = sess.n

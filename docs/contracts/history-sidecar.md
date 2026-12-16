@@ -81,11 +81,13 @@ Same author, same `cause` (or none), same local day: the change merges into the 
 | `apo-local` / CLI | `cli` |
 | Anything else | `apo` |
 
-Persona emails are personal data and sidecars are often committed to git: set `history_name` on the persona to keep the email out.
+Persona emails are personal data and sidecars are often committed to git. A persona without `history_name` writes `<persona>:<email>` into every sidecar it touches; set `history_name` on each persona to keep the email out.
+
+Authors must stay distinguishable, so the server refuses at load a token client named `mcp`, `cli` or `apo` (any case), a `history_name` with one of those values, and a `history_name` equal to a token client name when the process has both `APO_MCP_TOKENS_FILE` and `APO_MCP_AUTH_CONFIG` set. The value format above is unchanged.
 
 ### Cause
 
-`write_note`, `edit_note`, `edit_table` and `move_note` take an optional `cause`: the vault-relative path of the note that explains the change (an event, a decision), as `a/b.md`, `a/b` or `[[a/b]]`. It is stored normalized (`a/b.md`) on each milestone the write stamps, including link rewrites a `move_note` makes in other notes. One cause across many notes gives each note a milestone carrying it, and those never fold into the same day's unrelated edits. The write is refused with `bad_cause` before anything changes when the cause does not resolve in the note's vault, leaves the vault, is a sidecar, or is a **living** note (a cause is a record; unclassed notes are accepted). "Every change caused by X" is one query: `SELECT path, summary FROM milestones WHERE cause='events/raid.md'`.
+`write_note`, `edit_note`, `edit_table` and `move_note` take an optional `cause`: the vault-relative path of the note that explains the change (an event, a decision), as `a/b.md`, `a/b` or `[[a/b]]`. It is stored normalized (`a/b.md`) on each milestone the write stamps, including link rewrites a `move_note` makes in other notes. The checks run on the file the cause resolves to, so a symlink is judged by its target. One cause across many notes gives each note a milestone carrying it, and those never fold into the same day's unrelated edits. The write is refused with `bad_cause` before anything changes when the cause does not resolve in the note's vault, leaves the vault, is a sidecar or a hidden (dot) path, is not a Markdown, YAML or JSON note, or is a **living** note (a cause is a record; unclassed notes are accepted). "Every change caused by X" is one query: `SELECT path, summary FROM milestones WHERE cause='events/raid.md'`.
 
 The note is written first. A stamp that fails (a sidecar that does not parse, a disk error) never fails the write: the reply carries `warning: history not stamped (…)` and the sidecar is left as it was. Edits made outside Apo (an editor, `git pull`) are not stamped.
 

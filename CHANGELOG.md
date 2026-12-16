@@ -53,8 +53,50 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   refuses its pre-1.0 flags and environment names. The history-sidecar contract
   states Markdown notes only. See UPGRADING (D11–D13).
 
+### Security
+
+Security review of the P0–P3 integration (2026-12-16). Each item has a regression test.
+
+- **Scope check sees every vault prefix (H1).** `VaultScopeMiddleware` spotted `<vault>:` prefixes
+  only against the server's vault list, which changes at start and `reload_config`, while ops
+  resolve prefixes through the auto-refreshing registry. After a vault was added on disk, a scoped
+  client could search it with `folders=["<own>:x", "<new>:y"]`. Every prefix-shaped head now counts
+  as a named vault, registered or not, and must be in scope; the middleware also reads the live
+  registry. `search_notes` refuses a folder prefix outside an explicit `vault=` / `vaults=` instead
+  of adding that vault.
+- **Case aliases of protected files (H2).** On a case-insensitive filesystem (macOS APFS default),
+  `write_note("n/a.HISTORY.yaml")` overwrote the history sidecar (forged authors) and
+  `System/Contracts/…` overwrote contracts. The sidecar and contract checks now compare casefolded.
+- **Scope keys fail closed (M1).** A tokens-file or persona entry with `default_vault` but no
+  `vaults`, or a near-miss scope key (`vault`, `Vaults`, `readonly_vaults`, `read_only_vault`,
+  `read_only`, `scope`), was loaded unscoped. It is now a config error. See UPGRADING.
+- **`milestones` / `fields_at` walk (M2).** The query-time sidecar walk now applies
+  `.indexignore` / `APO_IGNORE`, skips every dot directory and skips symlinked sidecars; before, it
+  could read a sidecar-named symlink to any file the server could read.
+- **Repeat tip per caller (L1).** The repeat-call memory was keyed by conversation id alone, so all
+  clients of a shared HTTP server shared one bucket and saw each other's call numbers. It is keyed
+  by caller identity, scope claims and conversation id; an anonymous HTTP call with no conversation
+  id is never tagged.
+- **`cause` checks the resolved file (L2).** A symlink such as `leak.md -> .env` passed the
+  hidden-path and sidecar checks, which ran on the typed name. They now run on the resolved path,
+  which must also be a Markdown, YAML or JSON note.
+- **Milestone author names cannot collide (L4).** A token client named `mcp`, `cli` or `apo`, or a
+  persona `history_name` equal to one of those or to a token client name, is refused at load. See
+  UPGRADING.
+- **Scoped `query` description (L6).** The `query` tool description built at start lists
+  frontmatter keys from every vault. Scoped clients now get one built from their own vaults.
+- **`query` time cap covers the fills (L7).** The `milestones` / `fields_at` fills ran before the
+  time cap started; a fill past `timeout_ms` now returns the same `timeout` error.
+
 ### Fixed
 
+- **`edit_notes`: one note, two spellings (L3, security review).** Duplicate detection keyed on the
+  typed path, so `n/a.md` and `./n/a.md` (or a case alias or symlink) both passed, both computed from
+  the same text, and the later write dropped the earlier. Items are keyed on the resolved file
+  (`duplicate_path`), and the reply and sidecar use the resolved path.
+- **Token rescope reports dropped read-only vaults (L5).** A rescope already kept the
+  `read_only_vaults` that stay in `vaults`; the reply now also lists the ones it dropped as
+  `read_only_vaults_dropped`.
 - **`set_field` no longer turns numbers into strings.**
   - A numeric or boolean string sent for a numeric or boolean field keeps that field's type.
   - `set_field.value` no longer defaults to `""`.

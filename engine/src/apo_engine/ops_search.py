@@ -198,6 +198,8 @@ def _search_folder_pairs(
     folder_list: list[str],
     targets: list[vaults.VaultBinding],
     vault_arg: str,
+    *,
+    explicit_targets: bool = False,
 ) -> list[tuple[vaults.VaultBinding, str]]:
     """Expand folders with optional ``vault_id:rel`` prefixes into (binding, folder) pairs."""
     default, bindings = vaults.load_bindings()
@@ -220,16 +222,15 @@ def _search_folder_pairs(
             raise OpsError("bad_vault", f"unknown vault {key!r}; available: {sorted(bindings)}")
         # Prefixed folder must be allowed for this search (target list or vault=)
         target_names = {b.name for b in targets}
-        if key not in target_names and vault_s and vault_s != key:
+        if key not in target_names and (explicit_targets or (vault_s and vault_s != key)):
+            # vault= / vaults= bound this search: a prefix outside them is refused,
+            # never silently added (defence in depth behind the scope middleware).
             raise OpsError(
                 "bad_request",
                 f"folder prefix vault {key!r} is not in search targets {sorted(target_names)}",
             )
-        if key not in target_names:
-            # Single prefixed folder without vault=/vaults= covering it — allow if in registry
-            pairs.append((bindings[key], rel.replace("\\", "/").strip("/")))
-        else:
-            pairs.append((bindings[key], rel.replace("\\", "/").strip("/")))
+        # No vault=/vaults=: a prefixed folder picks its own registered vault.
+        pairs.append((bindings[key], rel.replace("\\", "/").strip("/")))
     return pairs
 
 
@@ -436,7 +437,9 @@ def search(
     if not folder_list:
         folder_list = [""]
     try:
-        pairs = _search_folder_pairs(folder_list, targets, vault)
+        pairs = _search_folder_pairs(
+            folder_list, targets, vault, explicit_targets=bool((vault or "").strip()) or vaults is not None
+        )
     except OpsError as e:
         return _err(error=e.code, message=e.message)
     for b, folder_clean in pairs:

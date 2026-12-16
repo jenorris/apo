@@ -80,10 +80,15 @@ def parse_vault_scope(label: str, entry: dict) -> dict | None:
     not checked against the registry here (it can change at runtime); an
     unknown name simply never matches a request.
     """
+    _refuse_near_miss_scope_keys(label, entry)
     if "vaults" not in entry:
         if entry.get("read_only_vaults"):
             raise AuthConfigError(
                 f"{label}: 'read_only_vaults' needs 'vaults' (read-only vaults must also be listed in vaults)"
+            )
+        if entry.get("default_vault") is not None:
+            raise AuthConfigError(
+                f"{label}: 'default_vault' needs 'vaults'; without 'vaults' the entry would be unscoped"
             )
         return None
     vaults = entry["vaults"]
@@ -112,6 +117,24 @@ def parse_vault_scope(label: str, entry: dict) -> dict | None:
     if ro:
         out["read_only_vaults"] = ro
     return out
+
+
+# The scope keys an entry may carry. A key that looks like a scope key but is not
+# one of these (``vault``, ``readonly_vaults``, ``Vaults`` ...) is a config error:
+# ignoring it would leave the entry unscoped, the opposite of what was meant.
+SCOPE_KEYS = frozenset({"vaults", "default_vault", "read_only_vaults"})
+
+
+def _refuse_near_miss_scope_keys(label: str, entry: dict) -> None:
+    def scope_like(key: str) -> bool:
+        squashed = "".join(ch for ch in key.lower() if ch.isalnum())
+        return any(part in squashed for part in ("vault", "scope", "readonly"))
+
+    bad = sorted(k for k in entry if isinstance(k, str) and k not in SCOPE_KEYS and scope_like(k))
+    if bad:
+        raise AuthConfigError(
+            f"{label}: unknown scope key(s) {bad}; expected {sorted(SCOPE_KEYS)}"
+        )
 
 
 def scope_claims(scope: dict | None) -> dict[str, Any]:
@@ -187,7 +210,52 @@ def _history_name(value: Any, persona: str, config_path: Path) -> str | None:
         return None
     if not isinstance(value, str) or not value.strip() or "\n" in value:
         raise AuthConfigError(f"persona {persona!r}: history_name must be a one-line string in {config_path}")
-    return value.strip()
+    name = value.strip()
+    if name.casefold() in RESERVED_AUTHORS:
+        raise AuthConfigError(
+            f"persona {persona!r}: history_name {name!r} is reserved for unauthenticated surfaces "
+            f"({', '.join(sorted(RESERVED_AUTHORS))}) in {config_path}"
+        )
+    clash = {n for n in _other_config_names("APO_MCP_TOKENS_FILE", _token_names_in) if n.casefold() == name.casefold()}
+    if clash:
+        raise AuthConfigError(
+            f"persona {persona!r}: history_name {name!r} is also a token client name in "
+            f"$APO_MCP_TOKENS_FILE; milestone authors would be indistinguishable"
+        )
+    return name
+
+
+# Milestone authors written when no caller identity is bound (history_stamp.author():
+# APO_SURFACE, else "apo"). A token client or persona alias with one of these names
+# would be indistinguishable from an unauthenticated write in history sidecars.
+RESERVED_AUTHORS = frozenset({"apo", "cli", "mcp"})
+
+
+def _token_names_in(raw: Any) -> list[str]:
+    clients = raw.get("clients") if isinstance(raw, dict) else None
+    return [n for n in clients if isinstance(n, str)] if isinstance(clients, dict) else []
+
+
+def _history_names_in(raw: Any) -> list[str]:
+    personas = raw.get("personas") if isinstance(raw, dict) else None
+    if not isinstance(personas, list):
+        return []
+    return [p["history_name"].strip() for p in personas
+            if isinstance(p, dict) and isinstance(p.get("history_name"), str) and p["history_name"].strip()]
+
+
+def _other_config_names(env: str, pick) -> list[str]:
+    """Names from the *other* auth config (tokens file or persona config) when one is
+    configured for this process, so token client names and persona history aliases
+    cannot collide. An unreadable or invalid file is skipped here: its own loader
+    reports it."""
+    path = (os.environ.get(env) or "").strip()
+    if not path:
+        return []
+    try:
+        return pick(json.loads(Path(path).expanduser().read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return []
 
 
 class PersonaGoogleTokenVerifier(JWTVerifier):
@@ -425,9 +493,27 @@ def _read_token_clients(tokens_path: Path) -> dict[str, Any]:
     return clients
 
 
+def _check_token_client_names(names: list[str]) -> None:
+    reserved = sorted(n for n in names if n.strip().casefold() in RESERVED_AUTHORS)
+    if reserved:
+        raise AuthConfigError(
+            f"client name(s) {reserved} are reserved for unauthenticated surfaces "
+            f"({', '.join(sorted(RESERVED_AUTHORS))}); rename the client"
+        )
+    aliases = {a.casefold() for a in _other_config_names("APO_MCP_AUTH_CONFIG", _history_names_in)}
+    clash = sorted(n for n in names if n.strip().casefold() in aliases)
+    if clash:
+        raise AuthConfigError(
+            f"client name(s) {clash} equal a persona history_name in $APO_MCP_AUTH_CONFIG; "
+            "milestone authors would be indistinguishable"
+        )
+
+
 def load_token_digests(tokens_path: Path) -> dict[str, str]:
     digests: dict[str, str] = {}
-    for name, entry in _read_token_clients(tokens_path).items():
+    clients = _read_token_clients(tokens_path)
+    _check_token_client_names([n for n in clients if isinstance(n, str)])
+    for name, entry in clients.items():
         digest = entry.get("sha256") if isinstance(entry, dict) else None
         if not isinstance(digest, str) or len(digest) != 64:
             raise AuthConfigError(f"client {name!r} needs a 64-char 'sha256' digest")

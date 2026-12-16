@@ -295,7 +295,18 @@ mcp.add_middleware(AgentValidationMiddleware())
 # a token client's vault scope (no-op for unscoped callers).
 from apo_engine.vault_scope import VaultScopeMiddleware, scoped_vault_ids  # noqa: E402
 
-mcp.add_middleware(VaultScopeMiddleware(lambda: VAULTS.keys()))
+def _scope_known_vaults() -> set[str]:
+    # The ops registry auto-refreshes (vaults.load_bindings TTL) while VAULTS changes
+    # only at startup / reload_config: spot prefixes against both.
+    known = set(VAULTS)
+    try:
+        known |= set(apo_vaults.load_bindings()[1])
+    except Exception:  # noqa: BLE001 - a bad registry must not open the gate; prefixes still count
+        pass
+    return known
+
+
+mcp.add_middleware(VaultScopeMiddleware(_scope_known_vaults))
 
 # Token-auth instances also serve /admin/clients: issue / rescope / rotate /
 # revoke scoped clients, for admin clients only (apo_engine.token_admin).

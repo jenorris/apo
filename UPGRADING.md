@@ -57,6 +57,30 @@ Additive. Nothing changes until you add the fields.
   `apo_read_only_vaults` claims now come only from `mcp-auth.json`. Any such
   claim in the IdP token is dropped.
 
+- **Stricter scope config (security review, 2026-12-16).** Before, these
+  loaded as unscoped clients (every vault); now they stop the server at start
+  (a hot-reloaded tokens file keeps the previous clients):
+  - `default_vault` without `vaults`;
+  - a near-miss scope key in a tokens-file client or persona: `vault`,
+    `Vaults`, `readonly_vaults`, `read_only_vault`, `read_only`, `scope`, or
+    any other key containing `vault`, `scope` or `readonly` that is not
+    `vaults` / `default_vault` / `read_only_vaults`.
+  Fix the key name, or delete it to stay unscoped.
+- **Refused names (L4).** A token client named `mcp`, `cli` or `apo` (any
+  case), a persona `history_name` with one of those values, and a persona
+  `history_name` equal to a token client name (when `APO_MCP_TOKENS_FILE` and
+  `APO_MCP_AUTH_CONFIG` are both set for the process) are config errors. Those
+  names are what history sidecars record for unauthenticated writes, so a
+  milestone could not tell them apart. Rename the client or alias.
+- **Scoped prefixes:** a `<name>:` prefix that is not a registered vault is now
+  refused with `vault_out_of_scope` for scoped clients (was `bad_vault`).
+  `search_notes` with `vaults=[...]` and a prefixed folder outside that list is
+  refused with `bad_request` for every caller (it used to search that vault too).
+- **Token rescope reply** gains `read_only_vaults_dropped` when read-only
+  vaults left the scope.
+- **Repeat tip:** on an HTTP instance, a call with no conversation id and no
+  authenticated caller no longer gets `repeat_of` / `tip`.
+
 Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens-and-personas).
 
 ### Landed on `develop` (1.0.0.devN)
