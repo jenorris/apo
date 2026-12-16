@@ -30,7 +30,7 @@ from apo_engine.mcp_action_schemas import (
     VAULT_ACTION_FIELD_DESC,
     VaultAction,
 )
-from apo_engine import history_stamp, ops_edit, sql_read
+from apo_engine import history_stamp, ops_edit, ops_edit_batch, sql_read
 
 # Tool annotation presets
 _RO = {"readOnlyHint": True, "openWorldHint": False}
@@ -554,10 +554,9 @@ async def write_note(
     cause, bad = history_stamp.cause_gate(cause, path, vault)
     if bad:
         return bad
-    r = await _with_cause(
-        cause, apo_ops.write_note, path, content, frontmatter=frontmatter, expected_modified=em, vault=vault,
+    return await _with_cause(
+        cause, ops_edit.write_note, path, content, frontmatter=frontmatter, expected_modified=em, vault=vault,
     )
-    return ops_edit.slim(r)
 
 
 @mcp.tool(annotations=_MUTATE)
@@ -608,6 +607,24 @@ async def edit_table(
     if bad:
         return bad
     return await _with_cause(cause, ops_edit.edit_table, path, sql, if_match=if_match, heading=heading, vault=vault)
+
+
+@mcp.tool(annotations=_MUTATE)
+async def edit_notes(
+    items: Annotated[
+        list[dict[str, Any]],
+        Field(description="Up to 500 edit_note calls: [{path, if_match, frontmatter_patch?, edits?, append?, "
+                          "heading?, position?}]. One vault."),
+    ],
+    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+    cause: Annotated[str | None, Field(description=_CAUSE_DESC)] = None,
+) -> dict:
+    """Edit many notes all-or-nothing: every if_match is checked first; any failure writes nothing."""
+    first = items[0].get("path", "") if items and isinstance(items[0], dict) else ""
+    cause, bad = history_stamp.cause_gate(cause, str(first), vault)
+    if bad:
+        return bad
+    return await _with_cause(cause, ops_edit_batch.edit_notes, items, vault=vault)
 
 
 # Destructive: overwrite=true replaces the note at dst (and its history sidecar)

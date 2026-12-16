@@ -1,9 +1,9 @@
 # Apo 1.0 MCP surface
 
-The 1.0 MCP surface is **10 tools, about 14k chars** of descriptions and schemas. In 0.45 it was 13 tools and 24k chars.
+The 1.0 MCP surface is **11 tools, about 14k chars** of descriptions and schemas. In 0.45 it was 13 tools and 24k chars.
 
 - **Reads:** one read-only SQL tool.
-- **Writes:** two tools built on universal syntaxes.
+- **Writes:** two tools built on universal syntaxes, plus `edit_notes` for an all-or-nothing batch.
 - **Concurrency:** one `etag`.
 
 Evidence for each choice is the 2026-12 bake-off: `engine/benchmarks/sql_bakeoff/` and the
@@ -16,6 +16,7 @@ report in its results folder.
 | `read_note(path \| chunk_hash, …)` | Note or section text from disk; reply carries `etag` |
 | `write_note(path, content?, frontmatter?, if_match?)` | Create a note, or replace one whole (needs `if_match`) |
 | `edit_note(path, if_match, frontmatter_patch?, edits?, append?, heading?, position?)` | Change part of a note |
+| `edit_notes(items, vault?)` | Up to 500 `edit_note` changes, all or nothing |
 | `edit_table(path, sql, if_match, heading?)` | One `UPDATE` / `INSERT` / `DELETE` on a note's GFM table |
 | `move_note`, `delete_note` | Move/rename with link rewrite; delete |
 | `vault(request={action})` | Registry, contracts, stats, lint, export, `schema` |
@@ -112,6 +113,31 @@ WITH RECURSIVE r(at, h) AS (SELECT 'Harrow', 0 UNION ALL SELECT e.to_name, r.h +
   - With `heading`, edits are scoped to that section.
 - `append`: added at the end (`position: "start"` for the start) of the note, or of the `heading` section.
   A single list item or table row under a heading joins that section's list or table in its order; dated lists stay sorted.
+
+A retitle is a frontmatter change, and links can name a note by its title. When
+`edit_note` or a `write_note` overwrite changes `title`, and in-vault links reached the
+note by the old title (not by its file name), the reply carries `warning` with how many
+of those links no longer resolve, plus a `tip`: set the title back, `move_note` the file
+(links follow), then retitle; or rewrite the links. Resolution follows the link index:
+a path wins, and a bare name resolves when exactly one note has that stem or title.
+
+**`edit_notes`** (more tier, not in `core`) applies many `edit_note` changes as one write.
+- `items: [{path, if_match, frontmatter_patch?, edits?, append?, heading?, position?}]`:
+  each item means exactly what the same `edit_note` call means. Up to 500 items, one
+  vault, each path once.
+- All or nothing. Every item's `if_match` is checked under the note locks before
+  anything is computed or written; then every new text (and history stamp) is computed
+  in memory; then all notes and sidecars commit in one transaction (the D14 move journal).
+- Any failure writes nothing. The reply has `error: "batch_failed"` and `failed:
+  [{index, path, error, message}]` for every item that failed its check.
+- A crash mid-commit is rolled back on the next batch, move or watcher start.
+- Success: `{ok, written, results: [{path, etag, noop?, warning?, tip?}]}`.
+- There is no shared `cause` yet; the batch will take one when single-note writes do.
+
+**`move_note(overwrite=true)`** over a note that has history keeps it: the replaced
+note's milestones stay first, the moved note's follow (renumbered), and one milestone
+records the merge, all inside the move's transaction. An orphan sidecar (no note at
+`dst`) is still dropped.
 
 **`edit_table`** runs one SQL statement on an in-memory copy of the note's single GFM table, named `t`, with the header cells as columns.
 - Anything except `INSERT` / `UPDATE` / `DELETE` on `t` is refused.

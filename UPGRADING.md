@@ -32,6 +32,9 @@ Breaking: 13 tools become 10.
 - **Write guard:** `expected_modified` and the `expected_*_hash` params are replaced by `if_match=<etag>`. Reads and writes return `etag`.
 - **`set_field`** keeps a numeric or boolean field's type when sent a string.
 
+- **Added later (2026-12-16):** `edit_notes`, an all-or-nothing batch of `edit_note` changes (more tier, so `core` reaches it through `more_tools`). The surface is 11 tools. Host allow-lists that name tools need the new name.
+- **`move_note(overwrite=true)`** now keeps the replaced note's history sidecar, merged with the moved note's. Tooling that expected the old sidecar to vanish should read the merged one.
+
 Deploy the vault CLI and `apo-remote` from the same release: both now call the 1.0 tools.
 Migration table and rationale: [docs/mcp-1.0.md](docs/mcp-1.0.md).
 

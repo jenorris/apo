@@ -373,3 +373,22 @@ class OtherVaultMoveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetitleWarningIndexedTest(MoveLinksBase):
+    """P2.3 with a live index: referrers come from backlinks, the retitled note is read from disk."""
+
+    FILES = {
+        "people/agent-7.md": "---\ntitle: Night Owl\n---\n# Night Owl\n",
+        "r/one.md": "# One\n\n[[Night Owl]]\n",
+        "r/two.md": "# Two\n\n[[night owl|the owl]] and [[Night Owl]]\n",
+        "r/stem.md": "# Stem\n\n[[agent-7]]\n",
+    }
+
+    def test_indexed_retitle_counts_title_links(self):
+        from apo_engine import ops_edit
+
+        etag = ops_edit.slim(ops.read_note("people/agent-7.md"))["etag"]
+        out = ops_edit.edit_note("people/agent-7.md", if_match=etag, frontmatter_patch={"title": "Day Hawk"})
+        self.assertTrue(out["ok"], out)
+        self.assertIn("3 link(s)", out["warning"])

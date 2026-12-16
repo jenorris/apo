@@ -33,6 +33,7 @@ _TOP_LEVEL = frozenset({
     "apo_admin",
     "delete_note",
     "edit_note",
+    "edit_notes",
     "edit_table",
     "move_note",
     "query",
@@ -208,7 +209,7 @@ class ApoAdminMcpSurfaceTest(unittest.TestCase):
     def test_tool_count_and_names(self):
         names = _list_tool_names()
         self.assertEqual(names, _TOP_LEVEL)
-        self.assertEqual(len(names), 10)
+        self.assertEqual(len(names), 11)
         self.assertIn("apo_admin", names)
         self.assertIn("vault", names)
         self.assertNotIn("scratchpad", names)  # retired 0.33.0

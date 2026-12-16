@@ -361,6 +361,52 @@ def stamp(
     return doc, "appended"
 
 
+def merge_into(
+    dst_doc: dict[str, Any],
+    src_doc: dict[str, Any] | None,
+    *,
+    document: str,
+    src: str,
+    author: str,
+    now: datetime | None = None,
+    new_id_fn=new_id,
+) -> dict[str, Any]:
+    """History for ``document`` after ``move_note(src, document, overwrite=true)``.
+
+    The destination's milestones come first, unchanged; the source's follow,
+    renumbered to continue above the destination's highest ``version`` (an id
+    already present gets a fresh one). A last ``source: apo`` milestone records
+    the merge. ``src_doc`` None: the source had no history; the merge is still recorded.
+    """
+    now = (now or datetime.now().astimezone()).replace(microsecond=0)
+    ms = [dict(m) for m in dst_doc.get("milestones") or []]
+    seen = {str(m.get("id") or "") for m in ms}
+    top = max((m.get("version") for m in ms
+               if isinstance(m.get("version"), int) and not isinstance(m.get("version"), bool)), default=0)
+    first = top + 1
+    for m in (src_doc or {}).get("milestones") or []:
+        m = dict(m)
+        top += 1
+        m["version"] = top
+        if not str(m.get("id") or "").strip() or str(m["id"]) in seen:
+            m["id"] = new_id_fn()
+        seen.add(str(m["id"]))
+        ms.append(m)
+    carried = f"versions {first}-{top} came from {src}" if top >= first else f"{src} had no history"
+    ms.append({
+        "id": new_id_fn(),
+        "source": "apo",
+        "version": top + 1,
+        "date": now.isoformat(),
+        "author": author,
+        "reviewer": "",
+        "summary": merge_summary("", [f"replaced by {src} via move_note overwrite ({carried})"]),
+        "git_anchor": None,
+    })
+    return {"history_version": str(dst_doc.get("history_version") or HISTORY_VERSION),
+            "document": document, "milestones": ms}
+
+
 # --- summary builders ------------------------------------------------------------- #
 
 def _short(v: Any) -> str:

@@ -109,18 +109,10 @@ def edit_note(
                 "message": "nothing to do: pass frontmatter_patch, edits or append"}
     if frontmatter_patch is not None and not isinstance(frontmatter_patch, dict):
         return {"ok": False, "path": path, "error": "bad_request", "message": "frontmatter_patch must be an object"}
-    ops = _merge_ops(frontmatter_patch or {})
-    for i, e in enumerate(edits or []):
-        if isinstance(e, dict) and isinstance(e.get("after"), str) and e.get("after") and "old" not in e:
-            ops.append({"op": "insert_after", "after": e["after"], "text": str(e.get("new", ""))})
-            continue
-        if not isinstance(e, dict) or not isinstance(e.get("old"), str) or not e.get("old"):
-            return {"ok": False, "path": path, "error": "bad_request", "message": f"edits[{i}] needs non-empty old and new"}
-        op = {"op": "replace_text", "find": e["old"], "replace": str(e.get("new", "")),
-              "count": "all" if e.get("all") else 1}
-        if heading:
-            op["scope"] = {"heading": heading}
-        ops.append(op)
+    old_title = current_title(path, vault) if "title" in (frontmatter_patch or {}) else None
+    ops, bad = _build_ops(path, frontmatter_patch, edits, heading)
+    if bad:
+        return bad
     if edits:
         bad = _check_unique(path, vault, [e["old"] for e in edits if "old" in e and not e.get("all")], heading)
         if bad:
@@ -131,7 +123,7 @@ def edit_note(
         if not reply.get("ok"):
             return slim(reply)
         em = reply.get("modified", em)
-    if append and heading and _LIST_ITEM_RE.match(append.strip("\n")) and "\n" not in append.strip("\n"):
+    if _is_list_append(append, heading):
         pos = {"start": "first", "end": "last"}.get(position or "", "auto")
         r = apo_ops.patch_note(path, [{"op": "add_item", "heading": heading, "item": append.strip("\n"),
                                        "position": pos}], expected_modified=em, vault=vault)
@@ -152,7 +144,32 @@ def edit_note(
                 r["etag"] = etag(em)
             return r
         reply = r
-    return slim(reply)
+    return attach_title_warning(slim(reply), path, vault, old_title)
+
+
+def _build_ops(
+    path: str, frontmatter_patch: dict[str, Any] | None, edits: list[dict[str, Any]] | None, heading: str | None,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    """edit_note's frontmatter_patch + edits as patch ops, or a bad_request reply."""
+    ops = _merge_ops(frontmatter_patch or {})
+    for i, e in enumerate(edits or []):
+        if isinstance(e, dict) and isinstance(e.get("after"), str) and e.get("after") and "old" not in e:
+            ops.append({"op": "insert_after", "after": e["after"], "text": str(e.get("new", ""))})
+            continue
+        if not isinstance(e, dict) or not isinstance(e.get("old"), str) or not e.get("old"):
+            return [], {"ok": False, "path": path, "error": "bad_request",
+                        "message": f"edits[{i}] needs non-empty old and new"}
+        op = {"op": "replace_text", "find": e["old"], "replace": str(e.get("new", "")),
+              "count": "all" if e.get("all") else 1}
+        if heading:
+            op["scope"] = {"heading": heading}
+        ops.append(op)
+    return ops, None
+
+
+def _is_list_append(append: str | None, heading: str | None) -> bool:
+    """A single list item or table row under a heading joins that list (add_item), not a raw append."""
+    return bool(append and heading and _LIST_ITEM_RE.match(append.strip("\n")) and "\n" not in append.strip("\n"))
 
 
 _LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
@@ -175,6 +192,66 @@ def _check_unique(path: str, vault: str, olds: list[str], heading: str | None = 
                     "message": f"edits[{i}].old matches {n} times{' in ' + repr(heading) if heading else ''}; "
                                "it must match exactly once (add surrounding text, or all=true)"}
     return None
+
+
+# ---------------------------------------------------------------- title change (P2.3)
+
+def write_note(
+    path: str,
+    content: str | None,
+    *,
+    frontmatter: dict | None = None,
+    expected_modified: float | None = None,
+    vault: str = "",
+) -> dict[str, Any]:
+    """MCP ``write_note``: the engine write, slimmed, with the title-change warning on an overwrite."""
+    old_title = current_title(path, vault) if expected_modified is not None else None
+    r = apo_ops.write_note(path, content, frontmatter=frontmatter, expected_modified=expected_modified, vault=vault)
+    return attach_title_warning(slim(r), path, vault, old_title)
+
+
+def current_title(path: str, vault: str = "") -> str | None:
+    """The note's frontmatter ``title`` as on disk now, or None (no note, no title)."""
+    from apo_engine import link_rewrite
+    from apo_engine.ops_common import OpsError, _resolve_binding_and_rel, _safe_resolve
+
+    try:
+        b, rel = _resolve_binding_and_rel(path, vault)
+        text = _safe_resolve(b.resolved().root, rel).read_text(encoding="utf-8")
+    except (OpsError, ValueError, OSError, UnicodeDecodeError):
+        return None
+    fm, _ = link_rewrite._parse(rel, text)
+    t = fm.get("title") if isinstance(fm, dict) else None
+    return t.strip() if isinstance(t, str) and t.strip() else None
+
+
+def attach_title_warning(out: dict[str, Any], path: str, vault: str, old_title: str | None) -> dict[str, Any]:
+    """After a successful write that changed ``title``: warn about links that reached the
+    note by the old title and now dangle (same resolution as the link index). Best effort."""
+    if not old_title or not isinstance(out, dict) or not out.get("ok"):
+        return out
+    new_title = current_title(path, vault)
+    if (new_title or "").lower() == old_title.lower():
+        return out
+    try:
+        from apo_engine import title_links, vaults
+        from apo_engine.ops_common import _resolve_binding_and_rel
+        from apo_engine.ops_move import _index_reader
+
+        b, rel = _resolve_binding_and_rel(path, vault)
+        with vaults.bind(b):
+            n = title_links.title_dangling(b.resolved().root, rel, old_title, reader=_index_reader(b))
+    except Exception:  # noqa: BLE001 - a warning never fails the write
+        return out
+    if not n:
+        return out
+    msg = (f"title changed from {old_title!r}: {n} link(s) in this vault reached this note by the old "
+           "title and no longer resolve")
+    out = dict(out)
+    out["warning"] = f"{out['warning']} | {msg}" if out.get("warning") else msg
+    out["tip"] = (f"to keep them: set the title back, move_note the file to its new name (links follow), "
+                  f"then retitle; or rewrite the [[{old_title}]] links to the new title or the note's path")
+    return out
 
 
 # ---------------------------------------------------------------- tables

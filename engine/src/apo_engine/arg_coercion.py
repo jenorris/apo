@@ -36,6 +36,7 @@ _JSON_OBJECT_PARAMS: dict[str, tuple[str, ...]] = {
 # tool -> parameters that take a JSON list (a lone object is wrapped).
 _JSON_LIST_PARAMS: dict[str, tuple[str, ...]] = {
     "edit_note": ("edits",),
+    "edit_notes": ("items",),
 }
 
 

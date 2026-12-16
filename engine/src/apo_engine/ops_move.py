@@ -156,7 +156,7 @@ def _move_locked(
     """Body of :func:`move_note` once every path it may touch is locked."""
     from apo_engine import history_sidecar as _hs
     from apo_engine import note_txn
-    from apo_engine.history_stamp import stamp_after_write
+    from apo_engine.history_stamp import stage_move_sidecars, stamp_after_write
 
     if not src_full.exists():
         return _err(src=src, dst=dst, error="not_found", message=f"source note not found: {src}")
@@ -165,14 +165,11 @@ def _move_locked(
     if dst_full.exists() and not overwrite:
         return _err(src=src, dst=dst, error="destination_exists", message="pass overwrite=true to replace")
 
-    md_move = _hs.has_sidecar(src) and _hs.has_sidecar(dst)
     src_side = root / _hs.sidecar_for(src) if _hs.has_sidecar(src) else None
     dst_side = root / _hs.sidecar_for(dst) if _hs.has_sidecar(dst) else None
     if (
-        md_move
-        and dst_side is not None and dst_side.exists()
-        and not (src_side is not None and src_side.exists())
-        and not overwrite
+        src_side is not None and dst_side is not None and dst_side.exists()
+        and not src_side.exists() and not overwrite
     ):
         return _err(
             src=src,
@@ -205,20 +202,7 @@ def _move_locked(
     for rel, edit in edits.items():
         txn.write(root / rel, edit.after)  # src's own edit lands before the rename moves it
     txn.rename(src_full, dst_full)
-    hist_warn: str | None = None
-    if src_side is not None and src_side.exists():
-        if dst_side is None:
-            hist_warn = f"history sidecar left at {_hs.sidecar_for(src)}: {dst} is not a Markdown note"
-        else:
-            try:
-                doc = _hs.load(src_side.read_text(encoding="utf-8"), document=dst)
-                txn.write(dst_side, _hs.dump(doc))
-                txn.delete(src_side)
-            except ValueError:  # not ours to rewrite: move the bytes, lint reports the shape
-                txn.rename(src_side, dst_side)
-                hist_warn = f"history sidecar moved as is: {_hs.sidecar_for(dst)} is not a valid sidecar"
-    elif md_move and overwrite and dst_side is not None and dst_side.exists():
-        txn.delete(dst_side)  # the replaced note's history goes with it
+    hist_warn = stage_move_sidecars(txn, root, src, dst, overwrite=overwrite, dst_note=dst_full.exists())
 
     src_abs = str(src_full.resolve())
     try:

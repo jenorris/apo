@@ -84,6 +84,10 @@ def resolve_cause(root: Path, cause: str) -> str:
         raise CauseError("cause must be a vault-relative note path")
     if hs.is_sidecar(rel):
         raise CauseError(f"cause {cause!r} is a history sidecar; name the note")
+    from .note_format import has_blocked_dot_segment
+
+    if has_blocked_dot_segment(rel):
+        raise CauseError(f"cause {cause!r} names a hidden path; name a note")
     cands = [rel] if rel.lower().endswith((".md", ".yaml", ".yml", ".json")) else [rel + ".md", rel]
     base = root.resolve()
     for cand in cands:
@@ -241,35 +245,49 @@ def stamp_after_write(root: Path, rel: str, before: str | None, after: str) -> s
     ``before`` is None for a note this write created (no stamp: the sidecar is
     born on the first change). Returns a warning string, or None.
     """
+    text, warn = sidecar_after_write(root, rel, before, after)
+    if text is None:
+        return warn
+    try:
+        atomic_write_text(root / hs.sidecar_for(rel), text)
+    except Exception as e:  # noqa: BLE001 - a stamp never fails the note write
+        return f"history not stamped ({type(e).__name__}: {e})"
+    return None
+
+
+def sidecar_after_write(root: Path, rel: str, before: str | None, after: str) -> tuple[str | None, str | None]:
+    """The sidecar text :func:`stamp_after_write` would write, without writing it.
+
+    Returns ``(text or None, warning or None)``. Multi-note transactions
+    (``edit_notes``) stage the text in the same :class:`note_txn.NoteTxn` as the notes.
+    """
     if before is None or not rel.lower().endswith(".md") or before == after:
-        return None
+        return None, None
+    side_rel = hs.sidecar_for(rel)
     try:
         from .type_profiles import class_for_fm
 
         c = _contract_of(root)
         if c is None:
-            return None
+            return None, None
         a, b = _split(before), _split(after)
         if "living" not in (class_for_fm(c, rel, b[0]), class_for_fm(c, rel, a[0])):
-            return None
+            return None, None
         parts = _claim_parts(c, a, b)
         if any(" (none) \u2192 " in p or p.endswith(" \u2192 (none)") for p in parts):
             # A key appeared or vanished: maybe OKF autofill (title, type mirror), which
             # some writers run and some don't. Compare both sides through the pipeline.
             parts = _claim_parts(c, _split(_normalized(root, rel, before)), _split(_normalized(root, rel, after)))
         if not parts:
-            return None
-        side_rel = hs.sidecar_for(rel)
+            return None, None
         side = root / side_rel
         doc = hs.load(side.read_text(encoding="utf-8"), document=rel) if side.exists() else hs.empty(rel)
         doc, what = hs.stamp(doc, author=author(), parts=parts, cause=current_cause(), every=_every_hit(c, a, b))
-        if what != "noop":
-            atomic_write_text(side, hs.dump(doc))
-        return None
+        return (hs.dump(doc) if what != "noop" else None), None
     except hs.SidecarError as e:
-        return f"history not stamped: {side_rel} is not a valid sidecar ({e}); fix or remove it"
+        return None, f"history not stamped: {side_rel} is not a valid sidecar ({e}); fix or remove it"
     except Exception as e:  # noqa: BLE001 - a stamp never fails the note write
-        return f"history not stamped ({type(e).__name__}: {e})"
+        return None, f"history not stamped ({type(e).__name__}: {e})"
 
 
 def carry_on_move(root: Path, src: str, dst: str) -> str | None:
@@ -311,3 +329,42 @@ def remove_with_note(root: Path, rel: str) -> str | None:
         return None
     except OSError as e:
         return f"history sidecar not removed ({e}); it is now an orphan at {hs.sidecar_for(rel)}"
+
+
+def stage_move_sidecars(txn: Any, root: Path, src: str, dst: str, *, overwrite: bool, dst_note: bool) -> str | None:
+    """Add the history-sidecar ops of ``move_note(src, dst)`` to ``txn``. Returns a warning or None.
+
+    The moved note's sidecar follows it. ``overwrite=true`` over a live note keeps
+    that note's history (P2.4): its milestones first, the moved note's after,
+    then one milestone for the merge. An orphan sidecar at ``dst`` (no note) is dropped.
+    """
+    if not (hs.has_sidecar(src) and hs.has_sidecar(dst)):
+        s = root / hs.sidecar_for(src) if hs.has_sidecar(src) else None
+        if s is not None and s.exists():
+            return f"history sidecar left at {hs.sidecar_for(src)}: {dst} is not a Markdown note"
+        return None
+    src_side, dst_side = root / hs.sidecar_for(src), root / hs.sidecar_for(dst)
+    warn: str | None = None
+    dst_doc: dict[str, Any] | None = None
+    if overwrite and dst_note and dst_side.exists():
+        try:
+            dst_doc = hs.load(dst_side.read_text(encoding="utf-8"), document=dst)
+        except ValueError:
+            warn = f"{hs.sidecar_for(dst)} is not a valid sidecar; its history was not merged"
+    if src_side.exists():
+        try:
+            doc = hs.load(src_side.read_text(encoding="utf-8"), document=dst)
+            if dst_doc is not None:
+                doc = hs.merge_into(dst_doc, doc, document=dst, src=src, author=author())
+            txn.write(dst_side, hs.dump(doc))
+            txn.delete(src_side)
+        except ValueError:  # not ours to rewrite: move the bytes, lint reports the shape
+            txn.rename(src_side, dst_side)
+            warn = f"history sidecar moved as is: {hs.sidecar_for(dst)} is not a valid sidecar"
+            if dst_doc is not None:
+                warn += f"; the replaced note's history was lost (git has {hs.sidecar_for(dst)})"
+    elif dst_doc is not None:
+        txn.write(dst_side, hs.dump(hs.merge_into(dst_doc, None, document=dst, src=src, author=author())))
+    elif overwrite and not dst_note and dst_side.exists():
+        txn.delete(dst_side)
+    return warn

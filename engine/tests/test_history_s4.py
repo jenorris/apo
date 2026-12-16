@@ -306,3 +306,14 @@ def test_stamp_cause_key_unit():
     doc, w3 = hs.stamp(doc, author="a", parts=["y: 1 → 2"], cause="e.md")
     doc, w4 = hs.stamp(doc, author="a", parts=["y: 2 → 3"], cause="e.md", every=True)
     assert (w1, w2, w3, w4) == ("appended", "appended", "coalesced", "appended")
+
+
+def test_cause_refuses_hidden_paths(tmp_path):
+    from apo_engine.history_stamp import CauseError, resolve_cause
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text("x")
+    import pytest
+
+    with pytest.raises(CauseError):
+        resolve_cause(tmp_path, ".git/config")
