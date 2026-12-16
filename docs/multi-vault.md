@@ -148,8 +148,9 @@ The server enforces the scope (`VaultScopeMiddleware`), whatever the client asks
 
 - A call that names a vault outside `vaults` — `vault=`, `vaults=[]`, a `vault_id:` prefix on
   `path` / `folder` / `folders` / `src` / `dst`, the `vault` tool's request, a `query(vaults=)`
-  list, a `note://` resource — fails with `vault_out_of_scope`. `query` attaches only in-scope
-  indexes. `apo://vaults` lists only in-scope vaults.
+  list, a `note://` resource — fails with `vault_out_of_scope`. Any `name:` prefix counts, whether
+  or not `name` is registered yet. `query` attaches only in-scope
+  indexes, and its tool description lists only in-scope frontmatter keys. `apo://vaults` lists only in-scope vaults.
 - A call that names no vault gets `default_vault` (multi-vault reads get the whole scope).
 - `write_note`, `edit_note`, `edit_table`, `move_note` and `delete_note` on a read-only vault —
   named, prefixed or the default — fail with `read_only_vault` before anything runs. Reads of
@@ -162,12 +163,15 @@ The server enforces the scope (`VaultScopeMiddleware`), whatever the client asks
   and hidden for every scoped client (`read_only_vault` when the admin target is a read-only
   vault). Register scoped clients with the `full` toolset.
 
-A config error — for example `read_only_vaults` naming a vault not in `vaults` — stops
+A config error — for example `read_only_vaults` naming a vault not in `vaults`, `default_vault`
+without `vaults`, or a misspelled scope key such as `vault` or `readonly_vaults` (any key
+containing `vault`, `scope` or `readonly` other than the three above) — stops
 the server at start. In a hot-reloaded tokens file it is logged and the previous clients stay
 in force. Vault names are not checked against the registry: an unknown name never matches.
 Persona scope comes only from `mcp-auth.json`; `apo_*` claims in the identity token are
 ignored. The `/admin/clients` API does not set `read_only_vaults`; edit the tokens file by
-hand. A rescope keeps only the read-only vaults that stay in `vaults`.
+hand. A rescope keeps the read-only vaults that stay in `vaults`; the reply lists the dropped
+ones as `read_only_vaults_dropped`.
 
 This is separate from a registry-level read-only vault (`"read_only": true` in `APO_VAULTS`),
 which no client can write. Scoping relies on vault roots that do not nest: a vault whose root
