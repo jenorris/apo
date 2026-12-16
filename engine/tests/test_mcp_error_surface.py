@@ -283,7 +283,7 @@ def test_move_note_oserror_is_io_error(vault, monkeypatch):
         raise PermissionError(13, "Permission denied")
 
     with monkeypatch.context() as scoped:
-        scoped.setattr(ops_place.os, "replace", deny)
+        scoped.setattr(os, "replace", deny)
         out = ops.move_note("areas/n.md", "areas/moved.md")
     assert out["ok"] is False and out["error"] == "io_error", out
     assert out["src"] == "areas/n.md" and out["dst"] == "areas/moved.md"

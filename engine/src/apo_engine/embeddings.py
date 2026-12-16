@@ -2,13 +2,8 @@
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
-import heapq
 import json
-import logging
-import os
-import re
 import sqlite3
 import struct
 import threading
@@ -17,23 +12,18 @@ import urllib.error
 import urllib.request
 from collections import OrderedDict, deque
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key
 from itertools import islice
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterator
 
 import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
-from .index_models import Hit, IndexStats, QueueStats
+from . import config, vaults
 
 def _embed_commit_batch() -> int:
     try:

@@ -59,6 +59,21 @@ client-install:
 cli-test:
     cd cli && ../engine/.venv/bin/python -m unittest discover -s tests
 
+# Lint the engine (ruff, correctness rules in engine/pyproject.toml).
+lint:
+    @test -x engine/.venv/bin/ruff || { echo "ruff not installed: add it to the dev extra and run uv sync --extra dev"; exit 1; }
+    cd engine && .venv/bin/ruff check src tests
+
+# Everything CI checks, in one command: tests, CLI tests, lint, public facts,
+# stale vocabulary, filter_notes wire examples.
+check:
+    just test
+    just cli-test
+    just lint
+    engine/.venv/bin/python scripts/check_public_facts.py
+    engine/.venv/bin/python scripts/check_stale_vocabulary.py
+    ./scripts/check-filter-notes-wire.sh
+
 # Re-sync the locked environment and refresh PATH links.
 tool-reinstall:
     just setup

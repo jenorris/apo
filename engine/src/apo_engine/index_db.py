@@ -2,37 +2,24 @@
 
 from __future__ import annotations
 
-import fnmatch
-import hashlib
 import heapq
-import json
 import logging
 import os
-import re
 import sqlite3
 import struct
 import threading
 import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key
-from itertools import islice
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterator
 
 import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
+from . import config, vaults
 from .content import compile_ignore as _compile_ignore
 from .content import content_hash as _content_hash
 from .content import escape_like as _escape_like
@@ -40,7 +27,6 @@ from .content import file_hash as _file_hash
 from .content import is_ignored as _is_ignored
 from . import embeddings
 from .embeddings import _embed_commit_batch, iter_embedded_in_order
-from .index_models import Hit, IndexStats, QueueStats
 
 # Schema bootstrap once per index path per process.
 _schema_ready: set[str] = set()

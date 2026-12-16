@@ -21,13 +21,13 @@ try:
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
+from . import config, ref_catalog, rerank, table_markdown, vaults
 from . import ranking, search_recency
 from .content import _FM_KEY_SAFE
 from . import embeddings
 from . import index_db
 from .index_db import RRF_K, _collapse_part_hits, _scoped_vector_hits
-from .index_models import Hit, IndexStats, QueueStats
+from .index_models import Hit
 
 def fts_query(query: str) -> str | None:
     terms = [term for term in re.findall(r"\w+", query.lower()) if len(term) > 1][

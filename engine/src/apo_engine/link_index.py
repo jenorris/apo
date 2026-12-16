@@ -2,44 +2,23 @@
 
 from __future__ import annotations
 
-import fnmatch
-import hashlib
-import heapq
 import json
-import logging
-import os
-import re
 import sqlite3
-import struct
-import threading
-import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key
-from itertools import islice
-from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable
 
-import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
+from . import links, vaults
 from .content import _known_vault_ids, note_catalog_json
 from .index_db import (
     _cached_conn_links_ready,
     _set_cached_conn_links_ready,
 )
 from . import index_db
-from .index_models import Hit, IndexStats, QueueStats
 
 def _note_links(
     rel: str,

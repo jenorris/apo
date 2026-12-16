@@ -2,42 +2,25 @@
 
 from __future__ import annotations
 
-import fnmatch
-import hashlib
-import heapq
 import json
 import logging
-import os
-import re
 import sqlite3
-import struct
-import threading
 import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
 from dataclasses import dataclass, field
-from functools import cmp_to_key
 from itertools import islice
 from pathlib import Path
-from typing import Any, Iterable, Iterator
 
-import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
-from .index_models import Hit, IndexStats, QueueStats
+from . import config, links, vaults
+from .index_models import IndexStats, QueueStats
 from .note_format import has_blocked_dot_segment
 
-from . import content, chunking, embeddings, index_db, link_index, retrieval
-from . import ranking
+from . import embeddings, index_db
 from .chunking import _markdown_chunk_rows, _mmd_chunk_rows, compute_chunk_id
 from .content import _known_vault_ids, note_catalog_json
 from .content import content_hash as _content_hash
@@ -54,7 +37,6 @@ from .index_db import (
     _iter_notes,
     _record_embed_drops,
     _schema_ready,
-    _vectors_by_content_hash,
 )
 from .retrieval import _pending_index_text
 from .link_index import (

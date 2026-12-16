@@ -4,27 +4,10 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
-import heapq
 import json
-import logging
-import os
 import re
-import sqlite3
-import struct
-import threading
-import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key
-from itertools import islice
 from pathlib import Path
-from typing import Any, Iterable, Iterator
 
-import sqlite_vec
 import yaml
 
 try:
@@ -32,8 +15,6 @@ try:
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
-from .index_models import Hit, IndexStats, QueueStats
 
 def strip_frontmatter(text: str) -> str:
     return _FRONTMATTER.sub("", text, count=1)

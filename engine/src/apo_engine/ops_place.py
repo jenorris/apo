@@ -3,7 +3,6 @@ holds ``note_write_lock`` around its check-and-write section."""
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any
 

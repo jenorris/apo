@@ -2,38 +2,17 @@
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
-import heapq
-import json
 import logging
-import os
-import re
-import sqlite3
-import struct
-import threading
-import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key, lru_cache
-from itertools import islice
-from pathlib import Path
-from typing import Any, Iterable, Iterator
+from functools import lru_cache
 
-import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
-from .index_models import Hit, IndexStats, QueueStats
+from . import config, oversize, vaults
 from .content import body_start_line, note_frontmatter
 from .content import body_start_line as _body_start_line, content_hash as _content_hash
 from .markdown_sections import BREADCRUMB_SEP, split_sections

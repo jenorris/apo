@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Iterable, Literal
 
 from . import vaults as vault_reg
-from .atomic_io import atomic_write_text, rewrite_note_locked
+from .atomic_io import rewrite_note_locked
 from .links import split_wikilink
 
 Remediation = Literal["auto", "llm", "human"]

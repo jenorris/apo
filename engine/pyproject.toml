@@ -69,3 +69,16 @@ apo-mcp = "apo_engine.mcp.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+# Correctness only for now: unused imports, undefined names, redefinitions,
+# unused variables, f-strings without placeholders. Style rules can follow.
+select = ["F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests import fixtures and modules for their side effects or patch targets.
+"tests/*" = ["F401", "F811"]
