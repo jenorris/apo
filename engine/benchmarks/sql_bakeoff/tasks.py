@@ -19,7 +19,7 @@ class Task:
     def check(self, answer: str) -> tuple[bool, str]:
         lines = [ln for ln in (answer or "").splitlines() if ln.strip().upper().startswith(("ANSWER:", "**ANSWER"))]
         a = (lines[-1] if lines else (answer or "")).lower()
-        miss = [e for e in self.expect if e.lower() not in a]
+        miss = [e for e in self.expect if not any(alt.lower() in a for alt in e.split("|"))]  # "a|b": any of
         bad = [f for f in self.forbid if f.lower() in a]
         return (not miss and not bad), (f"missing {miss}" if miss else "") + (f" forbidden {bad}" if bad else "")
 
@@ -42,7 +42,7 @@ TASKS = [
     Task("mv_counts", "multi-vault", "How many notes of type Rule are in the rules vault, and how many of type Character are in the campaign vault? Give both numbers as 'rules=N characters=M'.",
          ["rules=3", "characters=10"]),
     Task("mv_travel", "multi-vault", "Using the rules vault and the campaign vault: is the Harrow to Greyspire route usable under the travel rule, and how many hours is it?",
-         ["6", "open"]),
+         ["6", "open|usable|yes"], ["not usable", "unusable", "closed"]),
     Task("join_red_hand_harrow", "join", C + "which Red Hand members who are still alive have a link to Harrow (in frontmatter or body)?",
          ["Aria", "Garrick", "Ilsa"], ["Mira", "Brother Aldo", "Tobin"]),
     Task("join_inside_harrow", "join", C + "which characters are located in a place that is part of Harrow (not Harrow itself)?",
