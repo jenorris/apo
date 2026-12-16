@@ -133,7 +133,8 @@ def test_sidecar_gets_no_note_detectors(root: Path):
     [
         ("history_version: [", "does not parse"),
         ("- a\n- b\n", "must be a mapping"),
-        (GOOD.replace('"0.1"', '"0.2"'), "history_version"),
+        (GOOD.replace('"0.1"', '"0.3"'), "history_version"),
+        (GOOD.replace('    git_anchor: null\n', '    git_anchor: null\n    cause: ""\n', 1), "cause must be"),
         (GOOD.replace("document: resources/a.md", "document: resources/b.md"), "does not match"),
         (GOOD.replace("document: resources/a.md\n", ""), "(missing)"),
         (GOOD.replace("id: import-2", "id: apo-1"), "duplicate"),

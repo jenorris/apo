@@ -533,6 +533,29 @@ def _type_profile_findings(value: Any) -> list[dict[str, str]]:
                     "history_fields only applies to class: living; ignored",
                 )
             )
+        every = prof.get("history_every")
+        shape = vc.str_list_findings(every, f"{where}.history_every")
+        out.extend(shape)
+        if every is not None and str(prof.get("class") or "").lower() != "living":
+            out.append(
+                vc.finding(
+                    "contract.invalid_value",
+                    f"{where}.history_every",
+                    "history_every only applies to class: living; ignored",
+                )
+            )
+        tracked = prof.get("history_fields")
+        if not shape and isinstance(every, list) and isinstance(tracked, list):
+            extra = [f for f in every if f not in tracked]
+            if extra:
+                out.append(
+                    vc.finding(
+                        "contract.invalid_value",
+                        f"{where}.history_every",
+                        f"history_every lists {', '.join(map(str, extra))}, not in history_fields; "
+                        "a change there never stamps",
+                    )
+                )
     return out
 
 

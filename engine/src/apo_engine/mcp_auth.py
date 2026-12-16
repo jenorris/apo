@@ -43,6 +43,8 @@ class Persona:
     client_id: str
     client_secret: str | None
     allowed_emails: frozenset[str]
+    # History milestone author for this persona (D6); None = "<name>:<email>".
+    history_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,7 @@ def load_persona_config(config_path: Path) -> AuthSettings:
                     client_id=p["client_id"],
                     client_secret=p.get("client_secret"),
                     allowed_emails=frozenset(e.lower() for e in p["allowed_emails"]),
+                    history_name=_history_name(p.get("history_name"), p["name"], config_path),
                 )
             )
         except KeyError as e:
@@ -91,6 +94,14 @@ def load_persona_config(config_path: Path) -> AuthSettings:
         raise AuthConfigError(f"auth config {config_path} missing base_url")
 
     return AuthSettings(personas=tuple(personas), issuer=issuer, base_url=base_url)
+
+
+def _history_name(value: Any, persona: str, config_path: Path) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip() or "\n" in value:
+        raise AuthConfigError(f"persona {persona!r}: history_name must be a one-line string in {config_path}")
+    return value.strip()
 
 
 class PersonaGoogleTokenVerifier(JWTVerifier):
@@ -154,6 +165,8 @@ class PersonaGoogleTokenVerifier(JWTVerifier):
             return None
 
         access.claims["persona"] = persona.name
+        if persona.history_name:
+            access.claims["apo_history_name"] = persona.history_name
         access.scopes = sorted(set(access.scopes) | {f"persona:{persona.name}"})
         return access
 

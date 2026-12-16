@@ -4,7 +4,8 @@
       "name": "persona-a",
       "client_id": "REPLACE-WITH-GOOGLE-OAUTH-CLIENT-ID.apps.googleusercontent.com",
       "client_secret": "REPLACE-WITH-GOOGLE-OAUTH-CLIENT-SECRET",
-      "allowed_emails": ["persona-a@example.com"]
+      "allowed_emails": ["persona-a@example.com"],
+      "history_name": "Persona A"
     },
     {
       "name": "persona-b",

@@ -12,7 +12,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SUITE = os.environ.get("BAKEOFF_SUITE", "base")  # base | hard | family
 EMBED = os.environ.get("BAKEOFF_EMBED", "fake")  # fake (hashed bag of words) | llamacpp (the real embedder)
-SUITES = {"base": "fixture", "hard": "fixture_hard", "family": "fixture_family"}
+SUITES = {"base": "fixture", "hard": "fixture_hard", "family": "fixture_family", "history": "fixture_history"}
 sys.path.insert(0, str(HERE))
 
 _VAULT_VARS = ("APO_VAULTS_ROOT", "APO_DEFAULT_VAULT", "APO_VAULTS", "APO_VAULT_PATHS", "APO_VAULT",
