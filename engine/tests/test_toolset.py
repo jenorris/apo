@@ -136,6 +136,17 @@ class ToolsetServerTest(unittest.TestCase):
         self.assertFalse(moved.is_error)
         self.assertTrue((self.vault / "areas" / "b.md").is_file())
 
+    def test_refusal_through_call_more_sets_is_error(self):
+        """OQ4: an ok:false reply from a proxied tool reaches the host as isError."""
+        async def fn(c, mod):
+            return await c.call_tool("call_more", {"name": "move_note",
+                                                   "arguments": {"src": "areas/missing.md", "dst": "areas/b.md"}},
+                                     raise_on_error=False)
+
+        res = self._run("core", fn)
+        self.assertTrue(res.is_error, res)
+        self.assertIn("not_found", res.content[0].text)
+
     def test_call_more_refuses_listed_tools_and_admin(self):
         async def fn(c, mod):
             return [

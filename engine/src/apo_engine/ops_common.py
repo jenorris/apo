@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import posixpath
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,13 @@ class OpsError(Exception):
         self.message = message
 
 
+# Set by ops_guard._enqueue_index on failure; read by _finalize_write. An error
+# reply clears it so it never leaks into the next call on this thread.
+_enqueue_state = threading.local()
+
+
 def _err(**kw: Any) -> dict[str, Any]:
+    _enqueue_state.failed = False
     return {"ok": False, **kw}
 
 

@@ -309,9 +309,16 @@ def connect(path: Path | None = None, *, read_only: bool = False) -> sqlite3.Con
     elif read_only and f"{key}#ro" not in _schema_ready:
         # Separate marker: a reader must not mark the index ready for the writer, or
         # the writer skips writer-only migrations (e.g. _ensure_link_columns).
-        _ensure_chunk_columns(db)
-        _ensure_files_columns(db)
-        _schema_ready.add(f"{key}#ro")
+        try:
+            _ensure_chunk_columns(db)
+            _ensure_files_columns(db)
+            _schema_ready.add(f"{key}#ro")
+        except sqlite3.OperationalError as e:
+            # mode=ro cannot ALTER: an index from an older engine waits for the
+            # watcher (the writer) to migrate it. Read what is there; check again
+            # on the next connection instead of failing every read until then.
+            if "readonly" not in str(e).lower() and "read-only" not in str(e).lower():
+                raise
     return db
 
 

@@ -16,6 +16,7 @@ from apo_engine.write_guard import (
     WriteRegions,
 )
 from apo_engine.ops_common import (
+    _enqueue_state,
     _attach_flaws,
     _attach_tip,
     _binding,
@@ -85,11 +86,22 @@ def _guard_write(
     return err
 
 
-def _enqueue_index(b: vaults.VaultBinding, full: Path) -> None:
+_ENQUEUE_FAILED_WARNING = (
+    "index enqueue failed: the write is on disk; search catches up on the watcher's "
+    "next reconcile scan (APO_WATCH_RECONCILE_INTERVAL)"
+)
+
+
+def _enqueue_index(b: vaults.VaultBinding, full: Path) -> bool:
+    """Queue ``full`` for the watcher. A failure never fails the write (the file is
+    already on disk and the reconcile scan finds it), but :func:`_finalize_write`
+    says so in the reply instead of reporting a plain success."""
     try:
         index_deferred.enqueue_index(b.collection, str(full.resolve()))
+        return True
     except Exception:
-        pass
+        _enqueue_state.failed = True
+        return False
 
 
 def _enqueue_purge(b: vaults.VaultBinding, full: Path) -> bool:
@@ -339,4 +351,8 @@ def _finalize_write(
         out, vault=vault, path=path, content=content
     )
     out = _stamp_qualified(out, vault=vault, path=path)
+    if getattr(_enqueue_state, "failed", False):
+        _enqueue_state.failed = False
+        prior = out.get("warning")
+        out["warning"] = f"{prior} | {_ENQUEUE_FAILED_WARNING}" if prior else _ENQUEUE_FAILED_WARNING
     return _drop_defaults(_attach_watcher_tip(out))
