@@ -1,6 +1,6 @@
 # Apo 1.0 release plan
 
-Status: D1–D9, D11, D12, D14 and the SQL surface merged on `develop`; D15–D18 (history identity, cause, scoped personas; added 2026-12-16) planned; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
+Status: D1–D9, D11, D12, D14 and the SQL surface merged on `develop`; D15–D17 (history identity, cause; added 2026-12-16) planned; D18 (scoped personas) shipped on `feature/scoped-personas`, security review pending; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
 
 1.0 is a surface contract: one way to do each thing, safe write defaults, one
 error channel, one key per concept in replies. It is run as **expand on `main`,

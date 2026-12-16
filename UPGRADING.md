@@ -35,6 +35,23 @@ Breaking: 13 tools become 10.
 Deploy the vault CLI and `apo-remote` from the same release: both now call the 1.0 tools.
 Migration table and rationale: [docs/mcp-1.0.md](docs/mcp-1.0.md).
 
+### Scoped personas and read-only scopes (D18)
+
+Additive. Nothing changes until you add the fields.
+- **Personas** in `mcp-auth.json` accept `vaults`, `default_vault` and
+  `read_only_vaults`. Before, a persona saw every vault on the instance.
+- **Tokens-file entries** accept `read_only_vaults` (a subset of `vaults`).
+- **New refusal:** `read_only_vault` from the mutating tools and `apo_admin`.
+  Clients that branch on `vault_out_of_scope` should treat it the same way.
+- **Config check:** `read_only_vaults` outside `vaults`, or without `vaults`,
+  stops the server at start. A hot-reloaded tokens file with that error keeps
+  the previous clients.
+- **Identity tokens:** a persona's `apo_vaults` / `apo_default_vault` /
+  `apo_read_only_vaults` claims now come only from `mcp-auth.json`. Any such
+  claim in the IdP token is dropped.
+
+Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens-and-personas).
+
 ### Landed on `develop` (1.0.0.devN)
 
 - **D1** `patch_note` is strict by default: one failed op undoes the call, and
