@@ -56,7 +56,7 @@ PREFIXABLE_ARGS = ("path", "folder", "src", "dst")
 DENIED_TOOLS = frozenset({"apo_admin"})
 # Tools that change files (``_MUTATE`` in mcp/server.py, apo_admin aside).
 # test_vault_scope keeps this in step with the server's annotations.
-MUTATING_TOOLS = frozenset({"write_note", "edit_note", "edit_table", "move_note", "delete_note"})
+MUTATING_TOOLS = frozenset({"write_note", "edit_note", "edit_notes", "edit_table", "move_note", "delete_note"})
 
 
 @dataclass(frozen=True)
@@ -196,8 +196,16 @@ class VaultScopeMiddleware(Middleware):
                     "vault_out_of_scope: ref= (git tip reads) is not available to vault-scoped "
                     "clients; a git tip can hold files outside this client's vaults"
                 )
+            targets = set(named) or {default}
+            if name == "edit_notes" and any(
+                isinstance(i, dict) and self._prefixed_vault(i.get("path")) is None for i in args.get("items") or []
+            ):
+                # Unprefixed items resolve against vault=: pin it to the scope default, never the server's.
+                targets.add(args.get("vault") or default)
+                if not args.get("vault"):
+                    args["vault"] = default
             if name in MUTATING_TOOLS:
-                self._refuse_read_only(name, named or {default}, scope)
+                self._refuse_read_only(name, targets, scope)
             if not named:
                 args["vault"] = default
         else:

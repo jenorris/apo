@@ -327,7 +327,12 @@ def _mutations(target: str | None, prefix: str = "") -> list[tuple[str, dict]]:
 
 RO_CASES = (_mutations(None) + _mutations("family") + _mutations(None, "family:")
             + [("move_note", {"src": "inbox:requests/2026-12-15 cleats.md", "dst": "family:lists/Cleats.md"}),
-               ("write_note", {"path": "family:lists/New.md", "content": "x", "vault": "inbox"})])
+               ("write_note", {"path": "family:lists/New.md", "content": "x", "vault": "inbox"}),
+               ("edit_notes", {"items": [{"path": "lists/Packing.md", "if_match": "1", "append": "- x"}]}),
+               ("edit_notes", {"items": [{"path": "family:lists/Packing.md", "if_match": "1", "append": "- x"}]}),
+               ("edit_notes", {"items": [{"path": "inbox:requests/2026-12-15 cleats.md", "if_match": "1",
+                                          "append": "x"},
+                                         {"path": "lists/Packing.md", "if_match": "1", "append": "- x"}]})])
 
 
 @pytest.mark.parametrize("tool,args", RO_CASES, ids=[f"{t}-{i}" for i, (t, _) in enumerate(RO_CASES)])
