@@ -19,6 +19,8 @@ import os
 import re
 import statistics
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import sys
 import tempfile
 import time
@@ -333,6 +335,7 @@ def main() -> int:
     ap.add_argument("--url", default="http://127.0.0.1:8096")
     ap.add_argument("--model", default="qwen3.5-35b-a3b")
     ap.add_argument("--out", default="")
+    ap.add_argument("--jobs", type=int, default=1, help="parallel workers (one per model-server slot)")
     args = ap.parse_args()
     if args.tool_sizes:
         tool_sizes()
@@ -343,21 +346,28 @@ def main() -> int:
     T = importlib.import_module({"hard": "tasks_hard", "family": "tasks_family", "history": "tasks_history", "multi": "tasks_multiturn"}.get(os.environ.get("BAKEOFF_SUITE", ""), "tasks"))
     ids = [t for t in args.tasks.split(",") if t] or [t.id for t in T.TASKS]
     outf = open(args.out, "a") if args.out else None
-    for _ in range(args.repeat):
-        for tid in ids:
-            for arm in args.arms.split(","):
-                p = subprocess.run([sys.executable, __file__, "--worker", "--task", tid, "--arm", arm,
-                                    "--url", args.url, "--model", args.model], capture_output=True, text=True)
-                line = next((ln[7:] for ln in p.stdout.splitlines() if ln.startswith("RESULT ")), None)
-                if line is None:
-                    line = json.dumps({"task": tid, "arm": arm, "passed": False, "detail": "worker crashed",
-                                       "stderr": p.stderr[-1500:], **run_meta(args)})
-                r = json.loads(line)
-                print(f"{tid:28s} {arm:6s} {'PASS' if r.get('passed') else 'fail'} "
-                      f"calls={len(r.get('calls', []))} {r.get('detail', '')}", flush=True)
-                if outf:
-                    outf.write(line + "\n")
-                    outf.flush()
+    jobs = [(tid, arm) for _ in range(args.repeat) for tid in ids for arm in args.arms.split(",")]
+    lock = threading.Lock()
+
+    def one(job):
+        tid, arm = job
+        p = subprocess.run([sys.executable, __file__, "--worker", "--task", tid, "--arm", arm,
+                            "--url", args.url, "--model", args.model], capture_output=True, text=True)
+        line = next((ln[7:] for ln in p.stdout.splitlines() if ln.startswith("RESULT ")), None)
+        if line is None:
+            line = json.dumps({"task": tid, "arm": arm, "passed": False, "detail": "worker crashed",
+                               "stderr": p.stderr[-1500:], **run_meta(args)})
+        r = json.loads(line)
+        with lock:
+            print(f"{tid:28s} {arm:6s} {'PASS' if r.get('passed') else 'fail'} "
+                  f"calls={len(r.get('calls', []))} {r.get('detail', '')}", flush=True)
+            if outf:
+                outf.write(line + "\n")
+                outf.flush()
+
+    # --jobs N: N workers at once (each has its own temp vault); match the model server's slots.
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        list(pool.map(one, jobs))
     return 0
 
 

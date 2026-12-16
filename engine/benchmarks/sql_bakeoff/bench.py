@@ -73,7 +73,7 @@ def label_for(models: list[tuple[str, str]], desc: str, scale: int, tag: str) ->
 
 def run_suite(suite: str, kind: str, model: str, url: str, args, out: Path) -> None:
     script = "run.py" if kind == "reads" else "writes.py"
-    cmd = [sys.executable, str(HERE / script), "--arms", "v1" if kind == "reads" else "v1all", "--repeat", str(args.repeat),
+    cmd = [sys.executable, str(HERE / script), "--arms", "v1" if kind == "reads" else "v1all", "--repeat", str(args.repeat), "--jobs", str(args.jobs),
            "--url", url, "--model", model, "--out", str(out)]
     if tasks := (args.tasks if kind == "reads" else args.write_tasks):
         cmd += ["--tasks", tasks]
@@ -164,6 +164,7 @@ def main() -> int:
     ap.add_argument("--url", help="default server URL for models without @URL")
     ap.add_argument("--port", type=int, default=DEFAULT_URL_PORT, help="shorthand for --url http://127.0.0.1:PORT")
     ap.add_argument("--repeat", type=int, default=1)
+    ap.add_argument("--jobs", type=int, default=1, help="parallel workers per suite (match the model server's -np slots)")
     ap.add_argument("--tasks", default="", help="read task ids (single suite); writes are skipped unless --write-tasks is given")
     ap.add_argument("--write-tasks", default="", help="write task ids (single suite)")
     ap.add_argument("--desc", default="full", help="query description variant (run.py): full|noverify|viewhints|both|viewnames|a+b")
