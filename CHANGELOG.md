@@ -17,6 +17,8 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Changed
 
+- **`query` description:** adds one-line `within` and `edges` examples and "do not re-read notes to confirm a query"; link-field columns are listed first so compaction keeps them. The description budget is 1,800 chars (was 1,500). A/B on Qwen4 (8 costliest tasks, n=4): `h8_deep` 1/4 → 4/4 and median calls about halved.
+
 - **`move_note(overwrite=true)` keeps the replaced note's history.** Its milestones stay first, the moved note's follow renumbered, and a milestone records the merge, in the same transaction. Before, the replaced note's sidecar was deleted.
 
 - **1.0 MCP surface: SQL reads, universal writes.** The surface is now 10 tools and about 14k chars (was 13 tools and 24k; 11 tools with `edit_notes`, above).

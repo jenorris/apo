@@ -29,7 +29,7 @@ from test_patch_note_schema import _list_tools_lean, _tool_params
 TOTAL_TOOLS_CHAR_CEILING = 15_000
 EDIT_NOTE_CHAR_CEILING = 1_400
 EDIT_TABLE_CHAR_CEILING = 1_000
-QUERY_CHAR_CEILING = 1_500  # +types/within/edges views (2026-12-16 hard-suite bench)
+QUERY_CHAR_CEILING = 1_800  # +view examples and no-re-read rule (2026-12-16 A/B: h8_deep 1/4 -> 4/4)
 MCP_INSTRUCTIONS_CHAR_CEILING = 600
 
 

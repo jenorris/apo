@@ -784,7 +784,26 @@ _SCHEMA_ONLY = {"link_fields", "fields_at"}  # queryable and in schema(); left o
 _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
 
 
-DESC_MAX = 1140  # chars; with the name and params the query tool must stay under test_mcp_schema_size's 1,500
+DESC_MAX = 1400  # chars; with the name and params the query tool must stay under test_mcp_schema_size's 1,800
+
+
+def _link_keys(vaults: list[str] | None) -> set[str]:
+    """Frontmatter keys the vaults' OKF contracts declare as link fields (lowercased)."""
+    from apo_engine import okf
+
+    out: set[str] = set()
+    try:
+        bindings, _ = _pick(vaults)
+    except Exception:  # noqa: BLE001 - no registry yet
+        return out
+    for b in bindings.values():
+        try:
+            c = okf.get_contract(Path(b.root))
+        except Exception:  # noqa: BLE001 - unreadable contract: no link keys
+            continue
+        for key, _kind in (c.link_fields or []) if c else []:
+            out.add(str(key).split(".")[0].lower())
+    return out
 
 
 def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_MAX, with_keys: bool = True) -> str:
@@ -800,6 +819,9 @@ def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_M
             keys = schema(vaults=vaults).get("frontmatter_columns") or []
         except Exception:  # noqa: BLE001 — no index yet at startup
             keys = []
+    if keys:  # link-field columns first, so compaction keeps the graph keys (part_of, location, from, to)
+        lk = _link_keys(vaults)
+        keys = [k for k in keys if k.lower() in lk] + [k for k in keys if k.lower() not in lk]
     quoted = [f'"{k}"' if k.upper() in _SQL_WORDS else k for k in keys]
 
     def ddl(shown: list[str], cut: bool) -> str:
@@ -813,10 +835,13 @@ def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_M
             out.append(f"{v}({', '.join(names)});")
         return " ".join(out)
 
+    # Wording from the 2026-12-16 A/B ("both": view examples + no re-read): h8_deep 1/4 -> 4/4, calls ~halved.
     rules = (" -- [[links]] unwrapped; text compares ignore case; list items are props rows; fts needs WHERE q='term'."
-             " within: containment at any depth. edges: route notes, JOIN notes USING(vault,path), WITH RECURSIVE for paths."
+             " within = containment at any depth: SELECT name FROM within WHERE ancestor_name='<place>'."
+             " edges = route notes: SELECT from_name, to_name FROM edges WHERE from_name='<place>';"
+             " JOIN notes USING(vault,path) for their fields; WITH RECURSIVE for paths."
              " types.registered=0: not in the OKF contract."
-             " A reply warning names any stale paths: read_note only those; all other rows are current.")
+             " Rows are current unless a warning names a path: read_note only those; do not re-read notes to confirm a query.")
 
     def build(shown: list[str], cut: bool) -> str:
         more = " Every frontmatter key is a notes column." if (cut or not keys) else ""
