@@ -25,6 +25,12 @@ os.environ["USERPROFILE"] = str(_SESSION_HOME)
 # config.INDEX_PATH / NOTES_ROOT default to engine/index.db and ~/Notes when the
 # env vars are unset — tests that never configure a vault would otherwise create
 # engine/index.db in the source tree or read the developer's real notes.
+# Host configuration must not reach the suite: `just test` loads the checkout's
+# .env (embed backend, metrics backend, OTLP endpoint, strict deprecations, ...)
+# and config reads it at import. Clear every APO_*/OTEL_* name first; tests that
+# need one set it themselves.
+for _key in [k for k in os.environ if k.startswith(("APO_", "OTEL_"))]:
+    del os.environ[_key]
 os.environ["APO_INDEX"] = str(_SESSION_HOME / "default-index.db")
 os.environ["APO_NOTES_ROOT"] = str(_SESSION_HOME / "default-notes")
 
