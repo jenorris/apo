@@ -8,13 +8,14 @@ import unittest.mock
 from pathlib import Path
 
 from apo_engine import config, git_sync, ops
+from apo_engine import ops_place
 from apo_engine.atomic_io import atomic_write_text
 
 
 class AllowRootsTest(unittest.TestCase):
     def test_unset_allow_roots_are_empty(self):
         with unittest.mock.patch.object(config, "SEND_ALLOW_ROOTS", ""):
-            self.assertEqual(ops._send_allow_roots(), [])
+            self.assertEqual(ops_place._send_allow_roots(), [])
 
 
 class ReadNoteGateTest(unittest.TestCase):

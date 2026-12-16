@@ -26,6 +26,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, link_index, ranking, ref_catalog, retrieval, vaults
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -238,7 +239,7 @@ def _indexed_vault(root: Path, files: dict[str, str], name: str):
         mock.patch.object(config, "NOTES_ROOT", vault),
         mock.patch.object(config, "INDEX_PATH", root / f"{name}.db"),
         mock.patch.object(config, "COLLECTION", f"perf_{name}"),
-        mock.patch.object(core, "embed", _fake_embed),
+        mock.patch.object(embeddings, "embed", _fake_embed),
     ]
     for p in patches:
         p.start()
@@ -406,13 +407,13 @@ class FolderSearchOverheadTest(_IndexedTestCase):
         for hybrid in (True,):
             for folder in ("", "areas/threads"):
                 with mock.patch.object(
-                    core, "_fts_snippet_excerpt", wraps=retrieval._fts_snippet_excerpt
+                    retrieval, "_fts_snippet_excerpt", wraps=retrieval._fts_snippet_excerpt
                 ) as per_hit:
-                    with mock.patch.object(core, "_batched_excerpts", return_value=None):
+                    with mock.patch.object(retrieval, "_batched_excerpts", return_value=None):
                         want = core.search("directory scim widget", k=6, folder=folder, snippet_chars=90, hybrid=hybrid)
                     legacy_calls = per_hit.call_count
                 with mock.patch.object(
-                    core, "_fts_snippet_excerpt", side_effect=AssertionError("per-hit FTS query")
+                    retrieval, "_fts_snippet_excerpt", side_effect=AssertionError("per-hit FTS query")
                 ):
                     got = core.search("directory scim widget", k=6, folder=folder, snippet_chars=90, hybrid=hybrid)
                 self.assertGreater(legacy_calls, 1)
@@ -425,11 +426,11 @@ class FolderSearchOverheadTest(_IndexedTestCase):
         self.index()
         want = core.search_lex_only("directory scim", k=6, snippet_chars=80)
         with mock.patch.object(
-            core, "_fts_snippet_excerpt", side_effect=AssertionError("per-hit FTS query")
+            retrieval, "_fts_snippet_excerpt", side_effect=AssertionError("per-hit FTS query")
         ):
             got = core.search_lex_only("directory scim", k=6, snippet_chars=80)
         self.assertEqual([h.text for h in got], [h.text for h in want])
-        with mock.patch.object(core, "_batched_excerpts", return_value=None):
+        with mock.patch.object(retrieval, "_batched_excerpts", return_value=None):
             legacy = core.search_lex_only("directory scim", k=6, snippet_chars=80)
         self.assertEqual([h.text for h in got], [h.text for h in legacy])
 
@@ -515,8 +516,8 @@ class SearchExpandedEmbedConcurrencyTest(_IndexedTestCase):
             return self._slow_embed(text)
 
         with (
-            mock.patch.object(core, "query_embed", embed),
-            mock.patch.object(core, "_search_pool", pool),
+            mock.patch.object(embeddings, "query_embed", embed),
+            mock.patch.object(retrieval, "_search_pool", pool),
             mock.patch.object(config, "RERANK", False),
         ):
             start = time.perf_counter()
@@ -541,14 +542,14 @@ class SearchExpandedEmbedConcurrencyTest(_IndexedTestCase):
     def test_embed_failure_propagates(self):
         self.index()
         with (
-            mock.patch.object(core, "query_embed", side_effect=RuntimeError("boom")),
+            mock.patch.object(embeddings, "query_embed", side_effect=RuntimeError("boom")),
             self.assertRaises(RuntimeError),
         ):
             core.search_expanded(queries=[{"type": "vec", "query": "x y", "weight": 1.0}], k=3)
 
     def test_unavailable_embedding_skips_subquery(self):
         self.index()
-        with mock.patch.object(core, "query_embed", return_value=None):
+        with mock.patch.object(embeddings, "query_embed", return_value=None):
             out = core.search_expanded(
                 queries=[
                     {"type": "vec", "query": "directory", "weight": 1.0},

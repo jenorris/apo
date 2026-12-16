@@ -11,6 +11,7 @@ from unittest import mock
 import pytest
 
 from apo_engine import config, core, git_contract, history_sidecar as hs, okf, ops, vaults
+from apo_engine import embeddings
 
 CONTRACT = 'okf_version: "0.2"\ntype_field: okf_type\ntype_profiles:\n  Reference: { class: living }\n'
 NOTE = "---\nokf_type: Reference\ndescription: d\nowner: v0\n---\n# N\n\nbody\n"
@@ -41,8 +42,8 @@ def vault(tmp_path: Path, monkeypatch):
         mock.patch.object(config, "NOTES_ROOT", root),
         mock.patch.object(config, "INDEX_PATH", tmp_path / "index.db"),
         mock.patch.object(config, "COLLECTION", "history_ms_test"),
-        mock.patch.object(core, "embed", _fake_embed),
-        mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+        mock.patch.object(embeddings, "embed", _fake_embed),
+        mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
     ]
     for p in patches:
         p.start()

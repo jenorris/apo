@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, deferred
+from apo_engine import embeddings
 
 
 class DeferredQueueTest(unittest.TestCase):
@@ -96,13 +97,13 @@ class ProcessQueuesTest(unittest.TestCase):
         self._saved_dir = deferred.DEFERRED_DIR
         deferred.DEFERRED_DIR = self.tmp / "apo"
         self._saved_embed = core.embed
-        core.embed = lambda texts, **kwargs: [[1.0, 0.0] * 8 for _ in texts]  # dim 16
+        embeddings.embed = lambda texts, **kwargs: [[1.0, 0.0] * 8 for _ in texts]  # dim 16
 
     def tearDown(self):
         for k, val in self._saved.items():
             setattr(config, k, val)
         deferred.DEFERRED_DIR = self._saved_dir
-        core.embed = self._saved_embed
+        embeddings.embed = self._saved_embed
         core.writer_close()
         core.reader_close()
         core._schema_ready.discard(str(config.INDEX_PATH.resolve()))

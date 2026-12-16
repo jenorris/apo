@@ -587,5 +587,3 @@ def clear_query_embed_cache() -> None:
         db.commit()
     except (OSError, sqlite3.Error):
         pass
-
-__owned__ = ['_embed_commit_batch', 'has_nan', 'normalize_query', '_query_embed_cache', '_query_embed_lock', '_http_client', '_http_client_lock', '_get_http_client', '_post_json', '_fastembed', '_embed_fastembed', '_ollama_embed_request', '_llamacpp_embed_request', '_server_embed_request', '_truncate_dim', '_embed_batch_resilient', 'embed_concurrency', '_embed_ollama', 'iter_embedded_in_order', 'embed', '_query_embed_meta_key', '_query_embed_disk_ttl', '_QCACHE_PRUNE_INTERVAL', '_qcache_last_prune', '_qcache_local', '_qcache_ready', '_qcache_ready_lock', 'query_embed_cache_path', '_qcache_conns', '_qcache_reset', '_qcache_connect', '_unpack_vec', '_load_query_embed_disk', '_save_query_embed_disk', '_hydrate_query_embed_from_disk', 'warm_query_embed', 'query_embed', 'clear_query_embed_cache']

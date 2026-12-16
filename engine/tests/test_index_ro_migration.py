@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, index_db
+from apo_engine import embeddings
 
 
 def test_reader_opens_an_unmigrated_index(tmp_path: Path):
@@ -16,7 +17,7 @@ def test_reader_opens_an_unmigrated_index(tmp_path: Path):
     db_path = tmp_path / "i.db"
     with mock.patch.object(config, "NOTES_ROOT", vault), mock.patch.object(config, "INDEX_PATH", db_path), \
             mock.patch.object(config, "COLLECTION", "ro_mig"), \
-            mock.patch.object(core, "embed", lambda texts, **k: [[1.0] + [0.0] * 15 for _ in texts]):
+            mock.patch.object(embeddings, "embed", lambda texts, **k: [[1.0] + [0.0] * 15 for _ in texts]):
         core.index_vault(rebuild=True, verbose=False)
         core.writer_close()
         core.reader_close()

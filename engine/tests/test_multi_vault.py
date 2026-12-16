@@ -179,7 +179,7 @@ class VaultRegistryTests(unittest.TestCase):
                 out.append([x / norm for x in v])
             return out
 
-        with mock.patch("apo_engine.core.embed", side_effect=fake_embed):
+        with mock.patch("apo_engine.embeddings.embed", side_effect=fake_embed):
             with vaults.bind(ba):
                 core.index_vault(rebuild=True)
                 hits_a = core.search("Alpha uniquezzz", k=3)

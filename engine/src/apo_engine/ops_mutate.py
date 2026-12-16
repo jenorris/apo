@@ -10,7 +10,8 @@ from typing import Any, Literal
 
 from apo_engine import core, okf as apo_okf, vaults
 from apo_engine.agent_args import resolve_body_text
-from apo_engine.atomic_io import atomic_write_text, note_write_lock
+from apo_engine import atomic_io
+from apo_engine.atomic_io import note_write_lock
 from apo_engine.history_stamp import stamp_after_write
 from apo_engine.chunk_anchor import materialize_ops_chunk_hashes, resolve_chunk_anchor
 from apo_engine.json_patch import apply_json_patch
@@ -53,10 +54,7 @@ from apo_engine.ops_common import (
     OpsError,
 )
 from apo_engine.ops_guard import (
-    _check_mtime,
-    _enqueue_index,
     _finalize_write,
-    _guard_write,
     _prepare_write_content,
     _read_unchanged,
     _reject_if_ref,
@@ -66,11 +64,13 @@ from apo_engine.ops_guard import (
 ###############################################################################
 # Writes — enqueue index; watcher is sole index.db writer
 ###############################################################################
+from apo_engine import ops_guard  # seams tests patch: call through the module
+
 
 def _write_atomic(full: Path, text: str, path: str) -> dict[str, Any] | None:
     """Atomic write (creates parent dirs). Returns an ``io_error`` dict on OSError."""
     try:
-        atomic_write_text(full, text)
+        atomic_io.atomic_write_text(full, text)
     except OSError as e:
         return _io_error(e, full, path)
     return None
@@ -278,7 +278,7 @@ def write_note(
                 )
             prior_text = full.read_text(encoding="utf-8") if full.exists() else None
             if (
-                guard := _guard_write(
+                guard := ops_guard._guard_write(
                     full,
                     path,
                     vault=b.name,
@@ -299,7 +299,7 @@ def write_note(
                 return io_err
             # Enqueue every valid JSON change. The indexer catalogs objects and
             # purges a formerly indexed object when it becomes an array or scalar.
-            _enqueue_index(b, full)
+            ops_guard._enqueue_index(b, full)
             out = {
                 "ok": True,
                 "path": path,
@@ -325,7 +325,7 @@ def write_note(
 
         prior_text = full.read_text(encoding="utf-8") if full.exists() else None
         if (
-            guard := _guard_write(
+            guard := ops_guard._guard_write(
                 full,
                 path,
                 vault=b.name,
@@ -375,7 +375,7 @@ def write_note(
 
         if io_err := _write_atomic(full, to_write, path):
             return io_err
-        _enqueue_index(b, full)
+        ops_guard._enqueue_index(b, full)
         hist_warn = stamp_after_write(root, path, prior_text if existed else None, to_write)
 
         out: dict[str, Any] = {
@@ -536,7 +536,7 @@ def append_note(
                     normalize_lines(prior_text), hash_start, int(hash_level or 0)
                 )
             if (
-                guard := _guard_write(
+                guard := ops_guard._guard_write(
                     full,
                     path,
                     vault=b.name,
@@ -598,7 +598,7 @@ def append_note(
         )
         if io_err := _write_atomic(full, new_content, path):
             return io_err
-        _enqueue_index(b, full)
+        ops_guard._enqueue_index(b, full)
         hist_warn = stamp_after_write(root, path, None if created else content, new_content)
 
         out: dict[str, Any] = {
@@ -1014,7 +1014,7 @@ def _apply_table_ops(
         )
     note_fresh = False
     if expected_modified is not None:
-        stale = _check_mtime(full, expected_modified, rel)
+        stale = ops_guard._check_mtime(full, expected_modified, rel)
         if stale:
             return stale
         note_fresh = True
@@ -1067,7 +1067,7 @@ def _apply_table_ops(
 
     if io_err := _write_atomic(full, new_content, rel):
         return io_err
-    _enqueue_index(b, full)
+    ops_guard._enqueue_index(b, full)
     hist_warn = stamp_after_write(root, rel, content, new_content)
 
     # New content_hash per touched row — keyed by (table_id, row_key) so multi-table
@@ -1189,7 +1189,7 @@ def patch_note(
         catalog = is_yaml_note(path) or is_json_catalog(path)
         regions = classify_patch_regions(dict_ops, yaml_note=catalog)
         if (
-            guard := _guard_write(
+            guard := ops_guard._guard_write(
                 full,
                 path,
                 vault=b.name,
@@ -1281,7 +1281,7 @@ def patch_note(
             # objects, so every successful mutation remains an indexable record.
             if io_err := _write_atomic(full, to_write, path):
                 return io_err
-            _enqueue_index(b, full)
+            ops_guard._enqueue_index(b, full)
         else:
             okf = apo_okf.process_concept(
                 vault_root=root,
@@ -1307,7 +1307,7 @@ def patch_note(
 
             if io_err := _write_atomic(full, to_write, path):
                 return io_err
-            _enqueue_index(b, full)
+            ops_guard._enqueue_index(b, full)
             hist_warn = stamp_after_write(root, path, content, to_write)
 
         failed = sum(1 for r in result.results if r.get("status") == "error")

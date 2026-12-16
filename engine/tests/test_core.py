@@ -19,6 +19,7 @@ from pathlib import Path
 import sqlite_vec
 
 from apo_engine import config, core
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -111,12 +112,12 @@ class VaultTestCase(unittest.TestCase):
         config.OVERLAP = 20
         config.IGNORE_FILE = self.tmp / "missing-ignore-file"
         self._saved_embed = core.embed
-        core.embed = _fake_embed
+        embeddings.embed = _fake_embed
 
     def tearDown(self):
         for k, val in self._saved.items():
             setattr(config, k, val)
-        core.embed = self._saved_embed
+        embeddings.embed = self._saved_embed
         core.writer_close()
         core.reader_close()
         core._schema_ready.discard(str(config.INDEX_PATH.resolve()))
@@ -242,11 +243,11 @@ class TestIndexLifecycle(VaultTestCase):
                     out.extend(real_embed([t], **kwargs))
             return out
 
-        core.embed = flaky
+        embeddings.embed = flaky
         try:
             core.index_vault(verbose=False)
         finally:
-            core.embed = real_embed
+            embeddings.embed = real_embed
 
         paths = set(self.chunk_paths())
         self.assertIn("good.md", paths)
@@ -853,11 +854,11 @@ class TestIndexLifecycle(VaultTestCase):
             embed_calls["n"] += len(texts)
             return real_embed(texts, **kwargs)
 
-        core.embed = counting
+        embeddings.embed = counting
         try:
             core.index_vault(verbose=False)
         finally:
-            core.embed = real_embed
+            embeddings.embed = real_embed
         self.assertEqual(embed_calls["n"], 0)
         db = core.reader_connect()
         algo = db.execute("SELECT value FROM meta WHERE key='hash_algo'").fetchone()[0]

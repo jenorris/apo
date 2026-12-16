@@ -17,6 +17,8 @@ import unittest
 from pathlib import Path
 
 from apo_engine import config, core, deferred, okf, ops, vaults
+from apo_engine import ops_guard
+from apo_engine import embeddings
 from apo_engine.json_patch import apply_json_patch
 from apo_engine.markdown_patch import PatchError
 
@@ -52,11 +54,11 @@ class JsonCatalogBase(unittest.TestCase):
         )
         os.environ["APO_VAULTS"] = str(self.vaults_file)
         self._enqueued: list[Path] = []
-        self._orig_enqueue = ops._enqueue_index
-        ops._enqueue_index = lambda b, full: self._enqueued.append(full)
+        self._orig_enqueue = ops_guard._enqueue_index
+        ops_guard._enqueue_index = lambda b, full: self._enqueued.append(full)
 
     def tearDown(self):
-        ops._enqueue_index = self._orig_enqueue
+        ops_guard._enqueue_index = self._orig_enqueue
         okf.clear_contract_cache()
         self.tmp.cleanup()
         for key, val in self._env.items():
@@ -282,12 +284,12 @@ class JsonIndexLifecycleTests(unittest.TestCase):
                 out.append([v / norm for v in vec])
             return out
 
-        core.embed = fake_embed
+        embeddings.embed = fake_embed
 
     def tearDown(self):
         core.writer_close()
         core.reader_close()
-        core.embed = self._saved_embed
+        embeddings.embed = self._saved_embed
         deferred.DEFERRED_DIR = self._saved_deferred_dir
         for key, value in self._saved.items():
             setattr(config, key, value)

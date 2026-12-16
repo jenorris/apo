@@ -15,6 +15,9 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, git_catalog, ops, ref_catalog
+from apo_engine import ops_guard
+from apo_engine import index_db
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -98,8 +101,8 @@ class GitCatalogOpsTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "git_catalog_test"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
@@ -261,7 +264,7 @@ class GitCatalogOpsTest(unittest.TestCase):
 
     def test_ref_catalog_does_not_use_core_writer_connection(self):
         with mock.patch.object(
-            core, "writer_connect", side_effect=AssertionError("main writer used")
+            index_db, "writer_connect", side_effect=AssertionError("main writer used")
         ):
             out = ops.filter_notes({"okf_type": "policy"}, ref="feature/demo")
         self.assertTrue(out["ok"], out)
@@ -335,13 +338,13 @@ class GitCatalogOpsTest(unittest.TestCase):
         self.assertNotIn("policies/only-on-feature.md", paths)
 
     def test_ref_read_does_not_poison_touches(self):
-        ops._recent_touches.clear()
+        ops_guard._recent_touches.clear()
         out = ops.read_note("policies/alpha.md", ref="feature/demo")
         self.assertTrue(out["ok"], out)
-        self.assertEqual(ops._recent_touches, {})
+        self.assertEqual(ops_guard._recent_touches, {})
         wt = ops.read_note("policies/alpha.md")
         self.assertTrue(wt["ok"], wt)
-        self.assertTrue(ops._recent_touches)
+        self.assertTrue(ops_guard._recent_touches)
 
     def test_read_blob_rejects_dotdot(self):
         tip = git_catalog.resolve_tree(self.vault, "feature/demo")

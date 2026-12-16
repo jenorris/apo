@@ -12,6 +12,7 @@ import unittest.mock
 from pathlib import Path
 
 from apo_engine import config, core, ops
+from apo_engine import embeddings
 from apo_engine import git_contract
 
 _DIM = 16
@@ -51,8 +52,8 @@ class TestHistory(unittest.TestCase):
             unittest.mock.patch.object(config, "NOTES_ROOT", self.vault),
             unittest.mock.patch.object(config, "INDEX_PATH", self.index),
             unittest.mock.patch.object(config, "COLLECTION", "history_test"),
-            unittest.mock.patch.object(core, "embed", _fake_embed),
-            unittest.mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            unittest.mock.patch.object(embeddings, "embed", _fake_embed),
+            unittest.mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()

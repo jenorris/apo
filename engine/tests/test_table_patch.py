@@ -11,6 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops
+from apo_engine import ops_guard
+from apo_engine import embeddings
 
 _DIM = 32
 
@@ -51,13 +53,13 @@ class TablePatchTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "table_patch_test"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
         # Reads are remembered per vault:path and count as row proof; start clean.
-        ops._recent_touches.clear()
+        ops_guard._recent_touches.clear()
         core.index_vault(rebuild=True, verbose=False)
 
     def tearDown(self):
@@ -65,7 +67,7 @@ class TablePatchTest(unittest.TestCase):
             p.stop()
         core.writer_close()
         core.reader_close()
-        ops._recent_touches.clear()
+        ops_guard._recent_touches.clear()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _row_hash(self, row_key: str) -> str:
@@ -303,8 +305,8 @@ class ReembedReuseTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "reembed_reuse_test"),
-            mock.patch.object(core, "embed", _counting_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _counting_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()

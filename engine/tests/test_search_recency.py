@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops
+from apo_engine import embeddings
 from apo_engine.index_models import Hit
 from apo_engine.search_recency import admit_newest_capped, newest_dated_first, query_names_date
 
@@ -118,8 +119,8 @@ class SupersededFactSearchTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.tmp / "index.db"),
             mock.patch.object(config, "COLLECTION", "recency_test"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()

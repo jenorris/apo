@@ -12,6 +12,7 @@ from unittest import mock
 import pytest
 
 from apo_engine import config, core, vaults
+from apo_engine import embeddings
 from apo_engine.okf.contract import clear_contract_cache
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "history_sidecar"))
@@ -39,8 +40,8 @@ def _run(tmp_path: Path, style: str) -> dict:
     with mock.patch.object(config, "NOTES_ROOT", vault), \
             mock.patch.object(config, "INDEX_PATH", tmp_path / style / "index.db"), \
             mock.patch.object(config, "COLLECTION", f"hs_{style}"), \
-            mock.patch.object(core, "embed", _fake_embed), \
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]):
+            mock.patch.object(embeddings, "embed", _fake_embed), \
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]):
         vaults.invalidate_bindings_cache()
         clear_contract_cache()
         try:

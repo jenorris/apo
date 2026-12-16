@@ -13,6 +13,7 @@ from unittest import mock
 import yaml
 
 from apo_engine import archival_contract, ops, vaults
+from apo_engine import ops_guard
 
 
 def _write_archival(
@@ -202,7 +203,7 @@ class ArchivalOpsIntegrationTests(unittest.TestCase):
         _default, bindings = vaults.load_bindings()
         self.assertEqual(set(bindings), {"alpha"}, bindings)
         self.assertEqual(_default, "alpha")
-        ops._recent_touches.clear()
+        ops_guard._recent_touches.clear()
 
     def tearDown(self):
         self._env.stop()

@@ -16,6 +16,7 @@ from pathlib import Path
 import sqlite_vec
 
 from apo_engine import config, core
+from apo_engine import embeddings
 
 _TESTS = Path(__file__).resolve().parent
 if str(_TESTS) not in sys.path:
@@ -54,7 +55,7 @@ class ChunkDiffReindexTest(VaultTestCase):
                 out = [None if self._fail_embed_for in t else v for t, v in zip(texts, out)]
             return out
 
-        core.embed = _counting_embed
+        embeddings.embed = _counting_embed
 
     # -- helpers ---------------------------------------------------------------
 

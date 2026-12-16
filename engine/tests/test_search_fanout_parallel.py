@@ -13,6 +13,9 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, index_db, ops, vaults
+from apo_engine import ops_search
+from apo_engine import retrieval
+from apo_engine import embeddings
 
 from test_search_vaults_fanout import _fake_embed
 
@@ -51,7 +54,7 @@ class SearchFanoutParallelTests(unittest.TestCase):
         self._env = mock.patch.dict(os.environ, {"APO_VAULTS": str(reg)}, clear=False)
         self._env.start()
         self._patches = [
-            mock.patch.object(core, "embed", _fake_embed),
+            mock.patch.object(embeddings, "embed", _fake_embed),
             mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", []),
         ]
         for p in self._patches:
@@ -70,7 +73,7 @@ class SearchFanoutParallelTests(unittest.TestCase):
         core.clear_query_embed_cache()
         core.writer_close()
         core.reader_close()
-        ops._reset_search_fanout_pool()
+        ops_search._reset_search_fanout_pool()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def _search(self, **kw):
@@ -83,7 +86,7 @@ class SearchFanoutParallelTests(unittest.TestCase):
         )
 
     def test_two_vaults_two_folders_match_serial(self):
-        with mock.patch.object(ops, "_run_search_pairs", _serial_pairs):
+        with mock.patch.object(ops_search, "_run_search_pairs", _serial_pairs):
             serial = self._search()
         parallel = self._search()
         self.assertTrue(serial["ok"], serial)
@@ -97,7 +100,7 @@ class SearchFanoutParallelTests(unittest.TestCase):
             self.assertEqual(row["qualified_path"], f"{row['vault']}:{row['path']}")
 
     def test_workers_run_concurrently_inside_their_own_bind(self):
-        real = ops._search_one_vault
+        real = ops_search._search_one_vault
         seen: list[tuple[int, str]] = []
         lock = threading.Lock()
         active = peak = 0
@@ -118,8 +121,8 @@ class SearchFanoutParallelTests(unittest.TestCase):
             seen.append((threading.get_ident(), vaults.index_path().name))
             return real_search(*a, **kw)
 
-        with mock.patch.object(ops, "_search_one_vault", probe), mock.patch.object(
-            core, "search", bound_probe
+        with mock.patch.object(ops_search, "_search_one_vault", probe), mock.patch.object(
+            retrieval, "search", bound_probe
         ):
             out = ops.search(
                 "parallelzzz", vaults=["alpha", "beta"], folders=["docs", "notes"], limit=20
@@ -133,14 +136,14 @@ class SearchFanoutParallelTests(unittest.TestCase):
         self.assertNotIn(threading.get_ident(), {tid for tid, _i in seen})
 
     def test_single_pair_stays_on_caller_thread(self):
-        real = ops._search_one_vault
+        real = ops_search._search_one_vault
         tids: list[int] = []
 
         def probe(query, b, **kw):
             tids.append(threading.get_ident())
             return real(query, b, **kw)
 
-        with mock.patch.object(ops, "_search_one_vault", probe):
+        with mock.patch.object(ops_search, "_search_one_vault", probe):
             out = ops.search("parallelzzz", vault="alpha", limit=5)
         self.assertTrue(out["ok"], out)
         self.assertEqual(tids, [threading.get_ident()])
@@ -158,7 +161,7 @@ class SearchFanoutParallelTests(unittest.TestCase):
                     core.reader_connect()
                 return folder, None
 
-            return ops._run_search_pairs(pairs, connect)
+            return ops_search._run_search_pairs(pairs, connect)
 
         with mock.patch.object(index_db, "connect", wraps=index_db.connect) as connect:
             self.assertEqual([name for name, _ in run_once()], ["one", "two", "three"])
@@ -166,12 +169,12 @@ class SearchFanoutParallelTests(unittest.TestCase):
             connect.reset_mock()
             self.assertEqual([name for name, _ in run_once()], ["one", "two", "three"])
             connect.assert_not_called()
-            ops._reset_search_fanout_pool()
+            ops_search._reset_search_fanout_pool()
             self.assertEqual([name for name, _ in run_once()], ["one", "two", "three"])
             self.assertEqual(connect.call_count, 3)
 
     def test_failure_warnings_follow_pair_order(self):
-        real = ops._search_one_vault
+        real = ops_search._search_one_vault
 
         def flaky(query, b, **kw):
             if kw["folder_clean"] == "docs":
@@ -179,8 +182,8 @@ class SearchFanoutParallelTests(unittest.TestCase):
                 raise SystemExit(f"{b.name} down")
             return real(query, b, **kw)
 
-        with mock.patch.object(ops, "_search_one_vault", flaky):
-            with mock.patch.object(ops, "_run_search_pairs", _serial_pairs):
+        with mock.patch.object(ops_search, "_search_one_vault", flaky):
+            with mock.patch.object(ops_search, "_run_search_pairs", _serial_pairs):
                 serial = self._search()
             parallel = self._search()
         self.assertTrue(serial["ok"], serial)
@@ -190,7 +193,7 @@ class SearchFanoutParallelTests(unittest.TestCase):
         self.assertEqual(parallel, serial)
 
     def test_all_pairs_failing_is_an_error(self):
-        with mock.patch.object(ops, "_search_one_vault", side_effect=SystemExit("no index")):
+        with mock.patch.object(ops_search, "_search_one_vault", side_effect=SystemExit("no index")):
             out = self._search()
         self.assertFalse(out["ok"], out)
         self.assertEqual(out["error"], "search_failed")

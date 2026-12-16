@@ -169,5 +169,3 @@ def _known_vault_ids() -> frozenset[str] | None:
     registry load here would warm ``vaults.load_bindings``' cache from inside it.
     """
     return None
-
-__owned__ = ['strip_frontmatter', 'body_start_line', 'content_hash', 'file_hash', 'compile_ignore', 'is_ignored', 'escape_like', 'note_catalog_json', '_FRONTMATTER', '_FRONTMATTER_YAML', '_HEADING', '_FM_KEY_SAFE', '_construct_yaml_timestamp', '_FrontmatterLoader', '_parse_frontmatter', 'note_frontmatter', '_known_vault_ids']

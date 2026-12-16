@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 
 from apo_engine import atomic_io, config, ops
+from apo_engine import ops_mutate
+from apo_engine import ops_guard
 
 _RENDEZVOUS_S = 0.4
 
@@ -75,8 +77,8 @@ def _run_two(fn_a, fn_b) -> list:
 
 def test_two_writers_same_expected_mtime_one_wins(vault, monkeypatch):
     mtime = _seed(vault, "areas/n.md", "# N\n\nold\n")
-    gate = _Rendezvous(ops._guard_write)
-    monkeypatch.setattr(ops, "_guard_write", gate)
+    gate = _Rendezvous(ops_guard._guard_write)
+    monkeypatch.setattr(ops_guard, "_guard_write", gate)
 
     results = _run_two(
         lambda: ops.write_note("areas/n.md", "# N\n\nfrom A\n", expected_modified=mtime),
@@ -95,8 +97,8 @@ def test_two_writers_same_expected_mtime_one_wins(vault, monkeypatch):
 def test_patch_vs_delete_same_expected_mtime_one_wins(vault, monkeypatch):
     mtime = _seed(vault, "areas/n.md", "# N\n\nold\n")
     shared = threading.Barrier(2, timeout=_RENDEZVOUS_S)
-    monkeypatch.setattr(ops, "_guard_write", _Rendezvous(ops._guard_write, shared))
-    monkeypatch.setattr(ops, "_check_mtime", _Rendezvous(ops._check_mtime, shared))
+    monkeypatch.setattr(ops_guard, "_guard_write", _Rendezvous(ops_guard._guard_write, shared))
+    monkeypatch.setattr(ops_guard, "_check_mtime", _Rendezvous(ops_guard._check_mtime, shared))
 
     results = _run_two(
         lambda: ops.patch_note(
@@ -114,7 +116,7 @@ def test_patch_vs_delete_same_expected_mtime_one_wins(vault, monkeypatch):
 
 def test_two_deletes_same_expected_mtime_one_wins(vault, monkeypatch):
     mtime = _seed(vault, "areas/n.md", "# N\n")
-    monkeypatch.setattr(ops, "_check_mtime", _Rendezvous(ops._check_mtime))
+    monkeypatch.setattr(ops_guard, "_check_mtime", _Rendezvous(ops_guard._check_mtime))
 
     results = _run_two(
         lambda: ops.delete_note("areas/n.md", expected_modified=mtime),
@@ -177,14 +179,14 @@ def test_lock_is_held_across_the_atomic_write(vault, monkeypatch):
     full = (vault / "areas/n.md").resolve()
     inside = threading.Event()
     release = threading.Event()
-    real_write = ops.atomic_write_text
+    real_write = atomic_io.atomic_write_text
 
     def slow_write(path, content, **kw):
         inside.set()
         assert release.wait(5)
         return real_write(path, content, **kw)
 
-    monkeypatch.setattr(ops, "atomic_write_text", slow_write)
+    monkeypatch.setattr(atomic_io, "atomic_write_text", slow_write)
     writer = threading.Thread(target=lambda: ops.write_note("areas/n.md", "# N\n\nx\n", overwrite=True))
     writer.start()
     assert inside.wait(5)
@@ -246,22 +248,22 @@ class _SlowIterDict(dict):
 
 def test_recent_touches_prune_does_not_race_an_insert(monkeypatch):
     touches = _SlowIterDict()
-    monkeypatch.setattr(ops, "_recent_touches", touches)
-    monkeypatch.setattr(ops, "_RECENT_TOUCH_TTL_S", 0.0)
+    monkeypatch.setattr(ops_guard, "_recent_touches", touches)
+    monkeypatch.setattr(ops_guard, "_RECENT_TOUCH_TTL_S", 0.0)
     for n in range(5):
         touches[f"work:areas/{n}.md"] = ops.PathTouch(mono=0.0, mtime=1.0)
     errors: list[BaseException] = []
 
     def pruner():
         try:
-            ops._prune_recent_touches()
+            ops_guard._prune_recent_touches()
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
 
     def inserter():
         try:
             time.sleep(0.03)
-            ops._record_path_touch("work", "areas/new.md", 2.0)
+            ops_guard._record_path_touch("work", "areas/new.md", 2.0)
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
 

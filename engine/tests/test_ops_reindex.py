@@ -20,6 +20,8 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, deferred, ops, vaults
+from apo_engine import ops_admin
+from apo_engine import indexing
 
 
 class OpsReindexTest(unittest.TestCase):
@@ -46,7 +48,7 @@ class OpsReindexTest(unittest.TestCase):
         self.assertEqual(out["error"], "bad_request")
 
     def test_flush_no_watcher_warns(self):
-        with mock.patch.object(ops, "watcher_status", return_value={"running": False}):
+        with mock.patch.object(ops_admin, "watcher_status", return_value={"running": False}):
             out = ops.reindex(mode="flush")
         self.assertTrue(out["ok"], out)
         self.assertFalse(out["watcher_running"])
@@ -54,8 +56,8 @@ class OpsReindexTest(unittest.TestCase):
 
     def test_rebuild_no_watcher_runs_inline(self):
         fake_stats = core.IndexStats(added=1, changed=0, removed=0, chunks=2, seconds=0.05)
-        with mock.patch.object(ops, "watcher_status", return_value={"running": False}), mock.patch.object(
-            core, "index_vault", return_value=fake_stats
+        with mock.patch.object(ops_admin, "watcher_status", return_value={"running": False}), mock.patch.object(
+            indexing, "index_vault", return_value=fake_stats
         ) as m:
             out = ops.reindex(mode="rebuild", force=True)
         self.assertTrue(out["ok"], out)
@@ -66,7 +68,7 @@ class OpsReindexTest(unittest.TestCase):
         m.assert_called_once_with(rebuild=True)
 
     def test_rebuild_watcher_live_no_wait_just_signals(self):
-        with mock.patch.object(ops, "watcher_status", return_value={"running": True}):
+        with mock.patch.object(ops_admin, "watcher_status", return_value={"running": True}):
             out = ops.reindex(mode="rebuild", force=False, wait=False)
         self.assertTrue(out["ok"], out)
         self.assertFalse(out["inline"])
@@ -91,7 +93,7 @@ class OpsReindexTest(unittest.TestCase):
         t = threading.Thread(target=fake_watcher, daemon=True)
         t.start()
         try:
-            with mock.patch.object(ops, "watcher_status", return_value={"running": True}):
+            with mock.patch.object(ops_admin, "watcher_status", return_value={"running": True}):
                 out = ops.reindex(mode="rebuild", wait=True, timeout=5.0)
         finally:
             t.join(timeout=5)
@@ -104,7 +106,7 @@ class OpsReindexTest(unittest.TestCase):
     def test_rebuild_watcher_live_wait_times_out(self):
         # No fake watcher thread: the markers never clear, so a short timeout
         # must return promptly with completed=False rather than hang.
-        with mock.patch.object(ops, "watcher_status", return_value={"running": True}):
+        with mock.patch.object(ops_admin, "watcher_status", return_value={"running": True}):
             t0 = time.monotonic()
             out = ops.reindex(mode="rebuild", wait=True, timeout=0.3)
             elapsed = time.monotonic() - t0

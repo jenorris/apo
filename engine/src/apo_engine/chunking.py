@@ -327,5 +327,3 @@ def compute_chunk_id(
     """Composite chunk ID aligned with memsearch / OpenClaw format."""
     raw = f"markdown:{source}:{start_line}:{end_line}:{content_hash}:{model}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
-
-__owned__ = ['_CLEAN_CACHE_MIN_CHARS', '_index_text_cached', 'index_text', '_fits_uncleaned', 'slice_lines', 'section_markdown', 'chunk_markdown', '_note_title', '_markdown_chunk_rows', '_mmd_chunk_rows', 'compute_chunk_id']

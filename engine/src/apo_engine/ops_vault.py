@@ -29,7 +29,6 @@ from apo_engine.ops_common import (
     _top_level_dirs,
     OpsError,
 )
-from apo_engine.ops_guard import _enqueue_index
 from apo_engine.ops_read import graph_export
 
 
@@ -37,6 +36,7 @@ _lint_sweep_cache: OrderedDict[tuple[str, str, bool, str], tuple[float, dict[str
 _lint_sweep_cache_lock = threading.Lock()
 _LINT_SWEEP_CACHE_TTL = 120.0
 _LINT_SWEEP_CACHE_MAX = 32
+from apo_engine import ops_guard  # seams tests patch: call through the module
 
 
 def _lint_cache_fingerprint(root: Path) -> str:
@@ -470,7 +470,7 @@ def vault_op(
                 atomic_write_bytes(dst_file, f.read_bytes())
         if not dry_run:
             for rel in copied:
-                _enqueue_index(dst_b, dst_root / rel)
+                ops_guard._enqueue_index(dst_b, dst_root / rel)
         out = {
             "ok": True,
             "action": "clone",

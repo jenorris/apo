@@ -17,6 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -138,8 +139,8 @@ class SearchExpandedIndexedTest(unittest.TestCase):
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "query_expansion_test"),
             mock.patch.object(config, "QUERY_EXPAND", False),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for patch in self._patches:
             patch.start()

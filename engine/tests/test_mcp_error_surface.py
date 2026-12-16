@@ -25,6 +25,10 @@ from pydantic import ValidationError as PydanticValidationError
 from pydantic import create_model
 
 from apo_engine import config, metrics_backend, ops, ops_place, tool_metrics
+from apo_engine import atomic_io
+from apo_engine import ops_mutate
+from apo_engine import ops_guard
+from apo_engine import ops_common
 from apo_engine.arg_coercion import coerce_arguments, optional_non_nullable
 from apo_engine.markdown_patch import apply_patch
 from apo_engine.patch_ops import PatchNoteOp, ReplaceTextOp
@@ -47,7 +51,7 @@ def vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(config, "COLLECTION", _COLLECTION)
     monkeypatch.setattr(config, "OKF_CONTRACT", "")
     monkeypatch.setattr(config, "OKF_ENFORCEMENT", "off")
-    ops._recent_touches.clear()
+    ops_guard._recent_touches.clear()
     return root
 
 
@@ -70,7 +74,7 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(config, "COLLECTION", _COLLECTION)
     monkeypatch.setattr(config, "OKF_CONTRACT", "")
     monkeypatch.setattr(config, "OKF_ENFORCEMENT", "off")
-    ops._recent_touches.clear()
+    ops_guard._recent_touches.clear()
     monkeypatch.setenv("APO_NOTES_ROOT", str(root))
     monkeypatch.setenv("APO_INDEX", str(tmp_path / "index.db"))
     monkeypatch.setenv("APO_RUNTIME_COLLECTION", _COLLECTION)
@@ -226,7 +230,7 @@ def _deny_writes(monkeypatch) -> None:
     def deny(path, content, **_kw):
         raise PermissionError(13, "Permission denied", f"{path.parent}/.{path.name}.ab12.tmp")
 
-    monkeypatch.setattr(ops, "atomic_write_text", deny)
+    monkeypatch.setattr(atomic_io, "atomic_write_text", deny)
 
 
 def _assert_io_error(out: dict, vault: Path, rel: str) -> None:
@@ -288,7 +292,7 @@ def test_move_note_oserror_is_io_error(vault, monkeypatch):
 
 def test_io_error_scrubs_absolute_paths_from_custom_oserror_text(vault):
     full = vault / "areas" / "n.md"
-    out = ops._io_error(OSError(1, f"refusing to replace symlink {full}"), full, "areas/n.md")
+    out = ops_common._io_error(OSError(1, f"refusing to replace symlink {full}"), full, "areas/n.md")
     assert out["error"] == "io_error" and out["path"] == "areas/n.md"
     assert out["message"] == "cannot write areas/n.md: refusing to replace symlink areas/n.md"
 

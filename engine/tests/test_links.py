@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, links, ops, ranking, vaults
+from apo_engine import embeddings
 from test_retrieval_gaps import _fake_embed
 
 
@@ -117,8 +118,8 @@ class IndexedLinksTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.index),
             mock.patch.object(config, "COLLECTION", "links_test"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for patch in self._patches:
             patch.start()

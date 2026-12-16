@@ -16,6 +16,7 @@ from unittest import mock
 import yaml
 
 from apo_engine import config, core, ops, search_contract, vaults
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -66,8 +67,8 @@ class SearchContractTests(unittest.TestCase):
             mock.patch.object(config, "INDEX_PATH", self.tmp / "index.db"),
             mock.patch.object(config, "COLLECTION", "search_contract_test"),
             mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", []),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
@@ -250,7 +251,7 @@ class SearchContractFanoutTests(unittest.TestCase):
         )
         self._env.start()
         self._patches = [
-            mock.patch.object(core, "embed", _fake_embed),
+            mock.patch.object(embeddings, "embed", _fake_embed),
             mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", ["inbox/*"]),
         ]
         for p in self._patches:

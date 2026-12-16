@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops, vaults
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -79,7 +80,7 @@ class SearchVaultsFanoutTests(unittest.TestCase):
         )
         self._env.start()
         self._patches = [
-            mock.patch.object(core, "embed", _fake_embed),
+            mock.patch.object(embeddings, "embed", _fake_embed),
             mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", []),
         ]
         for p in self._patches:

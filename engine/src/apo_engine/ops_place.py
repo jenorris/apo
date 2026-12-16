@@ -8,7 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from apo_engine import config, deferred as index_deferred, okf as apo_okf
-from apo_engine.atomic_io import atomic_write_text, note_write_lock
+from apo_engine import atomic_io
+from apo_engine.atomic_io import note_write_lock
 from apo_engine.markdown_patch import apply_patch
 from apo_engine.validation_hints import flatten_patch_failure_error
 from apo_engine.ops_common import (
@@ -25,13 +26,11 @@ from apo_engine.ops_common import (
 )
 from apo_engine.ops_admin import _attach_watcher_tip
 from apo_engine.ops_guard import (
-    _check_mtime,
-    _enqueue_index,
-    _enqueue_purge,
     _finalize_write,
     _prepare_write_content,
     _reject_if_ref,
 )
+from apo_engine import ops_guard  # seams tests patch: call through the module
 
 
 def _send_allow_roots() -> list[Path]:
@@ -282,7 +281,7 @@ def _copy_into_vault(
         return _err(src=src_display, dst=dst, error=e.code, message=e.message)
 
     with note_write_lock(dst_full):
-        if (guard := _check_mtime(dst_full, expected_modified, dst)):
+        if (guard := ops_guard._check_mtime(dst_full, expected_modified, dst)):
             return {**guard, "src": src_display, "dst": dst}
         if dst_full.exists() and not overwrite:
             return _err(
@@ -351,10 +350,10 @@ def _copy_into_vault(
         )
 
         try:
-            atomic_write_text(dst_full, to_write)
+            atomic_io.atomic_write_text(dst_full, to_write)
         except OSError as e:
             return _io_error(e, dst_full, dst, src=src_display, dst=dst)
-        _enqueue_index(b, dst_full)
+        ops_guard._enqueue_index(b, dst_full)
         from apo_engine.history_stamp import stamp_after_write
 
         hist_warn = stamp_after_write(root, dst, prior, to_write)
@@ -442,14 +441,14 @@ def delete_note(
     with note_write_lock(full):
         if not full.exists():
             return _err(path=path, error="not_found", message="note not found")
-        if guard := _check_mtime(full, expected_modified, path):
+        if guard := ops_guard._check_mtime(full, expected_modified, path):
             return guard
         abs_path = str(full.resolve())
         full.unlink()
         from apo_engine.history_stamp import remove_with_note
 
         hist_warn = remove_with_note(root, path)
-        purged = _enqueue_purge(b, full)
+        purged = ops_guard._enqueue_purge(b, full)
         index_deferred.dequeue_paths(b.collection, [abs_path])
     out: dict[str, Any] = {
         "ok": True,

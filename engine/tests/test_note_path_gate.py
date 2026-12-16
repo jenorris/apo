@@ -10,6 +10,7 @@ import unittest.mock
 from pathlib import Path
 
 from apo_engine import config, okf, ops
+from apo_engine import ops_guard
 
 
 class NotePathGateBase(unittest.TestCase):
@@ -373,7 +374,7 @@ class NotePathGateTests(NotePathGateBase):
 
     def test_failed_delete_does_not_enqueue_purge(self):
         with unittest.mock.patch.object(Path, "unlink", side_effect=OSError("denied")):
-            with unittest.mock.patch.object(ops, "_enqueue_purge") as enqueue:
+            with unittest.mock.patch.object(ops_guard, "_enqueue_purge") as enqueue:
                 with self.assertRaisesRegex(OSError, "denied"):
                     ops.delete_note("areas/threads/good.md", vault="meta")
         enqueue.assert_not_called()

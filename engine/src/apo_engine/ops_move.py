@@ -21,11 +21,9 @@ from apo_engine.ops_common import (
     OpsError,
 )
 from apo_engine.ops_guard import (
-    _check_mtime,
-    _enqueue_index,
-    _enqueue_purge,
     _finalize_write,
 )
+from apo_engine import ops_guard  # seams tests patch: call through the module
 
 
 def move_note(
@@ -157,7 +155,7 @@ def _move_locked(
 
     if not src_full.exists():
         return _err(src=src, dst=dst, error="not_found", message=f"source note not found: {src}")
-    if (guard := _check_mtime(src_full, expected_modified, src)):
+    if (guard := ops_guard._check_mtime(src_full, expected_modified, src)):
         return {**guard, "src": src, "dst": dst}
     if dst_full.exists() and not overwrite:
         return _err(src=src, dst=dst, error="destination_exists", message="pass overwrite=true to replace")
@@ -241,8 +239,8 @@ def _move_locked(
         if (w := stamp_after_write(root, at, edit.before, edit.after)):
             warnings.append(w)
         if rel != src:
-            _enqueue_index(b, root / rel)
-    purged = _enqueue_purge(b, Path(src_abs))
+            ops_guard._enqueue_index(b, root / rel)
+    purged = ops_guard._enqueue_purge(b, Path(src_abs))
     index_deferred.requeue_move(b.collection, src_abs, str(dst_full.resolve()))
 
     out: dict[str, Any] = {

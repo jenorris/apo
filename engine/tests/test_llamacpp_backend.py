@@ -10,6 +10,7 @@ import unittest.mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from apo_engine import config, core
+from apo_engine import embeddings
 
 from test_core import VaultTestCase
 
@@ -52,7 +53,7 @@ class _Handler(BaseHTTPRequestHandler):
 class LlamaCppCase(VaultTestCase):
     def setUp(self):
         super().setUp()
-        core.embed = self._saved_embed  # exercise the real embed()
+        embeddings.embed = self._saved_embed  # exercise the real embed()
         self.server = HTTPServer(("127.0.0.1", 0), _Handler)
         self.server.seen = []
         _serve(self.server)

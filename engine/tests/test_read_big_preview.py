@@ -12,6 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, ops
+from apo_engine import ops_guard
+from apo_engine import embeddings
 
 _DIM = 16
 
@@ -47,12 +49,12 @@ class BigPreviewTest(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.tmp / "index.db"),
             mock.patch.object(config, "COLLECTION", "big_preview_test"),
-            mock.patch.object(core, "embed", _fake_embed),
-            mock.patch.object(core, "query_embed", lambda q: _fake_embed([q])[0]),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
         for p in self._patches:
             p.start()
-        ops._recent_touches.clear()
+        ops_guard._recent_touches.clear()
         core.index_vault(rebuild=True, verbose=False)
 
     def tearDown(self):
@@ -86,7 +88,7 @@ class BigPreviewTest(unittest.TestCase):
         out = ops.read_note("log.md")
         for k in ("modified", "body_hash", "content_hash", "frontmatter_hash"):
             self.assertNotIn(k, out)
-        self.assertEqual(ops._recent_touches, {})
+        self.assertEqual(ops_guard._recent_touches, {})
 
     def test_force_returns_whole_body_with_proof(self):
         out = ops.read_note("log.md", force=True)
@@ -116,14 +118,14 @@ class SectionPreviewProofTest(BigPreviewTest):
         big = "## Big\n\n" + "section words here. " * 2000 + "\n"
         (self.vault / "sec.md").write_text("# Sec\n\n" + big + "\n## Small\n\nshort\n", encoding="utf-8")
         core.index_vault(verbose=False)
-        ops._recent_touches.clear()
+        ops_guard._recent_touches.clear()
 
     def _assert_no_proof(self, out):
         self.assertTrue(out["preview_truncated"], out)
         for key in ("modified", "content_hash", "body_hash", "frontmatter_hash"):
             self.assertNotIn(key, out)
         # No read record either, so later writes cannot cite this read as proof.
-        self.assertFalse([k for k in ops._recent_touches if "sec.md" in str(k)], ops._recent_touches)
+        self.assertFalse([k for k in ops_guard._recent_touches if "sec.md" in str(k)], ops_guard._recent_touches)
 
     def test_heading_preview_gives_no_proof(self):
         self._assert_no_proof(ops.read_note("sec.md", heading="Big"))
