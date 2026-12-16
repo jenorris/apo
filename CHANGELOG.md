@@ -23,6 +23,19 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Fixed
 
+- **Smaller fixes from the 2026-12-15 review.** Watcher liveness comes from
+  `watch.lock`, so a hand-started watcher no longer lets `reindex` run a second
+  index writer, and the launchd wrapper runs in discovery mode without
+  `APO_NOTES_ROOT`. A truncated section read (`heading=`, `chunk_hash=`) is no
+  write proof, like a whole-note preview. `move_note` plans under the moved
+  vault's own rules and backs files up by copy where hard links are missing.
+  `apo_admin` reads `"false"` as false and reports bad values as
+  `bad_parameters`. A read-only reader survives an index from an older engine.
+  A failed index enqueue is reported in the reply. The Docker image documents
+  its one reachable mode (0.0.0.0 with auth), ships `git`, and is built in CI;
+  a missing `git` binary is a failed result, not a crash. A test keeps the
+  version strings in sync. Employer ticket data left the public tree.
+
 - **Every vault writer takes the note lock; git sync waits for writes.**
   `lint_fix`, hygiene, `okf fix`/`linkify` and contract migrate wrote with no
   lock and could overwrite an agent's edit. They now rewrite each note under its
