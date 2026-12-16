@@ -1,8 +1,13 @@
-"""FastMCP middleware: enforce a token client's vault scope server-side.
+"""FastMCP middleware: enforce a client's vault scope server-side.
 
 A bearer client whose tokens-file entry lists ``vaults`` (see
-:class:`apo_engine.mcp_auth.StaticBearerTokenVerifier`) can only touch those
-vaults, whatever its prompt says:
+:class:`apo_engine.mcp_auth.StaticBearerTokenVerifier`), or an OIDC persona
+whose ``mcp-auth.json`` entry does (see
+:class:`apo_engine.mcp_auth.PersonaGoogleTokenVerifier`), can only touch those
+vaults, whatever its prompt says. Both verifiers set the same access-token
+claims (``apo_vaults``, ``apo_default_vault``, ``apo_read_only_vaults``), and
+this middleware reads only those claims, so tokens and personas are enforced
+identically:
 
 - every vault a request names — ``vault=``, ``vaults=[]``, a ``<vault_id>:``
   prefix on ``path`` / ``folder`` / ``folders``, the ``vault`` tool's nested
@@ -10,8 +15,17 @@ vaults, whatever its prompt says:
   — must be in scope, else the call fails with ``vault_out_of_scope``;
 - a request that names no vault gets the client's ``default_vault`` (or, for
   multi-vault ``vault`` actions, its whole scope) instead of the server default;
+- a mutating tool (``write_note``, ``edit_note``, ``edit_table``,
+  ``move_note``, ``delete_note``) whose target vault — named, prefixed or the
+  injected default — is in ``read_only_vaults`` fails with ``read_only_vault``
+  before any ops code runs; reads of that vault still work. When every
+  in-scope vault is read-only the mutating tools are hidden from ``tools/list``;
+- ``ref=`` (git tip reads on ``read_note`` / ``search_notes``) is refused: git
+  reads resolve paths from the repository's top level, which can hold other
+  vaults when vault roots share one repository;
 - ``apo_admin`` and any tool this middleware doesn't know are refused, and
-  hidden from ``tools/list``;
+  hidden from ``tools/list`` (``read_only_vault`` when the admin target is a
+  read-only vault, else ``vault_out_of_scope``);
 - ``apo://vaults`` lists only in-scope vaults.
 
 Unscoped callers (no token, or a token without ``vaults``) pass through
@@ -21,6 +35,7 @@ untouched, so stdio, the loopback instance and existing clients are unaffected.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 from fastmcp.exceptions import ResourceError, ToolError
@@ -39,15 +54,35 @@ MULTI_VAULT_ACTIONS = frozenset({"list", "merge", "project", "query", "schema"})
 # ``src``/``dst``: ``move_note`` takes both at top level; each may carry a prefix.
 PREFIXABLE_ARGS = ("path", "folder", "src", "dst")
 DENIED_TOOLS = frozenset({"apo_admin"})
+# Tools that change files (``_MUTATE`` in mcp/server.py, apo_admin aside).
+# test_vault_scope keeps this in step with the server's annotations.
+MUTATING_TOOLS = frozenset({"write_note", "edit_note", "edit_table", "move_note", "delete_note"})
 
 
-def _scope() -> tuple[list[str], str] | None:
+@dataclass(frozen=True)
+class Scope:
+    vaults: list[str]
+    default: str
+    read_only: frozenset[str]
+
+
+def _names(raw: Any) -> list[str]:
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [v.strip() for v in raw if isinstance(v, str) and v.strip()]
+
+
+def _scope() -> Scope | None:
     token = get_access_token()
     claims = (token.claims or {}) if token is not None else {}
-    vaults = claims.get("apo_vaults")
+    vaults = _names(claims.get("apo_vaults"))
     if not vaults:
         return None
-    return list(vaults), claims.get("apo_default_vault") or vaults[0]
+    default = claims.get("apo_default_vault")
+    default = default.strip() if isinstance(default, str) and default.strip() in vaults else vaults[0]
+    return Scope(vaults, default, frozenset(_names(claims.get("apo_read_only_vaults"))) & set(vaults))
 
 
 class VaultScopeMiddleware(Middleware):
@@ -62,6 +97,15 @@ class VaultScopeMiddleware(Middleware):
             return None
         head = value.split(":", 1)[0].strip()
         return head if head in set(self._known_vaults()) else None
+
+    @staticmethod
+    def _refuse_read_only(tool: str, targets: Iterable[str], scope: Scope) -> None:
+        bad = sorted({t for t in targets if t in scope.read_only})
+        if bad:
+            raise ToolError(
+                f"read_only_vault: {tool} cannot change {', '.join(bad)}; "
+                "this client may read that vault but not write it"
+            )
 
     @staticmethod
     def _deny(names: Iterable[str], allowed: list[str]) -> None:
@@ -108,19 +152,30 @@ class VaultScopeMiddleware(Middleware):
         scope = _scope()
         if scope is None:
             return await call_next(context)
-        allowed, default = scope
+        allowed, default = scope.vaults, scope.default
         name = context.message.name
         args = dict(context.message.arguments or {})
 
         if name in DENIED_TOOLS:
+            params = args.get("parameters") if isinstance(args.get("parameters"), dict) else {}
+            target = next(
+                (v.strip() for v in (args.get("vault"), params.get("vault")) if isinstance(v, str) and v.strip()),
+                default,
+            )
+            if target in scope.read_only:
+                raise ToolError(f"read_only_vault: {name} is not available on read-only vault {target}")
             raise ToolError(f"vault_out_of_scope: {name} is not available to vault-scoped clients")
 
         if name == "vault":
             request = dict(args.get("request") or {})
             named = self._referenced(request)
             self._deny(named, allowed)
+            action = str(request.get("action") or "list").strip().lower()
+            # The published vault tool is read-only; clone and lint fix=true live
+            # behind apo_admin. Refuse them here too in case a variant ever leaks.
+            if action == "clone" or request.get("fix"):
+                self._refuse_read_only(f"vault {action}", named or {default}, scope)
             if not named:
-                action = str(request.get("action") or "list").strip().lower()
                 if action in MULTI_VAULT_ACTIONS or action in ("contracts", "describe"):
                     request["vaults"] = list(allowed)
                 else:
@@ -134,6 +189,15 @@ class VaultScopeMiddleware(Middleware):
         elif name in VAULT_ARG_TOOLS:
             named = self._referenced(args)
             self._deny(named, allowed)
+            if isinstance(args.get("ref"), str) and args["ref"].strip():
+                # git_catalog reads <commit>:<path> from the repository's top level,
+                # so when vault roots share one repo a git tip holds other vaults' files.
+                raise ToolError(
+                    "vault_out_of_scope: ref= (git tip reads) is not available to vault-scoped "
+                    "clients; a git tip can hold files outside this client's vaults"
+                )
+            if name in MUTATING_TOOLS:
+                self._refuse_read_only(name, named or {default}, scope)
             if not named:
                 args["vault"] = default
         else:
@@ -144,18 +208,21 @@ class VaultScopeMiddleware(Middleware):
 
     async def on_list_tools(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:
         tools = await call_next(context)
-        if _scope() is None:
+        scope = _scope()
+        if scope is None:
             return tools
+        all_read_only = set(scope.vaults) <= scope.read_only
         return [
             t for t in tools
-            if t.name in VAULT_ARG_TOOLS or t.name in MULTI_VAULT_TOOLS or t.name == "vault"
+            if (t.name in VAULT_ARG_TOOLS or t.name in MULTI_VAULT_TOOLS or t.name == "vault")
+            and not (all_read_only and t.name in MUTATING_TOOLS)
         ]
 
     async def on_read_resource(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:
         scope = _scope()
         if scope is None:
             return await call_next(context)
-        allowed, _ = scope
+        allowed = scope.vaults
         uri = str(context.message.uri)
         if uri.startswith("note://"):
             vault = uri[len("note://"):].split("/", 1)[0]
@@ -171,4 +238,4 @@ def scoped_vault_ids(all_ids: Iterable[str]) -> list[str]:
     """For resources: the caller's in-scope subset of ``all_ids`` (all when unscoped)."""
     scope = _scope()
     ids = list(all_ids)
-    return ids if scope is None else [v for v in ids if v in scope[0]]
+    return ids if scope is None else [v for v in ids if v in scope.vaults]

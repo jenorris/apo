@@ -78,7 +78,7 @@ Safety:
 - each index is attached `mode=ro`;
 - an authorizer allows `SELECT` over the views only;
 - row and time caps apply;
-- vault-scoped tokens see only their vaults.
+- vault-scoped tokens and personas see only their vaults (see [multi-vault.md](multi-vault.md#vault-scoped-clients-tokens-and-personas)).
 
 ```sql
 SELECT title FROM notes WHERE okf_type='character' AND status='dead';

@@ -71,7 +71,7 @@ def _digest(token: str) -> str:
 def _public(name: str, entry: dict) -> dict:
     """An entry without its digest: what the API may show."""
     out = {"name": name}
-    for key in ("vaults", "default_vault", "issued", "issued_by", "rotated"):
+    for key in ("vaults", "default_vault", "read_only_vaults", "issued", "issued_by", "rotated"):
         if key in entry:
             out[key] = entry[key]
     return out
@@ -123,6 +123,14 @@ class TokenRegistry:
         with self._editing() as data:
             entry = self._managed(admin, data, name)
             entry["vaults"], entry["default_vault"] = vaults, default_vault
+            # read_only_vaults must stay a subset of vaults, or the whole tokens
+            # file stops parsing (and the previous clients stay in force).
+            if "read_only_vaults" in entry:
+                kept = [v for v in entry["read_only_vaults"] or [] if v in vaults]
+                if kept:
+                    entry["read_only_vaults"] = kept
+                else:
+                    del entry["read_only_vaults"]
             entry["issued_by"] = actor
         return _public(name, entry)
 

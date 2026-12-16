@@ -146,6 +146,23 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   `history` (`engine/benchmarks/sql_bakeoff/fixture_history.py`). Schema: each
   of the four tools grows 72 chars; the full surface is 13,969 chars and core
   5,904.
+- **Scoped personas and read-only vault scopes (D18).** An `mcp-auth.json`
+  persona may carry `vaults`, `default_vault` and `read_only_vaults`, enforced
+  exactly like a scoped bearer token; a tokens-file entry may carry
+  `read_only_vaults` too (a subset of `vaults`).
+  - `write_note`, `edit_note`, `edit_table`, `move_note`, `delete_note` and
+    `apo_admin` on a read-only vault fail with `read_only_vault` before any
+    ops code runs; reads still work.
+  - When every in-scope vault is read-only, the mutating tools are hidden
+    from `tools/list`.
+  - `read_only_vaults` outside `vaults` is a config error.
+  - Persona scope comes only from `mcp-auth.json`: `apo_*` claims in the
+    identity token are dropped.
+  - Scoped clients (tokens too) can no longer pass `ref=` to `read_note` or
+    `search_notes`: a git read resolves paths from the repository top, so
+    vault roots that share one repository leaked each other's files.
+  - Unscoped personas and tokens behave as before. See
+    [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens-and-personas).
 
 - **Agents can register and rename OKF types, with the host's OK.**
   `apo_admin invoke okf_types`: `list`, `add_type` (class, history_fields,
