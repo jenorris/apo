@@ -26,6 +26,7 @@ _ADMIN_CAPABILITIES = frozenset({
     "lint_fix",
     "vault_clone",
     "import_note",
+    "okf_types",
 })
 
 _TOP_LEVEL = frozenset({

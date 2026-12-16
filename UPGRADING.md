@@ -166,6 +166,13 @@ What changes for each caller, and what to do about it. Release notes are in
   none), `links_retargeted` (with `overwrite=true`, links that named the
   replaced note) and `links_not_rewritten` (links from other vaults). Pass
   `rewrite_links=false` for the 0.45 behaviour.
+- **Agents can change the OKF type registry, with confirmation.** New admin
+  capability `apo_admin invoke okf_types` (`list`, `add_type`, `rename_type`,
+  `add_rule` for soft rules), validated and dry-run first, applied in one
+  transaction (10 admin capabilities). Contract writes through note tools stay
+  refused, and the refusal now names this route. Writes with a type the
+  contract does not name get `type.unregistered`; a case-only variant gets
+  `type.spelling`. See docs/contracts/okf-types.md.
 - **Writers outside the ops layer take note locks.** `lint_fix`, hygiene,
   `okf fix`, `okf linkify` and `contracts migrate` rewrite each note under its
   lock and re-fix it from current text if an agent changed it meanwhile; a note

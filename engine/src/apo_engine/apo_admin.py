@@ -66,6 +66,29 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
             "fields": "frontmatter fields to merge (host copies)",
         },
     },
+    "okf_types": {
+        "description": (
+            "Change the vault's OKF type registry: list | add_type (class, history_fields, "
+            "field_types, dated_lists) | rename_type (contract keys and every note's type, one "
+            "transaction) | add_rule (soft folder rule for a registered type). Validated and "
+            "dry-run first; hard/exempt rules, computed fields and other contracts stay host-only."
+        ),
+        "read_only": False,
+        "destructive": False,
+        "confirm_policy": "unless dry_run or op=list",
+        "parameters": {
+            "op": "list | add_type | rename_type | add_rule",
+            "type": "type name (add_type, rename_type, add_rule)",
+            "to": "new name (rename_type)",
+            "class": "living | record (add_type)",
+            "history_fields": "fields whose change stamps a milestone (add_type, class living)",
+            "field_types": "{field: number|text|list} (add_type)",
+            "dated_lists": "oldest_first | newest_first (add_type)",
+            "match": "vault-relative glob (add_rule)",
+            "required_fields": "fields notes under the rule must carry (add_rule)",
+            "dry_run": "bool: return the diff and dry-run report without writing",
+        },
+    },
     "index_health": {
         "description": (
             "Per-vault index diagnostics: db/WAL file sizes on disk, row counts across "
@@ -174,6 +197,9 @@ def _needs_confirm(name: str, parameters: dict[str, Any]) -> bool:
         # an unconfirmed direct write via the no-watcher path.
         if mode == "rebuild" or flag(parameters.get("force"), "force"):
             return True
+    if name == "okf_types":
+        op = str(parameters.get("op") or "list").strip().lower()
+        return op != "list" and not flag(parameters.get("dry_run"), "dry_run")
     if name == "git_sync":
         action = str(parameters.get("action") or "status").strip().lower()
         return action in ("run", "pull", "rebase")

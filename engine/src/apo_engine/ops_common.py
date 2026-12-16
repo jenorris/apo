@@ -167,10 +167,14 @@ def _require_note_path(
     if any(has_blocked_dot_segment(candidate) for candidate in canonical):
         raise OpsError("bad_path", "path is not a note")
     if any(is_contract_schema_path(candidate) for candidate in canonical):
-        raise OpsError(
-            "protected_control_plane",
-            "contract schema files are host-controlled; use filesystem or CLI administration",
-        )
+        rel = sorted(canonical)[0]
+        if "okf-contract" in rel:
+            hint = ("to add, rename or give folder rules to OKF types use apo_admin invoke okf_types "
+                    "(dry_run=true shows the diff; the host confirms); anything else in it: ask the operator "
+                    f"to edit {rel}")
+        else:
+            hint = f"ask the operator to edit {rel} on the host"
+        raise OpsError("protected_control_plane", f"contract files are host-controlled; {hint}")
     from apo_engine.history_sidecar import SIDECAR_SUFFIX, is_sidecar
 
     if any(is_sidecar(candidate) for candidate in canonical):

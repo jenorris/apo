@@ -285,6 +285,17 @@ def _prepare_write_content(
         flaws.extend(
             note_lint.flaws_from_okf(okf_result, path=path, vault=vault)
         )
+        if getattr(okf_result, "okf_type", None) and vault:
+            from apo_engine import okf as _okf
+
+            try:
+                contract = _okf.get_contract(_binding(vault).resolved().root)
+            except Exception:  # noqa: BLE001 - no contract or binding: nothing to compare against
+                contract = None
+            from apo_engine.type_registry import flaw_unregistered_type
+
+            if (unreg := flaw_unregistered_type(okf_result.okf_type, contract, path=path, vault=vault)):
+                flaws.append(unreg)
     text, fmt_flaws = note_lint.apply_auto_fixes(
         content, path=path, vault=vault, enabled=True
     )

@@ -96,6 +96,16 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **Agents can register and rename OKF types, with the host's OK.**
+  `apo_admin invoke okf_types`: `list`, `add_type` (class, history_fields,
+  field_types, dated_lists), `rename_type` (contract keys and every note's type
+  in one transaction) and `add_rule` (soft folder rules only). Each change is
+  validated and dry-run first, keeps the contract's comments, and needs
+  `confirm=true`; hard rules, computed fields and other contracts stay
+  host-only. The contract refusal and the `vault types` tip name the route.
+  Writes get `type.unregistered` (or `type.spelling` for a case-only variant).
+  `vault types` reports spelling drift once, not again for the mirrored `type`.
+
 - **Links follow moves (D14).** `move_note` rewrites every in-vault link the
   move would break or retarget, including the moved note's own relative links
   and frontmatter link fields, and leaves links that still resolve as written.
