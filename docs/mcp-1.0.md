@@ -1,0 +1,103 @@
+# Apo 1.0 MCP surface
+
+The 1.0 MCP surface is **10 tools, about 14k chars** of descriptions and schemas. In 0.45 it was 13 tools and 24k chars.
+
+- **Reads:** one read-only SQL tool.
+- **Writes:** two tools built on universal syntaxes.
+- **Concurrency:** one `etag`.
+
+Evidence for each choice is the 2026-12 bake-off: `engine/benchmarks/sql_bakeoff/` and the
+report in its results folder.
+
+| Tool | Job |
+|---|---|
+| `query(sql, vaults?, limit?)` | Read-only SQLite over the index of every vault you may read |
+| `search_notes(query, …)` | Hybrid meaning + keyword search; hits carry `chunk_hash` |
+| `read_note(path \| chunk_hash, …)` | Note or section text from disk; reply carries `etag` |
+| `write_note(path, content?, frontmatter?, if_match?)` | Create a note, or replace one whole (needs `if_match`) |
+| `edit_note(path, if_match, frontmatter_patch?, edits?, append?, heading?)` | Change part of a note |
+| `edit_table(path, sql, if_match, heading?)` | One `UPDATE` / `INSERT` / `DELETE` on a note's GFM table |
+| `move_note`, `delete_note` | Move/rename with link rewrite; delete |
+| `vault(request={action})` | Registry, contracts, stats, lint, export, `schema` |
+| `apo_admin` | Engine admin |
+
+## `query`
+
+The tool description is generated at server start. It holds `CREATE VIEW` lines for every view, with
+the live frontmatter keys as `notes` columns, plus four rules. It has no example queries: the
+bake-off found that examples cost tokens and did not help.
+
+| View | Columns |
+|---|---|
+| `notes` | `path, vault, okf_type, title, modified, bytes, fm`, plus every frontmatter key |
+| `props` | `path, vault, key, value`: one row per scalar or list item |
+| `links` | `source, vault, target, target_name, source_name, kind, status, target_vault, heading, line, text` |
+| `chunks` | `path, title, vault, heading, chunk_hash, ord, start_line, text` |
+| `fts` | `path, title, vault, heading, chunk_hash, text, rank`. Needs `WHERE q='fts5 query'` |
+| `milestones` | `path, title, vault, id, version, date, author, source, summary, field, old_value, new_value` |
+
+Rules:
+- Frontmatter values have `[[links]]` unwrapped.
+- Text compares ignore case.
+- Columns named after SQL words are quoted: `"from"`, `"to"`.
+- Every reply reports `index_lag`. When it is non-empty, confirm those notes with `read_note`, which reads the disk.
+
+Safety:
+- each index is attached `mode=ro`;
+- an authorizer allows `SELECT` over the views only;
+- row and time caps apply;
+- vault-scoped tokens see only their vaults.
+
+```sql
+SELECT title FROM notes WHERE okf_type='character' AND status='dead';
+SELECT n.title FROM notes n JOIN props p USING (vault, path) WHERE p.key='tags' AND p.value='spy';
+SELECT source_name, kind FROM links WHERE target_name='Harrow';                         -- backlinks
+WITH RECURSIVE inside(name) AS (SELECT 'Harrow' UNION SELECT l.source_name FROM links l
+  JOIN inside i ON l.target_name=i.name AND l.kind='part_of') SELECT * FROM inside;    -- graph walk
+SELECT title, old_value FROM milestones WHERE field='status' AND new_value='dead';      -- history
+SELECT path FROM notes ORDER BY modified DESC LIMIT 10;                                 -- recent
+```
+
+## Writes
+
+**`etag` / `if_match`.**
+- `read_note` and every write return `etag`.
+- Changing an existing note needs `if_match=<etag>`. A stale etag returns `stale_write`: re-read and retry.
+- One opaque value replaces `expected_modified` and the three `expected_*_hash` params.
+
+**`edit_note`** does everything below in one call:
+- `frontmatter_patch`: a JSON Merge Patch ([RFC 7386](https://www.rfc-editor.org/rfc/rfc7386)).
+  - Keys set values, `null` deletes, nested objects merge, and lists are replaced whole.
+  - JSON types are kept: `6` stays an integer.
+  - Also, a numeric or boolean string sent for a numeric or boolean field keeps that field's type.
+- `edits`: `[{old, new}]` replacement pairs on the body. Each `old` must match exactly once (`edit_not_unique` / `edit_not_found`).
+- `append`: added at the end of the note, or of the `heading` section.
+
+**`edit_table`** runs one SQL statement on an in-memory copy of the note's single GFM table, named `t`, with the header cells as columns.
+- Anything except `INSERT` / `UPDATE` / `DELETE` on `t` is refused.
+- The result is written back through the guarded `replace_table` op, so contracts, history and indexing behave as before.
+- If the note has several tables, pass `heading=`.
+
+## Migration from 0.45 tool names
+
+Calling a removed tool returns `unknown tool '<old>': use <new> (<hint>)`.
+
+| 0.45 | 1.0 |
+|---|---|
+| `filter_notes(where={status: "open"}, folder="p/")` | `query(sql="SELECT path FROM notes WHERE status='open' AND path LIKE 'p/%'")` |
+| `graph_neighbors(path, direction="in")` | `query(sql="SELECT source FROM links WHERE target_name='X'")` |
+| `history()` browse | `query(sql="SELECT path, modified FROM notes ORDER BY modified DESC")` |
+| `history(path=)` milestones | `query(sql="SELECT * FROM milestones WHERE path='…'")` |
+| `patch_note set_field / delete_field` | `edit_note(frontmatter_patch={field: value, gone: null})` |
+| `patch_note replace_text / replace_section` | `edit_note(edits=[{old, new}])` |
+| `append_note(text, heading)` | `edit_note(append=, heading=)` |
+| `patch_table` ops | `edit_table(sql="UPDATE t SET … WHERE …")` |
+| `expected_modified` / `expected_*_hash` | `if_match=<etag>` |
+| `vault(request={action: query})` | `query(sql=)` |
+
+Not on MCP any more:
+- `history(path=)` git commit log: use `git log` in the vault.
+- `add_item` (date-ordered list insert): use `append` under the heading.
+- `insert_after`.
+
+The engine ops and `apo-local` keep all of these.

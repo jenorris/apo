@@ -1,6 +1,6 @@
 """Published MCP toolsets: ``full`` (default) or ``core``.
 
-``core`` lists seven everyday tools plus two on-demand tools: ``more_tools`` returns a
+``core`` lists six everyday tools plus two on-demand tools: ``more_tools`` returns a
 specialized tool's schema, ``call_more`` runs it. ``call_more`` is a call path that no
 host allow-list mediates, so it refuses every listed tool (``delete_note`` must reach
 the host under its own name) and ``apo_admin`` is disabled under ``core``.
@@ -23,33 +23,21 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.transforms.search import BM25SearchTransform
 
 TOOLSETS = ("full", "core")
-CORE_TOOLS = (
-    "search_notes", "read_note", "filter_notes", "write_note", "append_note", "patch_note", "delete_note",
-)
+CORE_TOOLS = ("search_notes", "read_note", "query", "write_note", "edit_note", "delete_note")
 ADMIN_ONLY = ("apo_admin",)
 MORE_TOOL = "more_tools"
 CALL_TOOL = "call_more"
 
-_HASHES = ("expected_frontmatter_hash", "expected_body_hash", "expected_content_hash")
 CORE_HIDDEN_PARAMS: dict[str, tuple[str, ...]] = {
     "search_notes": ("folders", "vaults", "offset", "exclude", "ref", "expand", "intent", "explain", "snippet_chars"),
     "read_note": ("raw", "force", "fields", "sibling", "siblings", "lint", "ref", "format", "start_line", "end_line"),
-    "filter_notes": ("ref", "order", "offset"),
-    "write_note": ("sections", *_HASHES),
-    "append_note": ("position", "create", *_HASHES),
-    "patch_note": ("dry_run", "verbose", "strict", *_HASHES),
 }
-CORE_PATCH_OPS = frozenset({"set_field", "delete_field", "replace_text", "replace_section", "add_item", "insert_after"})
-CORE_PATCH_OPS_DESC = (
-    "Ops: set_field(field,value); delete_field(field); replace_text(find,replace,count=1|all,heading?); "
-    "replace_section(heading,text); add_item(heading,item): list item or table row, date order kept; "
-    "insert_after(after=line,text)."
-)
-_OP_HIDDEN_KEYS = ("scope", "body_only")
+CORE_PATCH_OPS: frozenset[str] = frozenset()
+CORE_PATCH_OPS_DESC = ""
+_OP_HIDDEN_KEYS: tuple[str, ...] = ()
 
 MORE_DESC = (
-    "Find a specialized Apo tool and get its schema: move_note, patch_table (table cells), "
-    "graph_neighbors (backlinks: notes that link to a note), history (recent notes, git log), "
+    "Find a specialized Apo tool and get its schema: move_note, edit_table (table rows via SQL), "
     "vault (registry, contracts, stats). "
     "query = tool name or need. Run it with call_more. Engine admin is not on this server."
 )
@@ -57,13 +45,11 @@ CALL_DESC = "Run a tool that more_tools returned: name=, arguments={...}."
 
 CORE_INSTRUCTIONS = (
     "Apo: Markdown/YAML notes in vaults; files are the source of truth. "
-    "Find: search_notes(query, folder=) by meaning; filter_notes(where=) by frontmatter. "
-    "Read: read_note(path=), or read_note(chunk_hash=) from a search hit; mode=toc lists headings. "
-    "Write: append_note(text=) adds prose; patch_note(ops=[…]) edits fields, sections, text and list items; "
-    "write_note(content=, frontmatter=) writes a whole note; delete_note(path=) deletes one. "
-    "Reads and writes return modified: pass it as expected_modified on the next write to that path. "
-    "Ops that replace text need the exact heading, as read_note or a search hit gives it. "
-    "Other vaults: vault_id:path. Moves, tables, links, history and vault policy: more_tools."
+    "Find: query(sql=) for lists, counts, links and history; search_notes(query=) by meaning. "
+    "Read: read_note(path=) or read_note(chunk_hash=) from a search hit. "
+    "Reads and writes return etag: pass it as if_match on the next write. "
+    "Write: edit_note(frontmatter_patch=, edits=[{old,new}], append=); write_note creates; delete_note deletes. "
+    "Other vaults: vault_id:path. Moves, tables and vault policy: more_tools."
 )
 
 

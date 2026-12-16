@@ -32,8 +32,9 @@ MAX_TURNS = 16
 NUDGE = os.environ.get("BAKEOFF_NUDGE", "1") != "0"  # final turn: no tools, "answer now"
 TOOL_RESULT_CAP = 12000
 ARM_TOOLS = {
-    "tools": {"read_note", "search_notes", "filter_notes", "graph_neighbors", "history", "vault"},
+    "tools": {"read_note", "search_notes", "filter_notes", "graph_neighbors", "history", "vault"},  # 0.x; tools removed in 1.0
     "sql": {"read_note", "search_notes", "vault"},
+    "v1": {"read_note", "search_notes", "query"},  # the shipped 1.0 read surface, descriptions as registered
 }
 SQL_ACTIONS = {"query", "schema"}
 _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
@@ -42,6 +43,7 @@ SYSTEM_SUFFIX = {
     "sql": ("\n\nReads: vault(request={action: schema}) lists the SQL views; "
             "vault(request={action: query, sql: 'SELECT …'}) runs one read-only SELECT across vaults. "
             "Use read_note for full note text and search_notes for meaning-based search."),
+    "v1": "",
 }
 
 
@@ -184,7 +186,7 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
                     args = {}
                 req = args.get("request") if isinstance(args.get("request"), dict) else {}
                 t0 = time.perf_counter()
-                if fn not in allowed or (fn == "vault" and ((req.get("action") in SQL_ACTIONS) != (arm == "sql"))):
+                if fn not in allowed or (fn == "vault" and arm != "v1" and ((req.get("action") in SQL_ACTIONS) != (arm == "sql"))):
                     out = f"error: tool {fn}{'/' + str(req.get('action')) if fn == 'vault' else ''} is not available"
                 else:
                     try:
@@ -197,6 +199,8 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
                 ms = (time.perf_counter() - t0) * 1000
                 bad = out.startswith("error") or '"ok": false' in out or '"ok":false' in out
                 reply_chars += len(out)
+                if fn == "query":
+                    req = {"action": "query", "sql": args.get("sql") or ""}
                 calls.append({"tool": fn, "action": req.get("action"), "ms": round(ms, 1), "chars": len(out),
                               "error": bad, **({"msg": out[:300], "args": json.dumps(args)[:300]} if bad else {}),
                               **({"sql": req.get("sql")[:400]} if req.get("sql") else {})})

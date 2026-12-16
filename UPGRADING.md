@@ -24,6 +24,16 @@ What changes for each caller, and what to do about it. Release notes are in
    0.45 CLI reads `mtime`, which a 1.0 engine no longer sends, so its writes
    would go out without a write guard (D11).
 
+### MCP surface: SQL reads, universal writes (2026-12-16)
+
+Breaking: 13 tools become 10.
+- **Removed:** `filter_notes`, `graph_neighbors`, `history`, `patch_note`, `append_note` and `patch_table`.
+- **Added:** `query` (read-only SQL), `edit_note` (JSON Merge Patch, `{old,new}` edits, append) and `edit_table` (one SQL statement on a GFM table).
+- **Write guard:** `expected_modified` and the `expected_*_hash` params are replaced by `if_match=<etag>`. Reads and writes return `etag`.
+- **`set_field`** keeps a numeric or boolean field's type when sent a string.
+
+Migration table and rationale: [docs/mcp-1.0.md](docs/mcp-1.0.md).
+
 ### Landed on `develop` (1.0.0.devN)
 
 - **D1** `patch_note` is strict by default: one failed op undoes the call, and

@@ -17,11 +17,39 @@ RETIRED_TOOL_NAMES: dict[str, str] = {
     "read": "read_note",
     "search": "search_notes",
     "write": "write_note",
-    "append": "append_note",
-    "patch": "patch_note",
-    "filter": "filter_notes",
-    "backlinks": "graph_neighbors",  # with direction="in"
+    "append": "edit_note",
+    "patch": "edit_note",
+    "filter": "query",
+    "backlinks": "query",
 }
+
+# 0.45 tools that 1.0 keeps callable but unadvertised (first-party CLIs use the full
+# op set); agents see query / edit_note / edit_table instead. name -> 1.0 replacement.
+HIDDEN_TOOLS: dict[str, str] = {
+    "append_note": "edit_note",
+    "patch_note": "edit_note",
+    "patch_table": "edit_table",
+    "filter_notes": "query",
+    "graph_neighbors": "query",
+    "history": "query",
+}
+_HINTS = {
+    "append": " (append=)", "append_note": " (append=)",
+    "patch": " (frontmatter_patch=, edits=[{old,new}])", "patch_note": " (frontmatter_patch=, edits=[{old,new}])",
+    "patch_table": " (sql='UPDATE t SET … WHERE …')",
+    "filter": " (SELECT … FROM notes WHERE …)", "filter_notes": " (SELECT … FROM notes WHERE …)",
+    "backlinks": " (SELECT source FROM links WHERE target_name='…')",
+    "graph_neighbors": " (SELECT … FROM links WHERE source_name='…' OR target_name='…')",
+    "history": " (notes ORDER BY modified DESC; milestones for past values)",
+}
+
+
+class HiddenToolsMiddleware(Middleware):
+    """Drop ``HIDDEN_TOOLS`` from list_tools; calls still work."""
+
+    async def on_list_tools(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:
+        tools = await call_next(context)
+        return [t for t in tools if getattr(t, "name", "") not in HIDDEN_TOOLS]
 
 
 class RetiredToolMiddleware(Middleware):
@@ -30,6 +58,6 @@ class RetiredToolMiddleware(Middleware):
     async def on_call_tool(self, context: MiddlewareContext, call_next: CallNext[Any, Any]) -> Any:
         name = getattr(context.message, "name", "")
         if name in RETIRED_TOOL_NAMES:
-            hint = ' with direction="in"' if name == "backlinks" else ""
+            hint = _HINTS.get(name, "")
             raise ToolError(f"unknown tool {name!r}: use {RETIRED_TOOL_NAMES[name]}{hint}")
         return await call_next(context)

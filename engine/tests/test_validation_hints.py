@@ -94,7 +94,9 @@ class FormatToolValidationErrorTest(unittest.TestCase):
 
         required = {
             "read_note": ("snippet_chars", "branch"),
-            "filter_notes": ("branch", "tree"),
+            "edit_note": ("ops", "expected_modified"),
+            "edit_table": ("ops",),
+            "query": ("where",),
         }
         for tool, params in required.items():
             self.assertIn(tool, _TOOL_PARAM_HINTS)
@@ -163,65 +165,6 @@ class FormatToolValidationErrorTest(unittest.TestCase):
         self.assertIn("path=", msg)
         self.assertNotIn("Unexpected keyword argument", msg)
 
-    def test_append_note_body_dual_error(self):
-        class Fake(Exception):
-            def errors(self, include_url: bool = True):
-                return [
-                    {
-                        "type": "missing_argument",
-                        "loc": ("text",),
-                        "msg": "Missing required argument",
-                        "input": {
-                            "path": "a.md",
-                            "body": "line",
-                            "heading": "Session log",
-                        },
-                    },
-                    {
-                        "type": "unexpected_keyword_argument",
-                        "loc": ("body",),
-                        "msg": "Unexpected keyword argument",
-                        "input": "line",
-                    },
-                ]
-
-        exc = Exception("boom")
-        exc.__cause__ = Fake()
-        msg = format_tool_validation_error("append_note", exc)
-        self.assertIn("text=", msg)
-        self.assertNotIn("body=", msg)
-
-    def test_append_note_content_dual_error(self):
-        class Fake(Exception):
-            def errors(self, include_url: bool = True):
-                return [
-                    {
-                        "type": "missing_argument",
-                        "loc": ("text",),
-                        "msg": "Missing required argument",
-                        "input": {
-                            "path": "a.md",
-                            "content": "body",
-                            "heading": "Session log",
-                        },
-                    },
-                    {
-                        "type": "unexpected_keyword_argument",
-                        "loc": ("content",),
-                        "msg": "Unexpected keyword argument",
-                        "input": "body",
-                    },
-                ]
-
-        exc = Exception("boom")
-        exc.__cause__ = Fake()
-        msg = format_tool_validation_error("append_note", exc)
-        self.assertIn("text=", msg)
-        self.assertIn("content", msg)
-        self.assertNotIn("missing required argument 'text'", msg.lower())
-        # Deduped — one actionable line, not generic + alias.
-        self.assertEqual(msg.count("append_note uses text="), 1)
-
     def test_write_note_text_dual_error(self):
         class Fake(Exception):
             def errors(self, include_url: bool = True):
@@ -268,7 +211,7 @@ class FormatToolValidationErrorTest(unittest.TestCase):
         exc = Exception("boom")
         exc.__cause__ = Fake()
         msg = format_tool_validation_error("write_note", exc)
-        self.assertIn("append_note", msg)
+        self.assertIn("edit_note", msg)
         self.assertIn("heading=", msg)
 
     def test_fallback_strips_pydantic_url(self):
@@ -310,7 +253,7 @@ class FormatToolValidationErrorTest(unittest.TestCase):
 
         exc3 = Exception("err")
         exc3.__cause__ = FakeOperations()
-        self.assertIn("ops=", format_tool_validation_error("patch_note", exc3))
+        self.assertIn("frontmatter_patch", format_tool_validation_error("edit_note", exc3))
 
     def test_target_is_refused_with_a_hint(self):
         exc = _patch_ops_validation_error(

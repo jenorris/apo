@@ -33,3 +33,29 @@ def test_old_names_are_not_listed_and_refuse_with_the_new_name(tmp_path, monkeyp
     assert set(RETIRED_TOOL_NAMES.values()) <= listed
     with pytest.raises(ToolError, match="use read_note"):
         asyncio.run(mod.mcp.call_tool("read", {"path": "x.md"}))
+
+
+def test_hidden_045_tools_are_unlisted_but_callable(tmp_path, monkeypatch):
+    from apo_engine.tool_aliases import HIDDEN_TOOLS
+
+    from test_toolset import _load_server
+
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    (vault / "n.md").write_text("---\ntitle: N\n---\n\n# N\n", encoding="utf-8")
+    mod = _load_server(vault, tmp_path / "index.db", "hidden_tools_test", None)
+
+    async def go():
+        from fastmcp import Client
+
+        async with Client(mod.mcp) as c:
+            listed = {t.name for t in await c.list_tools()}
+            r = await c.call_tool("patch_note", {"path": "n.md", "ops": [
+                {"op": "set_field", "field": "status", "value": "x"}]}, raise_on_error=False)
+            return listed, r
+
+    listed, r = asyncio.run(go())
+    assert not listed & set(HIDDEN_TOOLS)
+    assert set(HIDDEN_TOOLS.values()) <= listed
+    assert not r.is_error
+    assert "status: x" in (tmp_path / "vault" / "n.md").read_text(encoding="utf-8")

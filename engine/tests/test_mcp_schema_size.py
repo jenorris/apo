@@ -23,10 +23,14 @@ from test_patch_note_schema import _list_tools_lean, _tool_params
 # and tested at the okf module level, but unreachable from any user-facing
 # surface (missing from this union and with no CLI path). Closing a
 # real capability gap costs one more discriminated-union variant (+284 chars).
-TOTAL_TOOLS_CHAR_CEILING = 26_000  # 0.45 M8: 24,694; M5 adds move_note + delete_note
-PATCH_NOTE_CHAR_CEILING = 4_700  # 0.45 M8: 4,370 measured
-PATCH_TABLE_CHAR_CEILING = 3_900  # 0.45 M8: 3,613 measured
-MCP_INSTRUCTIONS_CHAR_CEILING = 900
+# 1.0 (2026-12-16): SQL reads (query) + universal writes (edit_note, edit_table) replace
+# filter_notes, graph_neighbors, history, patch_note, append_note, patch_table.
+# Bake-off: docs/audits/sql-read-bakeoff.md. Measured 14.3k with an empty vault.
+TOTAL_TOOLS_CHAR_CEILING = 15_000
+EDIT_NOTE_CHAR_CEILING = 1_400
+EDIT_TABLE_CHAR_CEILING = 1_000
+QUERY_CHAR_CEILING = 1_400
+MCP_INSTRUCTIONS_CHAR_CEILING = 600
 
 
 def _tool_chars(tool) -> int:
@@ -46,25 +50,15 @@ class McpSchemaSizeTest(unittest.TestCase):
             msg=f"list_tools total {total} chars exceeds {TOTAL_TOOLS_CHAR_CEILING}",
         )
 
-    def test_patch_note_slimmer_than_pre_023_baseline(self):
-        _mod, tools = _list_tools_lean(collection="mcp_schema_size_patch_test")
+    def test_write_and_query_tools_bounded(self):
+        _mod, tools = _list_tools_lean(collection="mcp_schema_size_edit_test")
         by_name = {t.name: t for t in tools}
-        patch_chars = _tool_chars(by_name["patch_note"])
-        self.assertLessEqual(patch_chars, PATCH_NOTE_CHAR_CEILING)
-        self.assertLess(patch_chars, 12_000)
-
-    def test_patch_table_bounded(self):
-        _mod, tools = _list_tools_lean(collection="mcp_schema_size_table_test")
-        by_name = {t.name: t for t in tools}
-        self.assertLessEqual(_tool_chars(by_name["patch_table"]), PATCH_TABLE_CHAR_CEILING)
+        self.assertLessEqual(_tool_chars(by_name["edit_note"]), EDIT_NOTE_CHAR_CEILING)
+        self.assertLessEqual(_tool_chars(by_name["edit_table"]), EDIT_TABLE_CHAR_CEILING)
+        self.assertLessEqual(_tool_chars(by_name["query"]), QUERY_CHAR_CEILING)
 
     def test_mcp_instructions_handshake_ceiling(self):
         self.assertLessEqual(len(MCP_INSTRUCTIONS), MCP_INSTRUCTIONS_CHAR_CEILING)
-
-    def test_patch_note_no_items_param(self):
-        _mod, tools = _list_tools_lean(collection="mcp_schema_size_items_test")
-        by_name = {t.name: t for t in tools}
-        self.assertNotIn("items", _tool_params(by_name["patch_note"]))
 
 
 if __name__ == "__main__":

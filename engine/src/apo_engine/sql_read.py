@@ -453,7 +453,13 @@ def query(
         if cut:
             reply["cells_cut"] = f"text cells over {CELL_CAP} chars were cut; read_note for full text"
         if any(v.get("stale") or v.get("unindexed") or v.get("deleted") for v in lag.values()):
-            reply["warning"] = "index lags the disk for some files; read_note reads the disk"
+            lagging = sorted({p for v in lag.values() for p in v.get("examples", [])})
+            hit = sorted({str(c) for r in out_rows for c in r if isinstance(c, str) and c in lagging})
+            reply["warning"] = (
+                ("rows for " + ", ".join(hit) + " may be stale: read_note those paths. " if hit else
+                 "no returned row is affected. ")
+                + "Index lags the disk only for: " + ", ".join(lagging[:5]) + "; all other rows are current."
+            )
         reply.update(notes_extra)
         return reply
     finally:
@@ -483,3 +489,24 @@ def schema(*, vaults: list[str] | None = None) -> dict[str, Any]:
         "limits": {"row_cap": ROW_CAP, "max_row_cap": MAX_ROW_CAP, "time_cap_ms": TIME_CAP_MS, "cell_cap": CELL_CAP},
         "not_in_sql": ["ref= git tips", "vector/rerank search (search_notes)", "note bodies beyond chunks (read_note)"],
     }
+
+
+_SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
+
+
+def tool_description(vaults: list[str] | None = None) -> str:
+    """``query`` tool description: DDL column list + the rules the 2026-12 bake-off kept (no examples)."""
+    try:
+        keys = schema(vaults=vaults).get("frontmatter_columns") or []
+    except Exception:  # noqa: BLE001 — no index yet at startup
+        keys = []
+    ddl = []
+    for v, cols in VIEWS.items():
+        names = [c for c in cols if c not in ("<key>",)]
+        if v == "notes":
+            names += [f'"{k}"' if k.upper() in _SQL_WORDS else k for k in keys]
+        ddl.append(f"CREATE VIEW {v}({', '.join(names)});")
+    more = "" if keys else " Every frontmatter key is also a notes column."
+    return ("Read-only SQLite over all vaults. " + " ".join(ddl) + more
+            + " -- [[links]] unwrapped; text compares ignore case; list items are props rows; fts needs WHERE q='term'."
+            " A reply warning names any stale paths: read_note only those; all other rows are current.")

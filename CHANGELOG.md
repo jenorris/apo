@@ -12,6 +12,20 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Changed
 
+- **1.0 MCP surface: SQL reads, universal writes.** The surface is now 10 tools and about 14k chars (was 13 tools and 24k).
+  - `query` is read-only SQLite over the `notes`/`props`/`links`/`chunks`/`fts`/`milestones` views.
+    - Its description is in DDL form, listing the live frontmatter columns.
+    - Every reply reports index lag.
+  - `edit_note` takes `if_match` plus a JSON Merge Patch, `{old,new}` edits and append.
+  - `edit_table` runs one SQL `UPDATE`/`INSERT`/`DELETE` on a note's GFM table.
+  - `read_note` and writes return `etag`.
+  - Removed: `filter_notes`, `graph_neighbors`, `history`, `patch_note`, `append_note`, `patch_table`, and `expected_*` on MCP.
+  - The `core` toolset is six tools.
+  - Bake-off (Qwen4-35B-A3B):
+    - reads: 52/52 vs 50/52 for the 0.45 tools, at about half the prompt tokens;
+    - writes: 24/24 vs 20/24, at a quarter of the prompt tokens.
+  - See [docs/mcp-1.0.md](docs/mcp-1.0.md).
+
 - **1.0 reply keys and surface (operator decisions 2026-12-11).** One name per
   concept: `bytes`, `modified` (float; write guard `expected_modified`, old
   name refused), `tip`, `op_index` on patch result rows, `bad_request`.
@@ -22,6 +36,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   states Markdown notes only. See UPGRADING (D11–D13).
 
 ### Fixed
+
+- **`set_field` no longer turns numbers into strings.**
+  - A numeric or boolean string sent for a numeric or boolean field keeps that field's type.
+  - `set_field.value` no longer defaults to `""`.
+  - The 0.45 tools wrote `level: "6"` in 4 of 24 bench writes.
 
 - **Engine internals: no re-export lists, one owner for reply keys (review
   findings 11, 12).** `apo_engine.core` and `apo_engine.ops` are read-through

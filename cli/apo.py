@@ -284,6 +284,8 @@ class Ops:
                 return None, None
             raise
         modified = d.get("modified")
+        if modified is None and d.get("etag"):
+            modified = float(d["etag"])  # 1.0 MCP replies carry etag (repr of the float mtime)
         if modified is None:
             # A 0.45 engine replies `mtime`. Without a freshness token every write
             # would go out unguarded, so refuse rather than write blind.

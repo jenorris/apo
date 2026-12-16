@@ -316,11 +316,17 @@ async def _uni_call(client, fn: str, a: dict) -> str:
 
 # ---------------------------------------------------------------- loop
 
-async def _cur_tools(mod) -> list[dict]:
+ARM_KEEP = {
+    "cur": {"read_note", "patch_note", "append_note", "patch_table"},  # 0.x; removed in 1.0
+    "v1": {"read_note", "edit_note", "edit_table"},  # shipped 1.0 write surface
+}
+
+
+async def _cur_tools(mod, arm: str = "cur") -> list[dict]:
     from fastmcp import Client
     async with Client(mod.mcp) as c:
         tools = await c.list_tools()
-    keep = {"read_note", "patch_note", "append_note", "patch_table"}
+    keep = ARM_KEEP[arm]
     return [{"type": "function", "function": {"name": t.name, "description": t.description or "",
                                               "parameters": t.input_schema}} for t in tools if t.name in keep]
 
@@ -328,7 +334,7 @@ async def _cur_tools(mod) -> list[dict]:
 async def _loop(mod, arm: str, task: WTask, url: str, model: str) -> dict:
     from fastmcp import Client
     import run as R
-    tools = await _cur_tools(mod) if arm == "cur" else UNI_TOOLS
+    tools = await _cur_tools(mod, arm) if arm in ARM_KEEP else UNI_TOOLS
     system = "You edit notes in an Apo vault with the tools given. Read before you write. Reply DONE when finished."
     messages = [{"role": "system", "content": system}, {"role": "user", "content": task.prompt}]
     calls, usage, final = [], {"prompt": 0, "completion": 0}, ""
@@ -352,8 +358,8 @@ async def _loop(mod, arm: str, task: WTask, url: str, model: str) -> dict:
                     args = {}
                 t0 = time.perf_counter()
                 try:
-                    if arm == "cur":
-                        if fn not in {"read_note", "patch_note", "append_note", "patch_table"}:
+                    if arm in ARM_KEEP:
+                        if fn not in ARM_KEEP[arm]:
                             out = f"error: tool {fn} is not available"
                         else:
                             r = await client.call_tool(fn, args, raise_on_error=False)

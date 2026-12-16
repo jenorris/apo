@@ -133,13 +133,12 @@ VaultAction = Annotated[
         VaultTypesRequest,
         VaultExportRequest,
         VaultGrammarRequest,
-        VaultQueryRequest,
         VaultSchemaRequest,
     ],
     Field(discriminator="action"),
 ]
 
 VAULT_ACTION_FIELD_DESC = (
-    "list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | export | grammar | query | schema — "
+    "list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | export | grammar | schema — "
     "each variant lists only its own params."
 )

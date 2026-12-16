@@ -57,53 +57,32 @@ _TOOL_PARAM_HINTS: dict[str, dict[str, str]] = _unique(
         ),
     },
     write_note={
-        "body": "write_note takes content=; body= is read as content= only when content= is absent. For append under a heading use append_note(path, text, heading=…).",
-        "text": "write_note takes content=; text= is read as content= only when content= is absent. For append under a heading use append_note(path, text, heading=…).",
-        "ops": "write_note has no ops — use patch_note for surgical edits.",
-        "append": (
-            "write_note append is removed — use append_note(path, text, heading=… "
-            "or chunk_hash=…)."
-        ),
-        "index": "write_note has no index= — writes always enqueue for apo-engine watch.",
-        "heading": (
-            "write_note has no heading= — it overwrites the whole note. "
-            "To add under a section use append_note(path, text, heading=…)."
-        ),
-        "create": (
-            "write_note has no create= — it always creates or overwrites. "
-            "create= belongs on append_note."
-        ),
+        "body": "write_note takes content=. To edit an existing note use edit_note.",
+        "text": "write_note takes content=. To add text use edit_note(append=…).",
+        "ops": "write_note has no ops — use edit_note(frontmatter_patch=, edits=[{old,new}], append=).",
+        "append": "write_note has no append — use edit_note(path, if_match, append=…, heading=…).",
+        "heading": "write_note replaces the whole note — to add under a section use edit_note(append=…, heading=…).",
+        "expected_modified": "1.0 uses if_match=<etag> (read_note returns etag).",
+        "overwrite": "replace an existing note with write_note(if_match=<etag>).",
     },
-    append_note={
-        "body": "append_note uses text= only on MCP. For full overwrite use write_note(path, content).",
-        "content": "append_note uses text= (not content). For full overwrite use write_note(path, content).",
-        "ops": "append_note has no ops — use patch_note for mutators, or append_note(path, text, heading=…).",
-        "index": "append_note has no index= — writes always enqueue for apo-engine watch.",
-        "path": (
-            "append_note path= is optional when chunk_hash= is set (path derived from index). "
-            "Pass both as a guard, or path+heading to fall back if the hash is stale. "
-            "YAML (.yaml/.yml) notes reject append_note — use write_note / patch_note set_field."
-        ),
+    edit_note={
+        "ops": "edit_note has no ops: frontmatter_patch={field: value, gone: null}, edits=[{old, new}], append=…",
+        "operations": "edit_note has no ops: frontmatter_patch={…}, edits=[{old, new}], append=…",
+        "content": "edit_note changes part of a note: edits=[{old, new}] or append=…; write_note replaces it whole.",
+        "find": "body replacements are edits=[{old: …, new: …}].",
+        "replace": "body replacements are edits=[{old: …, new: …}].",
+        "expected_modified": "1.0 uses if_match=<etag> (read_note returns etag).",
+        "set": "frontmatter changes are frontmatter_patch={field: value} (null deletes).",
+        "fields": "frontmatter changes are frontmatter_patch={field: value} (null deletes).",
     },
-    patch_note={
-        "operations": "patch_note uses ops=[…] (not operations=).",
-        "edits": "patch_note uses ops=[…] (not edits=).",
-        "updates": "patch_note uses ops=[…] (not updates=).",
-        "text": "patch_note mutates via ops[] — put text on an op (replace_section/insert_after), or add prose with append_note.",
-        "content": "patch_note has no content — use write_note for full overwrite, or ops with replace_section/replace_text.",
-        "find": "find belongs inside an op: {\"op\":\"replace_text\",\"find\":\"…\",\"replace\":\"…\"}.",
-        "path": (
-            "patch_note single-path mode uses top-level path= + ops=[…]. "
-            "Multi-path batch: one patch_note call per path (scripted: apo-local patch --items @file.json; no MCP batch)."
-        ),
-        "old": _OPS_HINT,
-        "new": _OPS_HINT,
-        "old_text": "replace_text uses find= and replace= (aliases old_text/new_text accepted).",
-        "new_text": "replace_text uses find= and replace= (aliases old_text/new_text accepted).",
-        "key": _OPS_HINT,
-        "index": "patch_note has no index= — writes always enqueue for apo-engine watch.",
-        "src": "Move a note with move_note(src, dst); patch_note edits one path.",
-        "dst": "Move a note with move_note(src, dst); patch_note edits one path.",
+    edit_table={
+        "ops": "edit_table takes one SQL statement: sql=\"UPDATE t SET col='v' WHERE key='k'\".",
+        "row_key": "edit_table takes sql=\"UPDATE t SET col='v' WHERE <key column>='k'\".",
+        "expected_modified": "1.0 uses if_match=<etag> (read_note returns etag).",
+    },
+    query={
+        "where": "query takes one SELECT: sql=\"SELECT path FROM notes WHERE status='active'\".",
+        "path": "query reads the index with SQL; read one note with read_note(path=…).",
     },
     search_notes={
         "path": (
@@ -125,24 +104,6 @@ _TOOL_PARAM_HINTS: dict[str, dict[str, str]] = _unique(
         "branch": (
             "search_notes uses ref= for FTS-only body recall at a git tip "
             "(no embeddings). Follow up with read_note(path=…, ref=…)."
-        ),
-    },
-    filter_notes={
-        "query": (
-            "filter_notes is frontmatter catalog — pass where={} (or where={\"status\":\"active\"}), "
-            "not query=. For semantic search use search_notes."
-        ),
-        "top_k": "filter_notes uses limit= (and offset=), not top_k.",
-        "filters": "filter_notes uses where= (not filters=).",
-        "fields_only": "filter_notes uses fields=[\"key\", ...] to project frontmatter keys.",
-        "select": "filter_notes uses fields=[\"key\", ...] to project frontmatter keys.",
-        "order_by": "filter_notes uses sort= (modified or FM key) and order=asc|desc, not order_by.",
-        "branch": (
-            "filter_notes uses ref= for a git branch/bookmark tip catalog "
-            "(frontmatter only; read-only)."
-        ),
-        "tree": (
-            "filter_notes v1 has no tree= — pass ref= for an exported git bookmark/branch."
         ),
     },
 )
