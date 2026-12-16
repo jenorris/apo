@@ -130,6 +130,9 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   - `read_only_vaults` outside `vaults` is a config error.
   - Persona scope comes only from `mcp-auth.json`: `apo_*` claims in the
     identity token are dropped.
+  - Scoped clients (tokens too) can no longer pass `ref=` to `read_note` or
+    `search_notes`: a git read resolves paths from the repository top, so
+    vault roots that share one repository leaked each other's files.
   - Unscoped personas and tokens behave as before. See
     [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens-and-personas).
 

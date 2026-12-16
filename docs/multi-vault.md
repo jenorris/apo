@@ -155,6 +155,9 @@ The server enforces the scope (`VaultScopeMiddleware`), whatever the client asks
   named, prefixed or the default — fail with `read_only_vault` before anything runs. Reads of
   that vault work. When every in-scope vault is read-only, those tools are also hidden from
   `tools/list`.
+- `ref=` (git tip reads on `read_note` / `search_notes`) is refused with `vault_out_of_scope`.
+  Git reads resolve paths from the repository's top level, so when vault roots share one
+  repository a tip holds other vaults' files.
 - `apo_admin`, `more_tools` / `call_more` and any tool the middleware does not know are refused
   and hidden for every scoped client (`read_only_vault` when the admin target is a read-only
   vault). Register scoped clients with the `full` toolset.

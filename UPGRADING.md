@@ -46,6 +46,10 @@ Additive. Nothing changes until you add the fields.
 - **Config check:** `read_only_vaults` outside `vaults`, or without `vaults`,
   stops the server at start. A hot-reloaded tokens file with that error keeps
   the previous clients.
+- **`ref=` refused for scoped clients** (tokens and personas): `read_note` and
+  `search_notes` with `ref=` now fail with `vault_out_of_scope`. Git tip reads
+  resolve paths from the repository top and could reach a sibling vault in the
+  same repository. Unscoped clients keep `ref=`.
 - **Identity tokens:** a persona's `apo_vaults` / `apo_default_vault` /
   `apo_read_only_vaults` claims now come only from `mcp-auth.json`. Any such
   claim in the IdP token is dropped.

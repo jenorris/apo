@@ -20,6 +20,9 @@ identically:
   injected default — is in ``read_only_vaults`` fails with ``read_only_vault``
   before any ops code runs; reads of that vault still work. When every
   in-scope vault is read-only the mutating tools are hidden from ``tools/list``;
+- ``ref=`` (git tip reads on ``read_note`` / ``search_notes``) is refused: git
+  reads resolve paths from the repository's top level, which can hold other
+  vaults when vault roots share one repository;
 - ``apo_admin`` and any tool this middleware doesn't know are refused, and
   hidden from ``tools/list`` (``read_only_vault`` when the admin target is a
   read-only vault, else ``vault_out_of_scope``);
@@ -183,6 +186,13 @@ class VaultScopeMiddleware(Middleware):
         elif name in VAULT_ARG_TOOLS:
             named = self._referenced(args)
             self._deny(named, allowed)
+            if isinstance(args.get("ref"), str) and args["ref"].strip():
+                # git_catalog reads <commit>:<path> from the repository's top level,
+                # so when vault roots share one repo a git tip holds other vaults' files.
+                raise ToolError(
+                    "vault_out_of_scope: ref= (git tip reads) is not available to vault-scoped "
+                    "clients; a git tip can hold files outside this client's vaults"
+                )
             if name in MUTATING_TOOLS:
                 self._refuse_read_only(name, named or {default}, scope)
             if not named:

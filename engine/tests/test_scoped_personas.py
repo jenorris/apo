@@ -187,6 +187,10 @@ REFUSED_READS = [
     ("vault", {"request": {"action": "lint", "vault": "private"}}),
     ("vault", {"request": {"action": "export", "vault": "private"}}),
     ("apo_admin", {"action": "list"}),
+    # git tip reads resolve from the repo top level, which may hold other vaults.
+    ("read_note", {"path": "people/Riley.md", "ref": "HEAD"}),
+    ("read_note", {"path": "private/" + BEA, "ref": "HEAD", "vault": "family"}),
+    ("search_notes", {"query": "EpiPen", "ref": "HEAD"}),
 ]
 
 
@@ -221,6 +225,27 @@ def test_unnamed_reads_stay_in_scope_and_leak_nothing(fam, claims_for, tool, arg
     _, text = _call(mod, claims_for(ONE), tool, args)
     _no_secret(text)
     assert '"private"' not in text, text[:400]
+
+
+def test_git_tip_reads_cross_vault_roots_that_share_a_repo(tmp_path):
+    """Why scoped clients lose ref=: a git read at a subdirectory vault root resolves
+    paths from the repository top, so it reaches a sibling vault's files. If git_catalog
+    becomes vault-relative this test fails; VaultScopeMiddleware can then allow ref= again."""
+    import subprocess
+
+    from apo_engine import git_catalog
+
+    (tmp_path / "family").mkdir()
+    (tmp_path / "private").mkdir()
+    (tmp_path / "family" / "a.md").write_text("# A\n")
+    (tmp_path / "private" / "b.md").write_text("# B\nAnaphylaxis\n")
+    git = ["git", "-C", str(tmp_path), "-c", "user.email=t@example.com", "-c", "user.name=t"]
+    subprocess.run(git + ["init", "-q"], check=True)
+    subprocess.run(git + ["add", "-A"], check=True)
+    subprocess.run(git + ["commit", "-qm", "init"], check=True)
+    family = tmp_path / "family"
+    commit = git_catalog.resolve_tree(family, "HEAD").commit_oid
+    assert "Anaphylaxis" in git_catalog.read_blob(family, commit, "private/b.md")
 
 
 def test_unscoped_baseline_does_see_private(fam):
