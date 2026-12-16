@@ -79,3 +79,17 @@ jobs:
 
       - name: Check stale vocabulary
         run: engine/.venv/bin/python scripts/check_stale_vocabulary.py
+
+      - name: Check filter_notes wire examples
+        run: ./scripts/check-filter-notes-wire.sh
+
+  docker:
+    # The root image is documented in README and the Dockerfile; build it so a
+    # broken image fails here, not on a user's machine.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t apo-engine:ci .
+      - name: Image has the tools it shells out to
+        run: docker run --rm --entrypoint sh apo-engine:ci -c 'git --version && python -c "import apo_engine; print(apo_engine.__version__)"'

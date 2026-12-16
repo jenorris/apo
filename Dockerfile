@@ -8,19 +8,24 @@
 # container restart.
 #
 # Build:  docker build -t apo-engine .
-# Run the MCP server on loopback inside the container. A watcher is a second
-# process; this image does not drain the deferred queue.
-# Do not set APO_MCP_HOST=0.0.0.0 unless APO_MCP_AUTH is configured.
+#
+# A published port reaches the container's network interface, not its
+# loopback, so the server must bind 0.0.0.0 inside the container. The server
+# refuses a non-loopback bind without auth, so auth is required: static bearer
+# tokens (APO_MCP_AUTH=token + APO_MCP_TOKENS_FILE) or OIDC (APO_MCP_AUTH=google
+# + APO_MCP_AUTH_CONFIG; see engine/docs/systemd/apo-mcp.service.example).
+# Publish on host loopback (127.0.0.1:...) unless remote clients need it.
+# A watcher is a second process; this image does not drain the deferred queue.
 # Run:    docker run -p 127.0.0.1:8878:8878 \
 #           -v /path/to/vault:/vaults/myvault:rw \
 #           -v apo-state:/home/apo \
+#           -v /path/to/mcp-tokens.json:/run/apo/mcp-tokens.json:ro \
+#           -e APO_MCP_HOST=0.0.0.0 \
+#           -e APO_MCP_AUTH=token -e APO_MCP_TOKENS_FILE=/run/apo/mcp-tokens.json \
 #           -e APO_VAULTS_ROOT=/vaults \
 #           -e APO_DEFAULT_VAULT=myvault \
 #           -e APO_EMBED_BACKEND=ollama -e APO_OLLAMA_URL=http://host.docker.internal:11434 \
 #           apo-engine
-#
-# Optional OIDC auth: mount mcp-auth.json and set APO_MCP_AUTH=google
-# and APO_MCP_AUTH_CONFIG. See engine/docs/systemd/apo-mcp.service.example.
 
 FROM python:3.12-slim AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
@@ -38,7 +43,11 @@ COPY engine/src ./src
 RUN uv sync --locked --extra mcp --no-dev --no-editable
 
 FROM python:3.12-slim
-RUN useradd --create-home --uid 1000 apo
+# git: read_note(ref=), history and git sync shell out to it.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 apo
 COPY --from=builder /opt/venv /opt/venv
 WORKDIR /app
 RUN chown -R apo:apo /app

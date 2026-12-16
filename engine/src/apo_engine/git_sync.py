@@ -166,15 +166,23 @@ def _run_git(
     stdin_data: str | None = None,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(root), *args],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=check,
-        input=stdin_data,
-        env=env,
-    )
+    try:
+        return subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=check,
+            input=stdin_data,
+            env=env,
+        )
+    except FileNotFoundError:
+        # No git binary (a slim container): a failed result callers already handle,
+        # not an exception out of the watcher loop.
+        return subprocess.CompletedProcess(
+            ["git", "-C", str(root), *args], returncode=127, stdout="",
+            stderr="git: command not found; install git to use git sync, history and ref= reads",
+        )
 
 
 def _run_git_network(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
