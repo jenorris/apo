@@ -27,7 +27,10 @@ SOURCES = frozenset({"apo", "git", "confluence", "catalog"})
 
 
 def is_sidecar(rel: str) -> bool:
-    return (rel or "").replace("\\", "/").endswith(SIDECAR_SUFFIX)
+    # Case-insensitive: on a case-insensitive filesystem (macOS APFS default)
+    # ``a.HISTORY.yaml`` *is* ``a.history.yaml``, and the gate must not depend on
+    # the caller's spelling.
+    return (rel or "").replace("\\", "/").casefold().endswith(SIDECAR_SUFFIX)
 
 
 def has_sidecar(note_rel: str) -> bool:

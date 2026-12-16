@@ -12,7 +12,10 @@ identically:
 - every vault a request names — ``vault=``, ``vaults=[]``, a ``<vault_id>:``
   prefix on ``path`` / ``folder`` / ``folders``, the ``vault`` tool's nested
   ``request`` (``vault`` / ``vaults`` / ``to``), ``note://<vault>/…`` resources
-  — must be in scope, else the call fails with ``vault_out_of_scope``;
+  — must be in scope, else the call fails with ``vault_out_of_scope``. Any
+  prefix-shaped head counts, registered or not: ops resolve prefixes against
+  their own auto-refreshing registry, which can know a vault this process's
+  list does not yet;
 - a request that names no vault gets the client's ``default_vault`` (or, for
   multi-vault ``vault`` actions, its whole scope) instead of the server default;
 - a mutating tool (``write_note``, ``edit_note``, ``edit_table``,
@@ -26,7 +29,8 @@ identically:
 - ``apo_admin`` and any tool this middleware doesn't know are refused, and
   hidden from ``tools/list`` (``read_only_vault`` when the admin target is a
   read-only vault, else ``vault_out_of_scope``);
-- ``apo://vaults`` lists only in-scope vaults.
+- ``apo://vaults`` lists only in-scope vaults, and the ``query`` tool's
+  description lists only in-scope frontmatter keys.
 
 Unscoped callers (no token, or a token without ``vaults``) pass through
 untouched, so stdio, the loopback instance and existing clients are unaffected.
@@ -41,6 +45,8 @@ from typing import Any
 from fastmcp.exceptions import ResourceError, ToolError
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+
+from apo_engine.path_ref import looks_like_vault_prefix
 
 
 # Tools that take a top-level ``vault=`` (and maybe ``vaults=``/prefixed paths).
@@ -93,10 +99,19 @@ class VaultScopeMiddleware(Middleware):
     # -- helpers -------------------------------------------------------------
 
     def _prefixed_vault(self, value: Any) -> str | None:
+        """The vault a ``<vault>:rel`` value names, registered or not.
+
+        Ops resolve prefixes against their own registry (``vaults.load_bindings``,
+        TTL-refreshed), which can know a vault this process's list does not yet.
+        So every head that ops would treat as a prefix attempt counts as named here,
+        and ``_deny`` refuses it unless it is in scope.
+        """
         if not isinstance(value, str) or ":" not in value:
             return None
-        head = value.split(":", 1)[0].strip()
-        return head if head in set(self._known_vaults()) else None
+        head = value.strip().split(":", 1)[0].strip()
+        if looks_like_vault_prefix(value) or head in set(self._known_vaults()):
+            return head or None
+        return None
 
     @staticmethod
     def _refuse_read_only(tool: str, targets: Iterable[str], scope: Scope) -> None:
@@ -221,7 +236,7 @@ class VaultScopeMiddleware(Middleware):
             return tools
         all_read_only = set(scope.vaults) <= scope.read_only
         return [
-            t for t in tools
+            _scoped_tool(t, scope) for t in tools
             if (t.name in VAULT_ARG_TOOLS or t.name in MULTI_VAULT_TOOLS or t.name == "vault")
             and not (all_read_only and t.name in MUTATING_TOOLS)
         ]
@@ -240,6 +255,41 @@ class VaultScopeMiddleware(Middleware):
         if uri == "apo://vaults":
             return await call_next(context)  # filtered by the resource itself
         raise ResourceError(f"vault_out_of_scope: {uri} is not available to vault-scoped clients")
+
+
+def _scoped_tool(tool: Any, scope: Scope) -> Any:
+    """``tool`` as a scoped client may see it.
+
+    The ``query`` description built at import lists frontmatter keys from every vault;
+    a scoped client gets one built from its own vaults' indexes (keyless if that fails).
+    """
+    if tool.name != "query":
+        return tool
+    return tool.model_copy(update={"description": _scoped_query_description(tuple(scope.vaults))})
+
+
+_DESC_TTL = 60.0
+_desc_cache: dict[tuple[str, ...], tuple[float, str]] = {}
+
+
+def _scoped_query_description(vaults: tuple[str, ...]) -> str:
+    """Cached per scope: clients list tools often, and building it opens the indexes."""
+    import time
+
+    from apo_engine import sql_read
+
+    now = time.monotonic()
+    hit = _desc_cache.get(vaults)
+    if hit is not None and now - hit[0] < _DESC_TTL:
+        return hit[1]
+    try:
+        desc = sql_read.tool_description(vaults=list(vaults))
+    except Exception:  # noqa: BLE001 - never fall back to the all-vault description
+        desc = sql_read.tool_description(with_keys=False)
+    if len(_desc_cache) > 256:
+        _desc_cache.clear()
+    _desc_cache[vaults] = (now, desc)
+    return desc
 
 
 def scoped_vault_ids(all_ids: Iterable[str]) -> list[str]:

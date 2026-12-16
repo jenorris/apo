@@ -18,6 +18,7 @@ MCP tool binds (``history_stamp.stamp_context``); the ``cause`` argument here is
 """
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +74,17 @@ def _refuse(failed: list[dict[str, Any]], total: int, vault: str | None) -> dict
     return out
 
 
+def _same_file_key(full: Path) -> Any:
+    """Identity of the file ``full`` names: (device, inode) when it exists, so case
+    aliases on a case-insensitive filesystem (``N/A.md`` vs ``n/a.md``) and hard
+    links count as one note; else the casefolded resolved path."""
+    try:
+        st = full.stat()
+        return ("inode", st.st_dev, st.st_ino)
+    except OSError:
+        return ("path", unicodedata.normalize("NFC", str(full)).casefold())
+
+
 def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -> dict[str, Any]:
     from apo_engine import note_txn
     from apo_engine.atomic_io import note_write_lock
@@ -88,7 +100,7 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
     failed: list[dict[str, Any]] = []
     prepared: list[_Item] = []
     binding = None
-    seen: dict[str, int] = {}
+    seen: dict[Any, int] = {}
     for i, raw in enumerate(items):
         if hasattr(raw, "model_dump"):
             raw = raw.model_dump(mode="python", exclude_none=True)
@@ -134,6 +146,10 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
             root = b.resolved().root
             it.full = _safe_resolve(root, it.rel)
             _require_note_path(it.rel, root=root, full=it.full)
+            # One spelling per note from here on (``./n/a.md``, ``n//a.md`` and a
+            # symlink all name the resolved file): the sidecar, the reply and the
+            # duplicate check below use it.
+            it.rel = it.full.relative_to(root.resolve()).as_posix()
         except OpsError as e:
             failed.append(_fail(i, it.path, e.code, e.message))
             continue
@@ -146,11 +162,12 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
             failed.append(_fail(i, it.path, "bad_request",
                                 f"one vault per batch: {b.name!r} is not {binding.name!r}"))
             continue
-        if it.rel in seen:
+        key = _same_file_key(it.full)
+        if key in seen:
             failed.append(_fail(i, it.path, "duplicate_path",
-                                f"items[{seen[it.rel]}] already edits {it.rel}; merge them into one item"))
+                                f"items[{seen[key]}] already edits {it.rel}; merge them into one item"))
             continue
-        seen[it.rel] = i
+        seen[key] = i
         prepared.append(it)
     vname = binding.name if binding is not None else None
     if failed or binding is None:

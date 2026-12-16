@@ -168,7 +168,7 @@ def _require_note_path(
         raise OpsError("bad_path", "path is not a note")
     if any(is_contract_schema_path(candidate) for candidate in canonical):
         rel = sorted(canonical)[0]
-        if "okf-contract" in rel:
+        if "okf-contract" in rel.casefold():
             hint = ("to add, rename or give folder rules to OKF types use apo_admin invoke okf_types "
                     "(dry_run=true shows the diff; the host confirms); anything else in it: ask the operator "
                     f"to edit {rel}")

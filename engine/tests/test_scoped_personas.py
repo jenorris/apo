@@ -289,7 +289,8 @@ def test_query_attaches_only_in_scope_indexes(fam, claims_for, monkeypatch):
     # Two-vault scope: both in-scope vaults, never private.
     attached.clear()
     _call(mod, claims_for(RO), "query", {"sql": "SELECT count(*) FROM notes"})
-    assert attached == [["family", "inbox"]], attached
+    # (tools/list may open the same in-scope indexes for the scoped query description.)
+    assert attached and all(a == ["family", "inbox"] for a in attached), attached
     # And the reply names exactly what was attached.
     _, text = _call(mod, claims, "query", {"sql": "SELECT count(*) FROM notes"})
     assert json.loads(text)["vaults"] == ["family"]
@@ -467,6 +468,14 @@ BAD_SCOPES = [
     ({"vaults": ["family"], "read_only_vaults": [""]}, "must be a list"),
     ({"vaults": []}, "non-empty"),
     ({"vaults": ["family"], "default_vault": "inbox"}, "not in its vaults"),
+    # M1 (security review): near-misses used to leave the entry silently unscoped.
+    ({"default_vault": "family"}, "needs 'vaults'"),
+    ({"vault": ["family"]}, "unknown scope key"),
+    ({"Vaults": ["family"]}, "unknown scope key"),
+    ({"readonly_vaults": ["family"], "vaults": ["family"]}, "unknown scope key"),
+    ({"read_only_vault": ["family"]}, "unknown scope key"),
+    ({"read_only": True, "vaults": ["family"]}, "unknown scope key"),
+    ({"scope": ["family"]}, "unknown scope key"),
 ]
 
 
@@ -528,3 +537,136 @@ def test_admin_rescope_keeps_read_only_a_subset(tmp_path):
     assert load_token_scopes(p)["ops-kid"]["read_only_vaults"] == ["family"]
     reg.rescope(admin, "ops-admin", "ops-kid", ["inbox"])
     assert load_token_scopes(p)["ops-kid"] == {"vaults": ["inbox"], "default_vault": "inbox"}
+
+
+# ---------------------------------------------------------------- 5. security review (2026-12) regressions
+
+
+def _query_description(mod, claims) -> str:
+    async def fn(c):
+        return next(t.description for t in await c.list_tools() if t.name == "query")
+    return _session(mod, claims, fn)
+
+
+def test_l6_query_description_lists_only_in_scope_frontmatter_keys(fam, claims_for):
+    """L6: the import-time query description names every vault's frontmatter keys."""
+    _, mod = fam
+    assert "sensitivity" in sql_read.tool_description(vaults=["private"])  # a private-only key
+    assert "sensitivity" not in sql_read.tool_description(vaults=["family"])
+    scoped = _query_description(mod, claims_for(ONE))
+    assert "sensitivity" not in scoped
+    assert scoped == sql_read.tool_description(vaults=["family"])
+    unscoped = _query_description(mod, None)
+    assert unscoped != scoped  # unscoped clients keep the import-time, every-vault description
+
+
+H1_DRIFT_CASES = [
+    ("search_notes", {"query": "Anaphylaxis albuterol wheezing", "folders": ["family:nope", "private:allergies"]}),
+    ("search_notes", {"query": "Anaphylaxis", "folders": ["private:allergies"]}),
+    ("search_notes", {"query": "Anaphylaxis", "folder": "private:allergies"}),
+    ("search_notes", {"query": "Anaphylaxis", "folders": ["family:x", "private:allergies"], "vault": "family"}),
+    ("read_note", {"path": "private:" + BEA}),
+    ("read_note", {"path": "private:" + BEA, "vault": "family"}),
+    ("vault", {"request": {"action": "lint", "vault": "family", "folder": "private:allergies"}}),
+    ("vault", {"request": {"action": "export", "folder": "private:allergies"}}),
+    ("edit_notes", {"items": [{"path": "family:people/Alex.md", "append": "x"},
+                              {"path": "private:" + BEA, "append": "x"}]}),
+    ("move_note", {"src": "family:people/Alex.md", "dst": "private:x.md"}),
+]
+
+
+@pytest.mark.parametrize("tool,args", H1_DRIFT_CASES, ids=[f"{t}-{i}" for i, (t, _) in enumerate(H1_DRIFT_CASES)])
+def test_h1_vault_unknown_to_server_registry_is_still_out_of_scope(fam, claims_for, monkeypatch, tool, args):
+    """H1: a vault the ops registry knows but the server's VAULTS does not (added on disk,
+    no reload_config yet) must still be refused for a scoped caller."""
+    root, mod = fam
+    monkeypatch.setattr(mod, "VAULTS", {k: v for k, v in mod.VAULTS.items() if k != "private"})
+    before = _snapshot(root, "private"), _snapshot(root, "family")
+    err, text = _call(mod, claims_for(ONE), tool, args)
+    assert err and "vault_out_of_scope" in text, (tool, args, text[:300])
+    _no_secret(text)
+    assert (_snapshot(root, "private"), _snapshot(root, "family")) == before
+
+
+def test_h1_unregistered_prefix_is_refused_as_out_of_scope(fam, claims_for):
+    _, mod = fam
+    err, text = _call(mod, claims_for(ONE), "search_notes", {"query": "x", "folders": ["family:people", "ghost:x"]})
+    assert err and "vault_out_of_scope" in text and "ghost" in text
+
+
+def test_h1_search_refuses_prefixed_folder_outside_explicit_vaults(fam):
+    """Defence in depth: ops refuse a folder prefix outside vaults=[...] instead of adding it."""
+    from apo_engine import ops_search
+
+    r = ops_search.search("Anaphylaxis", vaults=["family"], folders=["family:people", "private:allergies"])
+    assert not r["ok"] and r["error"] == "bad_request", r
+    _no_secret(str(r))
+    # Without vault=/vaults=, a prefixed folder still picks its registered vault (unscoped use).
+    r = ops_search.search("Anaphylaxis", folders=["private:allergies"])
+    assert r["ok"], r
+
+
+def test_m1_known_non_scope_keys_still_load(tmp_path):
+    """M1: the near-miss check leaves the keys entries already use alone."""
+    tokens = tmp_path / "tokens.json"
+    tokens.write_text(json.dumps({"clients": {
+        "ops-admin": {"sha256": "0" * 64, "admin": {"prefix": "ops-", "vaults": ["family"]}},
+        "ops-kid": {"sha256": "1" * 64, "vaults": ["family"], "default_vault": "family",
+                    "issued": "2026-12-01", "issued_by": "ops-admin", "rotated": "2026-12-02"}}}))
+    assert load_token_scopes(tokens) == {"ops-kid": {"vaults": ["family"], "default_vault": "family"}}
+    cfg = tmp_path / "mcp-auth.json"
+    cfg.write_text(json.dumps({"base_url": "https://apo.example", "personas": [
+        {"name": "kid", "client_id": CLIENT_ID, "client_secret": "s", "allowed_emails": [EMAIL],
+         "history_name": "Kid", **ONE}]}))
+    assert load_persona_config(cfg).personas[0].vaults == ("family",)
+
+
+@pytest.mark.parametrize("name", ["mcp", "cli", "apo", "MCP"])
+def test_l4_token_client_named_like_a_surface_is_refused(tmp_path, name):
+    tokens = tmp_path / "tokens.json"
+    tokens.write_text(json.dumps({"clients": {name: {"sha256": "0" * 64}}}))
+    with pytest.raises(AuthConfigError, match="reserved"):
+        StaticBearerTokenVerifier.from_file(tokens)
+
+
+@pytest.mark.parametrize("alias", ["mcp", "cli", "apo", "Apo"])
+def test_l4_persona_history_name_like_a_surface_is_refused(tmp_path, alias):
+    cfg = tmp_path / "mcp-auth.json"
+    cfg.write_text(json.dumps({"base_url": "https://apo.example", "personas": [
+        {"name": "kid", "client_id": CLIENT_ID, "allowed_emails": [EMAIL], "history_name": alias}]}))
+    with pytest.raises(AuthConfigError, match="reserved"):
+        load_persona_config(cfg)
+
+
+def test_l4_token_client_and_persona_history_name_cannot_collide(tmp_path, monkeypatch):
+    tokens = tmp_path / "tokens.json"
+    tokens.write_text(json.dumps({"clients": {"ledger": {"sha256": "0" * 64}}}))
+    cfg = tmp_path / "mcp-auth.json"
+    cfg.write_text(json.dumps({"base_url": "https://apo.example", "personas": [
+        {"name": "kid", "client_id": CLIENT_ID, "allowed_emails": [EMAIL], "history_name": "ledger"}]}))
+    # Each loads on its own ...
+    assert StaticBearerTokenVerifier.from_file(tokens) is not None
+    assert load_persona_config(cfg).personas[0].history_name == "ledger"
+    # ... but not when this process is configured with the other one too (either direction).
+    monkeypatch.setenv("APO_MCP_AUTH_CONFIG", str(cfg))
+    with pytest.raises(AuthConfigError, match="history_name"):
+        StaticBearerTokenVerifier.from_file(tokens)
+    monkeypatch.delenv("APO_MCP_AUTH_CONFIG")
+    monkeypatch.setenv("APO_MCP_TOKENS_FILE", str(tokens))
+    with pytest.raises(AuthConfigError, match="token client name"):
+        load_persona_config(cfg)
+
+
+def test_l5_rescope_keeps_remaining_read_only_vaults_and_reports_dropped(tmp_path):
+    p = tmp_path / "tokens.json"
+    p.write_text(json.dumps({"clients": {
+        "ops-admin": {"sha256": "0" * 64, "admin": {"prefix": "ops-", "vaults": ["family", "inbox", "private"]}},
+        "ops-kid": {"sha256": "1" * 64, "vaults": ["family", "inbox", "private"],
+                    "read_only_vaults": ["family", "private"]}}}))
+    reg = token_admin.TokenRegistry(p)
+    admin = token_admin.AdminPolicy.parse("ops-admin", {"prefix": "ops-", "vaults": ["family", "inbox", "private"]})
+    out = reg.rescope(admin, "ops-admin", "ops-kid", ["family", "inbox"])
+    assert out["read_only_vaults"] == ["family"] and out["read_only_vaults_dropped"] == ["private"]
+    assert load_token_scopes(p)["ops-kid"]["read_only_vaults"] == ["family"]
+    out = reg.rescope(admin, "ops-admin", "ops-kid", ["family", "inbox"])
+    assert "read_only_vaults_dropped" not in out  # nothing dropped this time

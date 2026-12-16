@@ -69,7 +69,9 @@ def suffix_of(path: str | Path) -> str:
 
 def is_contract_schema_path(path: str | Path) -> bool:
     """True for machine contract/schema YAML under system/contracts or system/config."""
-    rel = str(path).replace("\\", "/").lstrip("/")
+    # Casefolded: on a case-insensitive filesystem ``System/Contracts/x.yaml`` is
+    # the same file, and the gate must not depend on the caller's spelling.
+    rel = str(path).replace("\\", "/").lstrip("/").casefold()
     if not is_yaml_note(rel):
         return False
     if rel.startswith("system/contracts/"):

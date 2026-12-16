@@ -354,21 +354,46 @@ def _sidecar_milestones(p: Path) -> list:
     return ms
 
 
-def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultBinding]) -> int:
-    from apo_engine.index_db import _prune_dir_names, _load_ignore
+class _FillTimeout(Exception):
+    """A query-time fill (milestones, fields_at) ran past the query's deadline."""
+
+
+def _check_deadline(deadline: float | None) -> None:
+    if deadline is not None and time.perf_counter() > deadline:
+        raise _FillTimeout
+
+
+def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultBinding],
+                     deadline: float | None = None) -> int:
+    """``milestones`` rows from the history sidecars on disk.
+
+    Walks with the index's own filters: ``.indexignore`` / ``APO_IGNORE`` patterns
+    (a sidecar whose note is ignored is skipped too), no dot-path segments, and no
+    symlinked sidecars (a link could point at any file the server can read).
+    """
+    from apo_engine.index_db import _compile_ignore, _is_ignored, _load_ignore, _prune_dir_names
+    from apo_engine.note_format import HISTORY_SIDECAR_GLOB, has_blocked_dot_segment
 
     rows = 0
     for name, b in bindings.items():
-        root = Path(b.root)
+        root = Path(b.root).resolve()
         with vaults_mod.bind(b):
-            prune = _prune_dir_names(_load_ignore())
+            ignore = _load_ignore()
+        prune = _prune_dir_names(ignore)
+        # The default ignore list hides sidecars from the index; here they are the input.
+        ignore_res = _compile_ignore([pat for pat in ignore if pat != HISTORY_SIDECAR_GLOB])
         for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = [d for d in dirnames if d not in prune]
+            _check_deadline(deadline)
+            dirnames[:] = [d for d in dirnames if d not in prune and not d.startswith(".")]
             for fn in filenames:
                 if not fn.endswith(hs.SIDECAR_SUFFIX):
                     continue
                 p = Path(dirpath) / fn
                 rel = p.relative_to(root).as_posix()
+                _check_deadline(deadline)
+                if (has_blocked_dot_segment(rel) or p.is_symlink()
+                        or _is_ignored(rel, ignore_res) or _is_ignored(hs.note_for(rel), ignore_res)):
+                    continue
                 try:
                     ms = _sidecar_milestones(p)
                 except (OSError, yaml.YAMLError):
@@ -386,6 +411,7 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
                         db.execute("INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                    (*base, f, old, new, change, cause))
                         rows += 1
+    _check_deadline(deadline)
     return rows
 
 
@@ -394,7 +420,8 @@ _NONE = {"", "(none)", "None"}
 MAX_AS_OF = 4
 
 
-def _fill_fields_at(db: sqlite3.Connection, names: list[str], dates: list[str], alias: str) -> int:
+def _fill_fields_at(db: sqlite3.Connection, names: list[str], dates: list[str], alias: str,
+                    deadline: float | None = None) -> int:
     """``fields_at`` rows: each note's frontmatter as of each date, rebuilt from ``temp.milestones``.
 
     Start from the current frontmatter in the index and undo every milestone dated after
@@ -420,6 +447,7 @@ def _fill_fields_at(db: sqlite3.Connection, names: list[str], dates: list[str], 
                 " AND json_type(frontmatter)='object'"):
             cur[path] = {k.lower(): v for k, v in json.loads(fm).items() if not isinstance(v, dict)}
         for path in sorted(set(touched) | set(cur)):
+            _check_deadline(deadline)
             for field in sorted(set(cur.get(path, {})) | touched.get(path, set())):
                 raw = cur.get(path, {}).get(field)
                 items: list[str | None] = ([_unwrap(str(x)) for x in raw] if isinstance(raw, list)
@@ -644,11 +672,17 @@ def query(
                 return {"ok": False, "error": "bad_request",
                         "message": f"fields_at needs WHERE as_of = 'YYYY-MM-DD' (a string literal; at most {MAX_AS_OF} dates)",
                         "tip": _TIP}
-        if wants_fields_at or re.search(r"\bmilestones\b", low):
-            notes_extra["milestones_source"] = "history sidecars read from disk at query time"
-            _fill_milestones(db, bindings)
+        # The time cap covers the query-time fills too, not just the statement.
+        deadline = t0 + (int(timeout_ms or TIME_CAP_MS) / 1000.0)
+        try:
+            if wants_fields_at or re.search(r"\bmilestones\b", low):
+                notes_extra["milestones_source"] = "history sidecars read from disk at query time"
+                _fill_milestones(db, bindings, deadline)
+            if wants_fields_at:
+                _fill_fields_at(db, names, dates, alias, deadline)
+        except _FillTimeout:
+            return {"ok": False, "error": "timeout", "message": f"query exceeded {timeout_ms} ms"}
         if wants_fields_at:
-            _fill_fields_at(db, names, dates, alias)
             notes_extra["fields_at_note"] = ("rebuilt from milestones: end-of-day state; same-day edits coalesce; "
                                              "values cut at 40 chars; fields without history show today's value")
         if re.search(r"\b(types|link_fields)\b", low):
@@ -657,7 +691,6 @@ def query(
 
         guard = _Guard(temp, {f"{alias}{i}" for i in range(len(names))})
         db.set_authorizer(guard)
-        deadline = time.perf_counter() + (int(timeout_ms or TIME_CAP_MS) / 1000.0)
         db.set_progress_handler(lambda: 1 if time.perf_counter() > deadline else 0, 2000)
         try:
             cur = db.execute(text)
@@ -754,16 +787,19 @@ _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY",
 DESC_MAX = 1140  # chars; with the name and params the query tool must stay under test_mcp_schema_size's 1,500
 
 
-def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_MAX) -> str:
+def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_MAX, with_keys: bool = True) -> str:
     """``query`` tool description: DDL column list + the rules the 2026-12 bake-off kept (no examples).
 
     Frontmatter columns are listed most-used first and cut to fit ``max_chars``; the rest are
-    still columns (``schema()`` and every sql_error reply list them).
+    still columns (``schema()`` and every sql_error reply list them). ``with_keys=False`` gives
+    the keyless form (no frontmatter column names from any vault).
     """
-    try:
-        keys = schema(vaults=vaults).get("frontmatter_columns") or []
-    except Exception:  # noqa: BLE001 — no index yet at startup
-        keys = []
+    keys: list[str] = []
+    if with_keys:
+        try:
+            keys = schema(vaults=vaults).get("frontmatter_columns") or []
+        except Exception:  # noqa: BLE001 — no index yet at startup
+            keys = []
     quoted = [f'"{k}"' if k.upper() in _SQL_WORDS else k for k in keys]
 
     def ddl(shown: list[str], cut: bool) -> str:

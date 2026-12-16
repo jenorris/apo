@@ -204,3 +204,16 @@ def test_milestones_cache_is_bounded(monkeypatch):
             p.write_text("milestones: []\n", encoding="utf-8")
             sql_read._sidecar_milestones(p)
     assert len(sql_read._SIDECAR_CACHE) == 3
+
+
+def test_milestones_fill_counts_against_the_time_cap(surf, monkeypatch):
+    """L7 (security review): the query-time sidecar fill runs inside timeout_ms, not before it."""
+    import time
+
+    from apo_engine import sql_read
+
+    real = sql_read._sidecar_milestones
+    monkeypatch.setattr(sql_read, "_sidecar_milestones", lambda p: time.sleep(0.2) or real(p))
+    for sql in ("SELECT count(*) FROM milestones", "SELECT * FROM fields_at WHERE as_of='2026-11-01'"):
+        r = sql_read.query(sql, timeout_ms=50)
+        assert not r["ok"] and r["error"] == "timeout", r
