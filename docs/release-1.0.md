@@ -1,6 +1,6 @@
 # Apo 1.0 release plan
 
-Status: D1–D9 merged on `develop`; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
+Status: D1–D9 merged on `develop`; D15–D18 (history identity, cause, scoped personas; added 2026-12-16) planned; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
 
 1.0 is a surface contract: one way to do each thing, safe write defaults, one
 error channel, one key per concept in replies. It is run as **expand on `main`,
@@ -27,6 +27,10 @@ see **Soak coverage**.
 | Duplicate surface (2026-12-11) | 1.0 ships with the new surface only, no deprecation: `backlinks` (use `graph_neighbors(direction="in")`), the `append`/`prepend`/`append_eof` patch ops (use `append_note`) and the `target` alias are removed |
 | Error channel (2026-12-11) | Retired tool names, schema validation failures and the `call_more` guard stay protocol-level `ToolError`s (text), not `{ok:false}` replies |
 | D14 Links follow moves (2026-12-15) | `move_note` rewrites every in-vault link a move would break or retarget, on by default (`rewrite_links=false` opts out); the reply lists each note changed. A link that still resolves to the moved note is left as written. If the move makes a name ambiguous, those links get the full path; `#heading`, `\|alias` and `!` embeds are kept. Referrers are re-read and re-parsed under the note locks, never edited from index line numbers alone. The note, its sidecar and every referrer change in **one transaction**: staged, journaled under `~/.apo`, then applied; a failure rolls every file back, and a crash is rolled back on the next move or watcher start. Cross-vault and cross-repo links are reported, not rewritten |
+| D15 Milestone author is the caller (2026-12-16) | A history milestone's `author` names the client: the bearer-token client name or the OIDC persona and email, then `cli`, then `apo`. Today every MCP write stamps `mcp`, so two people or two agents on one vault are indistinguishable and their same-day edits coalesce into one milestone. Coalescing stays keyed on author, so distinct callers now get distinct milestones. Detail: [history plan §2 D6, S4a](plans/1.0-history-sidecar.md) |
+| D16 Per-field no-coalesce (2026-12-16) | Type profiles gain `history_every: [fields]`. A change to a listed field always appends its own milestone instead of merging into the same-day one, so an itinerary such as A → B → C keeps B. Default empty: behaviour is unchanged for vaults that do not opt in. Detail: [history plan D7, S4b](plans/1.0-history-sidecar.md) |
+| D17 Milestone `cause` and reserved `as_of` (2026-12-16) | Milestones gain optional `cause` (a vault-relative link to a record note, e.g. an event) and a reserved, free-text `as_of` that the 1.0 engine never writes. The mutating tools take an optional `cause=`; coalescing keys on author + local day + cause, so one event's edits across many notes share a cause and never fold into unrelated same-day edits. The sidecar format moves to `"0.2"` (optional keys only); readers accept `"0.1"`. Settled before rc.1 because 1.0 freezes the sidecar format. Detail: [history plan D8, S4c](plans/1.0-history-sidecar.md) |
+| D18 Scoped personas, read-only scope (2026-12-16) | An OIDC persona in `mcp-auth.json` may carry `vaults`, `default_vault` and `read_only_vaults`, enforced by `VaultScopeMiddleware` exactly like a scoped bearer token; a bearer token may carry `read_only_vaults` too. Today a persona-authenticated caller is unscoped and sees every vault on the instance, and read-only exists only per instance. Additive config: an unscoped persona behaves as today. Security review at maintainer tier before merge. Detail: [history plan D9, S4d](plans/1.0-history-sidecar.md) |
 
 ## Soak coverage
 
@@ -98,7 +102,10 @@ from MCP (M5, M6) · D4 `vault` read-only, remove `apo_admin delete_note` (M5, M
 D5 remove tool aliases (M11) · D6a reply renames (M2, M10) · D6b reply omissions ·
 D7 `isError` on refusals · D8 body-only `replace_text`, `history` refusal (M7, M11) ·
 D9 remove `memory_status`, `memory://`, env aliases, `cli_apo` (M6, M11) · D14
-links follow moves (one transaction) · D10 `release/1.0`, rc.1.
+links follow moves (one transaction) · D15 milestone author is the caller · D16
+`history_every` · D17 milestone `cause`, reserved `as_of`, sidecar format `"0.2"` · D18
+scoped personas and `read_only_vaults` · D10 `release/1.0`, rc.1 (after D15–D17; D18
+may follow in 1.0.x without a breaking change if review is not done by rc.1).
 
 ## Deprecation timeline
 
