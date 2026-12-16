@@ -105,6 +105,7 @@ VIEWS: dict[str, dict[str, str]] = {
         "old_value": "value before ([[links]] unwrapped)",
         "new_value": "value after ([[links]] unwrapped); list fields: the item added",
         "change": "set | added | removed (list items: removed puts the item in old_value)",
+        "cause": "record note path that caused the change (milestone cause), or NULL",
     },
     "types": {
         "vault": "vault id",
@@ -322,9 +323,10 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
                     base = (note, name, str(m.get("id") or ""), m.get("version"), str(m.get("date") or ""),
                             str(m.get("author") or ""), str(m.get("source") or ""), summary,
                             Path(note).stem)
+                    cause = str(m.get("cause") or "") or None
                     for f, old, new, change in _changes(summary):
-                        db.execute("INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                   (*base, f, old, new, change))
+                        db.execute("INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                   (*base, f, old, new, change, cause))
                         rows += 1
     return rows
 
@@ -452,7 +454,7 @@ def _setup_views(db: sqlite3.Connection, names: list[str], cols: dict[str, set[s
     for v, body in _view_sql(names, cols, alias, _fm_keys(db, len(names), alias)).items():
         db.execute(f"CREATE TEMP VIEW {v} AS {body}")
     db.execute("CREATE TEMP TABLE fts (path, vault, heading, chunk_hash, text, q, rank, title COLLATE NOCASE)")
-    db.execute("CREATE TEMP TABLE milestones (path, vault, id, version, date, author, source, summary, title COLLATE NOCASE, field COLLATE NOCASE, old_value COLLATE NOCASE, new_value COLLATE NOCASE, change)")
+    db.execute("CREATE TEMP TABLE milestones (path, vault, id, version, date, author, source, summary, title COLLATE NOCASE, field COLLATE NOCASE, old_value COLLATE NOCASE, new_value COLLATE NOCASE, change, cause)")
     db.execute("CREATE TEMP TABLE types (vault, okf_type COLLATE NOCASE, registered, class, history_fields, notes)")
     db.execute("CREATE TEMP TABLE link_fields (vault, key COLLATE NOCASE, kind COLLATE NOCASE)")
     return set(VIEWS)
