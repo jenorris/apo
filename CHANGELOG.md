@@ -10,9 +10,16 @@ D12 do not (see the release plan's soak coverage). Plan:
 [docs/release-1.0.md](docs/release-1.0.md).
 Each change is listed in [UPGRADING.md](UPGRADING.md).
 
+### Added
+
+- **`edit_notes`: atomic batch edit (more tier).** Up to 500 `edit_note` changes in one call, all or nothing: every `if_match` is checked under the note locks first, every new text is computed in memory, then notes and history sidecars commit in one `NoteTxn`. Any failure writes nothing and the reply lists each failing item. The MCP surface is 11 tools (about 14.2k chars).
+- **Retitle warning.** When `edit_note` or a `write_note` overwrite changes `title`, the reply's `warning` counts the in-vault links that reached the note by the old title and now dangle, with a `tip` (no schema change).
+
 ### Changed
 
-- **1.0 MCP surface: SQL reads, universal writes.** The surface is now 10 tools and about 14k chars (was 13 tools and 24k).
+- **`move_note(overwrite=true)` keeps the replaced note's history.** Its milestones stay first, the moved note's follow renumbered, and a milestone records the merge, in the same transaction. Before, the replaced note's sidecar was deleted.
+
+- **1.0 MCP surface: SQL reads, universal writes.** The surface is now 10 tools and about 14k chars (was 13 tools and 24k; 11 tools with `edit_notes`, above).
   - `query` is read-only SQLite over the `notes`/`props`/`links`/`chunks`/`fts`/`milestones` views.
     - Its description is in DDL form, listing the live frontmatter columns.
     - Every reply reports index lag.
