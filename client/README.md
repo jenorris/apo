@@ -62,7 +62,7 @@ echo '{"path":"areas/threads/x.md","ops":[{"op":"set_field","field":"status","va
 
 ### Piping a command's output into a note
 
-`apo-remote append <path>` wraps `append_note` for the common case of
+`apo-remote append <path>` reads the note's etag and calls `edit_note(append=)` for the common case of
 capturing a command's output directly — stdin is the note *text*, not a
 JSON envelope, so it composes with anything:
 
@@ -71,7 +71,7 @@ journalctl --user -u comfyui.service -n 50 | apo-remote append changelog/2026-09
 some-report --json | jq . | apo-remote append projects/x/latest-run.md --heading "Latest run"
 ```
 
-`create` defaults to `false` (matches `append_note`): a typo'd path errors
+`--create` is off by default: a typo'd path errors
 instead of silently creating a note. Pass `--create` to create-on-first-use.
 **Caveat:** even with `--create`, a leading YAML block in the piped text is
 **not** parsed as frontmatter — it lands as literal body text under an

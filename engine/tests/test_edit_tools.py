@@ -70,10 +70,10 @@ def test_set_field_keeps_existing_scalar_type(vault, field, sent, expect):
 
 def test_edits_and_append_in_one_call(vault):
     out = ops_edit.edit_note("vex.md", if_match=_etag("vex.md"),
-                             edits=[{"old": "harbour", "new": "harbor"}], append="- two", heading="Log")
+                             edits=[{"old": "- one", "new": "- uno"}], append="more prose", heading="Log")
     assert out["ok"], out
     t = _text(vault, "vex.md")
-    assert "found in the harbor." in t and t.rstrip().endswith("- two")
+    assert "- uno" in t and t.rstrip().endswith("more prose") and "harbour" in t
     assert out["etag"] == _etag("vex.md")
 
 
@@ -130,3 +130,33 @@ def test_edit_table_no_change_keeps_etag_and_file(vault):
     out = ops_edit.edit_table("loot.md", "UPDATE t SET Qty='9' WHERE Item='Nope'", if_match=e)
     assert out == {"ok": True, "path": "loot.md", "rows_changed": 0, "etag": e, "columns": ["Item", "Owner", "Qty"]}
     assert _text(vault, "loot.md") == _TABLE
+
+
+def test_append_list_item_joins_list_in_date_order(vault):
+    (vault / "log.md").write_text("---\ntitle: L\n---\n\n# L\n\n## Log\n\n- 2026-12-01 one\n- 2026-12-03 three\n\nafter\n",
+                                  encoding="utf-8")
+    out = ops_edit.edit_note("log.md", if_match=_etag("log.md"), append="- 2026-12-02 two", heading="Log")
+    assert out["ok"], out
+    assert "- 2026-12-01 one\n- 2026-12-02 two\n- 2026-12-03 three" in _text(vault, "log.md")
+    assert "detail" in out
+
+
+def test_edits_all_and_heading_scope_and_start_position(vault):
+    (vault / "s.md").write_text("---\ntitle: S\n---\n\n# S\n\nx x\n\n## A\n\nx here\n\n## B\n\nx there\n", encoding="utf-8")
+    out = ops_edit.edit_note("s.md", if_match=_etag("s.md"), edits=[{"old": "x", "new": "y"}], heading="B")
+    assert out["ok"], out
+    t = _text(vault, "s.md")
+    assert "y there" in t and "x here" in t and "x x" in t
+    out = ops_edit.edit_note("s.md", if_match=_etag("s.md"), edits=[{"old": "x", "new": "z", "all": True}])
+    assert out["ok"], out
+    assert "z z" in _text(vault, "s.md") and "z here" in _text(vault, "s.md")
+    out = ops_edit.edit_note("s.md", if_match=_etag("s.md"), append="first!", heading="A", position="start")
+    assert out["ok"], out
+    assert "## A\n\nfirst!\n\nz here" in _text(vault, "s.md")
+
+
+def test_after_inserts_and_renumbers(vault):
+    (vault / "steps.md").write_text("---\ntitle: S\n---\n\n## Steps\n\n1. Load\n2. Set\n3. Render\n", encoding="utf-8")
+    out = ops_edit.edit_note("steps.md", if_match=_etag("steps.md"), edits=[{"after": "2. Set", "new": "3. Upscale"}])
+    assert out["ok"], out
+    assert "1. Load\n2. Set\n3. Upscale\n4. Render" in _text(vault, "steps.md")

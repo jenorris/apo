@@ -4,8 +4,12 @@
   the new one). Writes to an existing note need ``if_match=<etag>`` (HTTP If-Match).
 - Frontmatter: JSON Merge Patch (RFC 7386) — keys set values, ``null`` deletes, nested
   objects merge, lists are replaced whole. JSON types are kept (6 stays an integer).
-- Body: str_replace pairs ``[{old, new}]``; ``old`` must match exactly once.
-- ``append``: text added at the end of the note, or of the section named by ``heading``.
+- Body: str_replace pairs ``[{old, new, all?}]``; ``old`` must match exactly once (``all``:
+  every occurrence). With ``heading``, edits are scoped to that section. ``{after, new}``
+  inserts ``new`` after the one line containing ``after`` (after a list item: the next item).
+- ``append``: text added at the end (``position="start"``: the start) of the note, or of the
+  section named by ``heading``. A single list item or table row appended under a heading
+  joins that section's list or table in its order (dated lists stay sorted).
 - Tables: one SQL ``UPDATE`` / ``INSERT`` / ``DELETE`` on the note's GFM table, named ``t``,
   columns = header cells. It runs on an in-memory copy of that one table under an
   authorizer (nothing else is reachable); the result is written back with the
@@ -48,6 +52,11 @@ def slim(d: dict[str, Any], *, keep_results: bool = False) -> dict[str, Any]:
     out = dict(d)
     if "modified" in out:
         out["etag"] = etag(out["modified"])
+    res = out.get("results")
+    if isinstance(res, list) and out.get("ok", True) and not out.get("detail"):
+        details = [str(r.get("detail")) for r in res if isinstance(r, dict) and r.get("detail")]
+        if details:
+            out["detail"] = "; ".join(details)
     for k in _SLIM_DROP:
         if k == "results" and (keep_results or not out.get("ok", True)):
             continue
@@ -87,9 +96,12 @@ def edit_note(
     edits: list[dict[str, Any]] | None = None,
     append: str | None = None,
     heading: str | None = None,
+    position: str | None = None,
     vault: str = "",
 ) -> dict[str, Any]:
     em, bad = _precondition(if_match)
+    if position not in (None, "start", "end"):
+        return {"ok": False, "path": path, "error": "bad_request", "message": "position must be start or end"}
     if bad:
         return {"path": path, **bad}
     if not (frontmatter_patch or edits or append):
@@ -99,11 +111,18 @@ def edit_note(
         return {"ok": False, "path": path, "error": "bad_request", "message": "frontmatter_patch must be an object"}
     ops = _merge_ops(frontmatter_patch or {})
     for i, e in enumerate(edits or []):
+        if isinstance(e, dict) and isinstance(e.get("after"), str) and e.get("after") and "old" not in e:
+            ops.append({"op": "insert_after", "after": e["after"], "text": str(e.get("new", ""))})
+            continue
         if not isinstance(e, dict) or not isinstance(e.get("old"), str) or not e.get("old"):
             return {"ok": False, "path": path, "error": "bad_request", "message": f"edits[{i}] needs non-empty old and new"}
-        ops.append({"op": "replace_text", "find": e["old"], "replace": str(e.get("new", "")), "count": 1})
+        op = {"op": "replace_text", "find": e["old"], "replace": str(e.get("new", "")),
+              "count": "all" if e.get("all") else 1}
+        if heading:
+            op["scope"] = {"heading": heading}
+        ops.append(op)
     if edits:
-        bad = _check_unique(path, vault, [e["old"] for e in edits])
+        bad = _check_unique(path, vault, [e["old"] for e in edits if "old" in e and not e.get("all")], heading)
         if bad:
             return bad
     reply: dict[str, Any] = {"ok": True, "path": path}
@@ -112,8 +131,20 @@ def edit_note(
         if not reply.get("ok"):
             return slim(reply)
         em = reply.get("modified", em)
-    if append:
-        r = apo_ops.append_note(path, append, heading=heading, expected_modified=em, vault=vault)
+    if append and heading and _LIST_ITEM_RE.match(append.strip("\n")) and "\n" not in append.strip("\n"):
+        pos = {"start": "first", "end": "last"}.get(position or "", "auto")
+        r = apo_ops.patch_note(path, [{"op": "add_item", "heading": heading, "item": append.strip("\n"),
+                                       "position": pos}], expected_modified=em, vault=vault)
+        if not r.get("ok"):
+            r = slim(r)
+            if ops:
+                r["note"] = "frontmatter_patch/edits were applied; append was not"
+                r["etag"] = etag(em)
+            return r
+        reply = r
+    elif append:
+        r = apo_ops.append_note(path, append, heading=heading, position=position or "end",
+                                expected_modified=em, vault=vault)
         if not r.get("ok"):
             r = slim(r)
             if ops:
@@ -124,8 +155,16 @@ def edit_note(
     return slim(reply)
 
 
-def _check_unique(path: str, vault: str, olds: list[str]) -> dict[str, Any] | None:
-    r = apo_ops.read_note(path, vault=vault, force=True)  # body only, like replace_text
+_LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
+
+
+def _check_unique(path: str, vault: str, olds: list[str], heading: str | None = None) -> dict[str, Any] | None:
+    if not olds:
+        return None
+    if heading:
+        r = apo_ops.read_note(path, vault=vault, heading=heading, force=True)
+    else:
+        r = apo_ops.read_note(path, vault=vault, force=True)  # body only, like replace_text
     if not r.get("ok"):
         return slim(r)
     text = r.get("content") or ""
@@ -133,7 +172,8 @@ def _check_unique(path: str, vault: str, olds: list[str]) -> dict[str, Any] | No
         n = text.count(old)
         if n != 1:
             return {"ok": False, "path": path, "error": "edit_not_unique" if n else "edit_not_found",
-                    "message": f"edits[{i}].old matches {n} times; it must match exactly once (add surrounding text)"}
+                    "message": f"edits[{i}].old matches {n} times{' in ' + repr(heading) if heading else ''}; "
+                               "it must match exactly once (add surrounding text, or all=true)"}
     return None
 
 

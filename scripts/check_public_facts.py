@@ -20,10 +20,8 @@ def runtime_facts() -> PublicFacts:
     from apo_engine import apo_admin
     from apo_engine.mcp import server
 
-    from apo_engine.tool_aliases import HIDDEN_TOOLS
-
     registry = asyncio.run(server.mcp.list_tools(run_middleware=False))
-    tools = [t for t in registry if t.name not in HIDDEN_TOOLS]  # unadvertised 0.45 tools
+    tools = list(registry)
     capabilities = {
         item["name"] for item in apo_admin.admin_list()["capabilities"]
     }

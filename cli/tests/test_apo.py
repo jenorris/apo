@@ -28,6 +28,35 @@ except ImportError as e:  # pragma: no cover
 needs_engine = unittest.skipIf(ENGINE, ENGINE or "")
 
 
+_LIST_ITEM = __import__("re").compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
+
+
+def edit_note_ops(args: dict) -> tuple[list[dict], str | None]:
+    """edit_note args -> engine patch ops (as ops_edit translates them) + any plain append text."""
+    ops: list[dict] = []
+    for k, v in (args.get("frontmatter_patch") or {}).items():
+        ops.append({"op": "delete_field", "field": k} if v is None else {"op": "set_field", "field": k, "value": v})
+    h = args.get("heading")
+    for e in args.get("edits") or []:
+        if "after" in e:
+            ops.append({"op": "insert_after", "after": e["after"], "text": e["new"]})
+            continue
+        op = {"op": "replace_text", "find": e["old"], "replace": e["new"], "count": "all" if e.get("all") else 1}
+        if h:
+            op["scope"] = {"heading": h}
+        ops.append(op)
+    text = (args.get("append") or "").strip("\n")
+    if text and h and _LIST_ITEM.match(text) and "\n" not in text:
+        pos = {"start": "first", "end": "last"}.get(args.get("position") or "", "auto")
+        ops.append({"op": "add_item", "heading": h, "item": text, "position": pos})
+        text = ""
+    return ops, (text or None)
+
+
+def _etag_ok(args: dict, mtime: float) -> bool:
+    return args.get("if_match") in (None, repr(float(mtime)))
+
+
 class FakeEngine:
     """One in-memory note behind A.apo_call. patch_note runs the real engine
     (prepare_ops, apply_patch, apply_computed) so CLI tests cover the logic the
@@ -52,18 +81,22 @@ class FakeEngine:
             return {"contracts": {"okf-contract": {"data": self.contract}}}
         if tool == "read_note":
             if args.get("raw"):
-                return {"content": self.note, "modified": self.mtime}
+                return {"content": self.note, "etag": repr(self.mtime)}
             return {"frontmatter": self.fields(), "content": A.strip_frontmatter(self.note)}
-        if tool == "filter_notes":
-            return {"notes": self.notes, "has_more": False}
-        if args.get("expected_modified") not in (None, self.mtime):
+        if tool == "query":
+            return {"ok": True, "rows": [[n["path"], json.dumps(n.get("frontmatter") or {})]
+                                         for n in self.notes if n["path"].endswith(".md")]}
+        if not _etag_ok(args, self.mtime):
             raise A.ApoError("stale_write")
         flaws = []
+        results = []
         if tool == "write_note":
             new = args["content"]
-        elif tool == "patch_note":
+        elif tool == "edit_note":
+            ops, plain = edit_note_ops(args)
+            assert plain is None, "FakeEngine has no plain append"
             try:
-                ops = TP.prepare_ops(".", self.note, args["ops"])
+                ops = TP.prepare_ops(".", self.note, ops)
             except ValueError as e:
                 raise A.ApoError(str(e)) from e
             r = MP.apply_patch(self.note, ops, strict=True)
@@ -80,8 +113,11 @@ class FakeEngine:
         if not unchanged:
             self.note = new
             self.mtime += 1
-        out = {"ok": True, "results": results if tool == "patch_note" else [], "flaws": flaws}
-        if unchanged and tool == "patch_note":
+        out = {"ok": True, "flaws": flaws}
+        details = [str(x.get("detail")) for x in results if isinstance(x, dict) and x.get("detail")]
+        if details:
+            out["detail"] = "; ".join(details)
+        if unchanged and tool == "edit_note":
             out["noop"] = True
         return out
 
@@ -217,7 +253,7 @@ class DiffTest(unittest.TestCase):
 
 
 class InsertTest(unittest.TestCase):
-    """insert picks write_note for a missing note and append_note otherwise."""
+    """insert picks write_note for a missing note and edit_note(append=) otherwise."""
 
     def setUp(self):
         self.notes: dict[str, str] = {}
@@ -229,11 +265,11 @@ class InsertTest(unittest.TestCase):
             if tool == "read_note":
                 if p not in self.notes:
                     raise A.ApoError("note not found")
-                return {"content": self.notes[p], "modified": 1.0}
+                return {"content": self.notes[p], "etag": "1.0"}
             if tool == "write_note":
                 self.notes[p] = args["content"]
-            elif tool == "append_note":
-                self.notes[p] = self.notes[p] + args["text"] + "\n"
+            elif tool == "edit_note":
+                self.notes[p] = self.notes[p] + args["append"] + "\n"
             return {"ok": True}
 
         self._orig = A.apo_call
@@ -246,13 +282,13 @@ class InsertTest(unittest.TestCase):
     def test_new_note_is_written_clean(self):
         self.ops.insert("n.md", "\n# T\n\nbody\n")
         self.assertIn("write_note", self.calls)
-        self.assertNotIn("append_note", self.calls)
+        self.assertNotIn("edit_note", self.calls)
         self.assertEqual(self.notes["n.md"], "# T\n\nbody\n")
 
     def test_existing_note_is_appended(self):
         self.notes["n.md"] = "# T\n"
         self.ops.insert("n.md", "more")
-        self.assertIn("append_note", self.calls)
+        self.assertIn("edit_note", self.calls)
         self.assertNotIn("write_note", self.calls)
 
     def test_missing_note_with_heading_refuses(self):
@@ -274,12 +310,12 @@ class ReplaceFrontmatterTest(unittest.TestCase):
             self.calls.append((tool, args))
             if tool == "read_note":
                 if args.get("raw"):
-                    return {"content": self.note, "modified": 1.0}
+                    return {"content": self.note, "etag": "1.0"}
                 return {"content": A.strip_frontmatter(self.note)}
             if tool == "write_note":
                 self.note = args["content"]
-            elif tool == "patch_note":  # the real engine patch logic (body_only, count "all")
-                r = MP.apply_patch(self.note, args["ops"], strict=bool(args.get("strict")))
+            elif tool == "edit_note":  # the real engine patch logic (body only, count "all")
+                r = MP.apply_patch(self.note, edit_note_ops(args)[0], strict=True)
                 if not r.ok:
                     raise A.ApoError(r.error["message"])
                 self.note = r.content
@@ -298,15 +334,13 @@ class ReplaceFrontmatterTest(unittest.TestCase):
         self.assertIn('activation: "<x:1.0>"', self.note)
         self.assertIn("\n<x:0.8>\n", self.note)
         tool, args = self.calls[-2]
-        self.assertEqual(tool, "patch_note")  # one guarded engine call, no whole-note rewrite
-        self.assertTrue(args["ops"][0]["body_only"])
-        self.assertEqual(args["ops"][0]["count"], "all")
-        self.assertTrue(args["strict"])
-        self.assertEqual(args["expected_modified"], 1.0)
+        self.assertEqual(tool, "edit_note")  # one guarded engine call, no whole-note rewrite
+        self.assertEqual(args["edits"], [{"old": "<x:1.0>", "new": "<x:0.8>", "all": True}])
+        self.assertEqual(args["if_match"], "1.0")
 
     def test_text_only_in_body_uses_engine_replace(self):
         self.ops.replace_text("n.md", "# Rain", "# Storm")
-        self.assertIn("patch_note", [c[0] for c in self.calls])
+        self.assertIn("edit_note", [c[0] for c in self.calls])
         self.assertIn("title: Rain", self.note)
 
 
@@ -368,7 +402,7 @@ class LineAndFieldOpsTest(unittest.TestCase):
         def old_engine(tool, args):
             out = real(tool, args)
             if tool == "read_note" and args.get("raw"):
-                out = {"content": out["content"], "mtime": out.pop("modified")}
+                out = {"content": out["content"], "mtime": float(out.pop("etag"))}
             return out
 
         A.apo_call = old_engine

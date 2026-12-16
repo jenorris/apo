@@ -17,7 +17,7 @@ Two front ends share one core:
         stdio MCP server pinned to one vault, writes confined to the given
         folder prefixes (for omp and other agent harnesses).
 
-Every write reads the note first, passes its modified time as expected_modified (so a
+Every write reads the note first, passes its etag as if_match (so a
 concurrent edit fails instead of being clobbered), reads it again, and returns
 the actual body diff, or says plainly that nothing changed.
 
@@ -307,7 +307,7 @@ class Ops:
         if based_on is not None:
             mtime = based_on
         if mtime is not None:
-            args["expected_modified"] = mtime
+            args["if_match"] = repr(float(mtime))
         try:
             self.last = apo_call(tool, args) or {}
         except ApoError as e:
@@ -317,14 +317,13 @@ class Ops:
         after, _ = self._raw(rel)
         return render_diff(rel, before or "", after or "", what)
 
-    def _patch(self, rel: str, op: dict, what: str) -> tuple[str, str]:
-        """One engine patch_note op; returns (diff, the op's detail sentence)."""
-        out = self._write(rel, "patch_note", {"ops": [op], "strict": True}, what)
-        res = (self.last.get("results") or [{}])[0]
+    def _edit(self, rel: str, args: dict, what: str) -> tuple[str, str]:
+        """One edit_note call; returns (diff, the engine's detail sentence)."""
+        out = self._write(rel, "edit_note", args, what)
         rebuilt = [f.get("message", "") for f in self.last.get("flaws") or [] if f.get("code") == "field.computed"]
         if rebuilt:
             out += "\n" + "; ".join(rebuilt) + "."
-        return out, str(res.get("detail") or "")
+        return out, str(self.last.get("detail") or "")
 
     # -- the prose operations
     def search(self, query: str, folder: str | None = None, limit: int = 5) -> str:
@@ -411,13 +410,18 @@ class Ops:
         self.s.check_read(f + "/")
         fields = [x for x in (fields or []) if x]
         notes, offset = [], 0
+        like = (f + "/").replace("'", "''").replace("%", "\\%").replace("_", "\\_") + "%"
         while True:
-            d = apo_call("filter_notes", {"vault": self.s.vault, "where": {}, "folder": f, "limit": 200,
-                                          "offset": offset, "fields": fields or ["title"]})
-            batch = d.get("notes") or []
-            notes += [n for n in batch if n.get("path", "").endswith(".md")]
+            d = apo_call("query", {"vaults": [self.s.vault], "limit": 1000, "sql":
+                         f"SELECT path, fm FROM notes WHERE vault = '{self.s.vault.replace(chr(39), chr(39) * 2)}' "
+                         f"AND path LIKE '{like}' ESCAPE '\\' AND path LIKE '%.md' ORDER BY path "
+                         f"LIMIT 1000 OFFSET {offset}"})
+            if d.get("ok") is False:
+                raise ApoError(d.get("message") or d.get("error") or "query failed")
+            batch = d.get("rows") or []
+            notes += [{"path": r[0], "frontmatter": json.loads(r[1] or "{}")} for r in batch]
             offset += len(batch)
-            if not d.get("has_more") or not batch:
+            if not d.get("truncated") and len(batch) < 1000 or not batch:
                 break
         words = _squash(query or "").split()
 
@@ -493,7 +497,7 @@ class Ops:
         """Insert text after the one line that matches anchor (its text, quoted by the caller)."""
         rel = self.s.rel(path)
         self.s.check_write(rel)
-        out, detail = self._patch(rel, {"op": "insert_after", "after": anchor, "text": text}, "inserted text")
+        out, detail = self._edit(rel, {"edits": [{"after": anchor, "new": text}]}, "inserted text")
         self.seen.pop(rel, None)
         return out + f"\n{detail[:1].upper() + detail[1:]}. Line numbers have changed: read the note again before another line edit."
 
@@ -542,13 +546,28 @@ class Ops:
         """Add one item to the list or table under a heading; the engine decides where it goes."""
         rel = self.s.rel(path)
         self.s.check_write(rel)
-        out, detail = self._patch(rel, {"op": "add_item", "heading": heading, "item": item,
-                                        "position": position or "auto"}, f"added an item under '{heading}'")
+        item = (item or "").strip("\n")
+        if not re.match(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)", item):
+            # edit_note routes a list item or table row under a heading to that list/table, in order
+            item = ("| " if self._section_kind(rel, heading) == "table" else "- ") + item
+        args = {"append": item, "heading": heading}
+        if position in ("first", "last"):
+            args["position"] = {"first": "start", "last": "end"}[position]
+        out, detail = self._edit(rel, args, f"added an item under '{heading}'")
         if self.last.get("noop") or detail.startswith("NO CHANGE"):
             why = detail[len("NO CHANGE: "):] if detail.startswith("NO CHANGE: ") else detail
             return f"NO CHANGE to {rel}: {why}"
         self.seen.pop(rel, None)
         return out + "\nLine numbers have changed: read the note again before another line edit.\nPlacement: " + detail
+
+    def _section_kind(self, rel: str, heading: str) -> str | None:
+        try:
+            _, lines, _ = self._body_lines(rel)
+            lo, hi = find_heading_span(lines, heading)
+        except ApoError:
+            return None
+        blk = find_list_block(lines, lo, hi)
+        return blk[0] if blk else None
 
     def set_field(self, path: str, name: str, value=None, action: str = "set") -> str:
         if action not in ("set", "add", "remove"):
@@ -568,7 +587,7 @@ class Ops:
         if remove:
             if name not in before:
                 return f"NO CHANGE to {rel}: it has no field '{name}'."
-            op = {"op": "delete_field", "field": name}
+            patch = {name: None}
         else:
             if value is None:
                 raise ApoError("value is required (or action=remove)")
@@ -579,12 +598,12 @@ class Ops:
                     raise ApoError(f"field '{name}' is not a list ({json.dumps(cur, ensure_ascii=False)}); set it instead")
                 items = value if isinstance(value, list) else [value]
                 value = list(cur or []) + [v for v in items if v not in (cur or [])]
-            op = {"op": "set_field", "field": name, "value": value}
-        args = {"vault": self.s.vault, "path": rel, "ops": [op]}
+            patch = {name: value}
+        args = {"vault": self.s.vault, "path": rel, "frontmatter_patch": patch}
         if mtime is not None:
-            args["expected_modified"] = mtime
+            args["if_match"] = repr(float(mtime))
         try:
-            self.last_patch = apo_call("patch_note", args)
+            self.last_patch = apo_call("edit_note", args)
         except ApoError as e:
             if "stale" in str(e).lower():
                 raise ApoError(f"'{rel}' changed since it was read; read it again and retry") from e
@@ -613,16 +632,16 @@ class Ops:
         if not body.strip():
             raise ApoError("text is empty")
         if not heading and self._raw(rel)[0] is None:
-            # New note: write_note gives a clean body. append_note(create=True)
+            # New note: write_note gives a clean body. An append to a missing note
             # pads the top with blank lines (our separator plus the engine's).
             self.s.check_write(rel)
             return self._write(rel, "write_note", {"content": body + "\n"}, "new note", allow_create=True)
-        args: dict = {"text": body, "position": position}  # the engine adds the blank lines between blocks
-        where = "end of note"
+        args: dict = {"append": body, "position": position}  # the engine adds the blank lines between blocks
+        where = f"{position} of note"
         if heading:
             args["heading"] = heading
             where = f"{position} of section '{heading}'"
-        return self._write(rel, "append_note", args, f"inserted at {where}")
+        return self._write(rel, "edit_note", args, f"inserted at {where}")
 
     def replace_text(self, path: str, find: str, replace: str, heading: str | None = None,
                      all: bool = True, ignore_case: bool = False) -> str:
@@ -644,17 +663,15 @@ class Ops:
         what = f"replaced '{find}' → '{replace}'"
         # The engine counts and scopes: "all" replaces every occurrence, and an
         # unscoped replace is body-only, so frontmatter is never edited here.
-        ops = []
+        edits = []
         for variant in variants:
-            op = {"op": "replace_text", "find": variant, "replace": replace, "count": "all" if all else 1}
-            if heading:
-                op["scope"] = {"heading": heading}
-            else:
-                op["body_only"] = True
-            ops.append(op)
+            edits.append({"old": variant, "new": replace, **({"all": True} if all else {})})
             if not all:
                 break
-        return self._write(rel, "patch_note", {"ops": ops, "strict": True}, what)
+        args: dict = {"edits": edits}
+        if heading:
+            args["heading"] = heading
+        return self._write(rel, "edit_note", args, what)
 
     def rewrite_section(self, path: str, heading: str, text: str) -> str:
         rel = self.s.rel(path)
@@ -665,8 +682,13 @@ class Ops:
             raise ApoError("text is empty; refusing to blank a section")
         if re.match(r"^#{1,6}\s", body):
             raise ApoError("text must be the section body only, without the heading line")
-        op = {"op": "replace_section", "heading": heading, "text": body}
-        return self._write(rel, "patch_note", {"ops": [op], "strict": True}, f"rewrote section '{heading}'")
+        self.s.check_write(rel)
+        fm, lines, mtime = self._body_lines(rel)
+        lo, hi = find_heading_span(lines, heading)
+        tail = [""] if hi < len(lines) else []
+        new_lines = lines[:lo] + [""] + body.split("\n") + tail + lines[hi:]
+        return self._write_lines(rel, fm, new_lines, f"rewrote section '{heading}'", same_count=False,
+                                 based_on=mtime)
 
     def _scope_text(self, rel: str, heading: str | None) -> str:
         args = {"vault": self.s.vault, "path": rel, "fields": []}

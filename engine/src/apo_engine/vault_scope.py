@@ -31,8 +31,6 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 # Tools that take a top-level ``vault=`` (and maybe ``vaults=``/prefixed paths).
 VAULT_ARG_TOOLS = frozenset({
     "write_note", "edit_note", "edit_table", "read_note", "search_notes", "move_note", "delete_note",
-    # unadvertised 0.45 tools (tool_aliases.HIDDEN_TOOLS): still scoped
-    "append_note", "patch_note", "patch_table", "graph_neighbors", "filter_notes", "history",
 })
 # Tools that take ``vaults=[...]`` (default: every vault the token may read).
 MULTI_VAULT_TOOLS = frozenset({"query"})

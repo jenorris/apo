@@ -15,7 +15,7 @@ report in its results folder.
 | `search_notes(query, …)` | Hybrid meaning + keyword search; hits carry `chunk_hash` |
 | `read_note(path \| chunk_hash, …)` | Note or section text from disk; reply carries `etag` |
 | `write_note(path, content?, frontmatter?, if_match?)` | Create a note, or replace one whole (needs `if_match`) |
-| `edit_note(path, if_match, frontmatter_patch?, edits?, append?, heading?)` | Change part of a note |
+| `edit_note(path, if_match, frontmatter_patch?, edits?, append?, heading?, position?)` | Change part of a note |
 | `edit_table(path, sql, if_match, heading?)` | One `UPDATE` / `INSERT` / `DELETE` on a note's GFM table |
 | `move_note`, `delete_note` | Move/rename with link rewrite; delete |
 | `vault(request={action})` | Registry, contracts, stats, lint, export, `schema` |
@@ -70,8 +70,13 @@ SELECT path FROM notes ORDER BY modified DESC LIMIT 10;                         
   - Keys set values, `null` deletes, nested objects merge, and lists are replaced whole.
   - JSON types are kept: `6` stays an integer.
   - Also, a numeric or boolean string sent for a numeric or boolean field keeps that field's type.
-- `edits`: `[{old, new}]` replacement pairs on the body. Each `old` must match exactly once (`edit_not_unique` / `edit_not_found`).
-- `append`: added at the end of the note, or of the `heading` section.
+- `edits`: body edits.
+  - `[{old, new}]` replaces `old`, which must match exactly once (`edit_not_unique` / `edit_not_found`).
+  - `{old, new, all: true}` replaces every occurrence.
+  - `{after, new}` inserts after the one line containing `after`. After a list item, the insert becomes the next item and numbered lists are renumbered.
+  - With `heading`, edits are scoped to that section.
+- `append`: added at the end (`position: "start"` for the start) of the note, or of the `heading` section.
+  A single list item or table row under a heading joins that section's list or table in its order; dated lists stay sorted.
 
 **`edit_table`** runs one SQL statement on an in-memory copy of the note's single GFM table, named `t`, with the header cells as columns.
 - Anything except `INSERT` / `UPDATE` / `DELETE` on `t` is refused.
@@ -89,15 +94,14 @@ Calling a removed tool returns `unknown tool '<old>': use <new> (<hint>)`.
 | `history()` browse | `query(sql="SELECT path, modified FROM notes ORDER BY modified DESC")` |
 | `history(path=)` milestones | `query(sql="SELECT * FROM milestones WHERE path='…'")` |
 | `patch_note set_field / delete_field` | `edit_note(frontmatter_patch={field: value, gone: null})` |
-| `patch_note replace_text / replace_section` | `edit_note(edits=[{old, new}])` |
-| `append_note(text, heading)` | `edit_note(append=, heading=)` |
+| `patch_note replace_text` (`count="all"`, `scope.heading`) | `edit_note(edits=[{old, new, all: true}], heading=)` |
+| `patch_note replace_section` | `edit_note(edits=[{old: <section body>, new}], heading=)` |
+| `patch_note insert_after` | `edit_note(edits=[{after, new}])` |
+| `patch_note add_item` | `edit_note(append="- item", heading=, position=)` |
+| `append_note(text, heading, position)` | `edit_note(append=, heading=, position=)` |
 | `patch_table` ops | `edit_table(sql="UPDATE t SET … WHERE …")` |
 | `expected_modified` / `expected_*_hash` | `if_match=<etag>` |
 | `vault(request={action: query})` | `query(sql=)` |
 
-Not on MCP any more:
-- `history(path=)` git commit log: use `git log` in the vault.
-- `add_item` (date-ordered list insert): use `append` under the heading.
-- `insert_after`.
-
-The engine ops and `apo-local` keep all of these.
+Not on MCP any more: `history(path=)` git commit log. Use `git log` in the vault, or `apo-local history`.
+The vault CLI (`apo`) and `apo-remote append` use the 1.0 tools.

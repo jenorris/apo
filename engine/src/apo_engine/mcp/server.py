@@ -24,19 +24,13 @@ from apo_engine import core as apo_core
 from apo_engine import ops as apo_ops
 from apo_engine import vaults as apo_vaults
 from apo_engine.mcp_auth import build_auth_provider_from_env
-from apo_engine.tool_aliases import HiddenToolsMiddleware, RetiredToolMiddleware
+from apo_engine.tool_aliases import RetiredToolMiddleware
 from apo_engine.mcp_instructions import MCP_INSTRUCTIONS as _MCP_INSTRUCTIONS
 from apo_engine.mcp_action_schemas import (
     VAULT_ACTION_FIELD_DESC,
     VaultAction,
 )
 from apo_engine import ops_edit, sql_read
-from apo_engine.patch_ops import (
-    OPS_FIELD_DESC,
-    TABLE_OPS_FIELD_DESC,
-    PatchNoteOp,
-    TablePatchOp,
-)
 
 # Tool annotation presets
 _RO = {"readOnlyHint": True, "openWorldHint": False}
@@ -561,17 +555,20 @@ async def edit_note(
         Field(description="JSON Merge Patch (RFC 7386): set keys, null deletes, lists replaced whole, types kept."),
     ] = None,
     edits: Annotated[
-        list[dict[str, str]] | None,
-        Field(description="Body str_replace pairs [{old, new}]; each old must match exactly once."),
+        list[dict[str, Any]] | None,
+        Field(description="Body edits: [{old, new, all?}] replace (old matches once unless all); [{after, new}] inserts after a line."),
     ] = None,
-    append: Annotated[str | None, Field(description="Text added at the end (of heading's section if given).")] = None,
-    heading: Annotated[str | None, Field(description="Section for append.")] = None,
+    append: Annotated[
+        str | None, Field(description="Text to add; a list item under heading joins that list in order."),
+    ] = None,
+    heading: Annotated[str | None, Field(description="Section that scopes append and edits.")] = None,
+    position: Annotated[Literal["start", "end"] | None, Field(description="append at start or end (default).")] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
 ) -> dict:
     """Edit one note: frontmatter_patch, edits and/or append in one call. Returns the new etag."""
     return await asyncio.to_thread(
         ops_edit.edit_note, path, if_match=if_match, frontmatter_patch=frontmatter_patch, edits=edits,
-        append=append, heading=heading, vault=vault,
+        append=append, heading=heading, position=position, vault=vault,
     )
 
 
@@ -622,234 +619,6 @@ async def delete_note(
     except ValueError as e:
         return {"ok": False, "error": "bad_etag", "message": str(e)}
     return ops_edit.slim(await asyncio.to_thread(_delete_note_sync, path, vault=vault, expected_modified=em))
-
-
-###############################################################################
-# Unadvertised 0.45 tools — kept callable for first-party clients (vault CLI, apo-remote)
-# that use the full engine op set; dropped from list_tools (HiddenToolsMiddleware), so
-# agents pay no tokens for them. Agents use query / edit_note / edit_table.
-###############################################################################
-
-_Opt = float | None
-_OptS = str | None
-
-
-@mcp.tool(annotations=_WRITE)
-async def append_note(
-    text: _OptS = None, path: str = "", heading: _OptS = None, chunk_hash: _OptS = None,
-    position: Literal["end", "start"] = "end", create: bool = False, expected_modified: _Opt = None,
-    expected_frontmatter_hash: _OptS = None, expected_body_hash: _OptS = None,
-    expected_content_hash: _OptS = None, vault: str = "",
-) -> dict:
-    """0.45 append (unadvertised; agents use edit_note)."""
-    return await asyncio.to_thread(
-        apo_ops.append_note, path, text, heading=heading, chunk_hash=chunk_hash, position=position, create=create,
-        expected_modified=expected_modified, expected_frontmatter_hash=expected_frontmatter_hash,
-        expected_body_hash=expected_body_hash, expected_content_hash=expected_content_hash, vault=vault,
-    )
-
-
-@mcp.tool(annotations=_MUTATE)
-async def patch_note(
-    path: str, ops: Annotated[list[PatchNoteOp], Field(description=OPS_FIELD_DESC)], strict: bool = True,
-    dry_run: bool = False, verbose: bool = False, expected_modified: _Opt = None,
-    expected_frontmatter_hash: _OptS = None, expected_body_hash: _OptS = None,
-    expected_content_hash: _OptS = None, vault: str = "",
-) -> dict:
-    """0.45 patch ops (unadvertised; agents use edit_note)."""
-    return await asyncio.to_thread(
-        apo_ops.patch_entry, path=path, ops=ops, items=None, strict=strict, dry_run=dry_run, verbose=verbose,
-        expected_modified=expected_modified, expected_frontmatter_hash=expected_frontmatter_hash,
-        expected_body_hash=expected_body_hash, expected_content_hash=expected_content_hash, vault=vault,
-    )
-
-
-@mcp.tool(annotations=_MUTATE)
-async def patch_table(
-    path: str, ops: Annotated[list[TablePatchOp], Field(description=TABLE_OPS_FIELD_DESC)], strict: bool = True,
-    dry_run: bool = False, verbose: bool = False, expected_modified: _Opt = None,
-    expected_content_hash: _OptS = None, vault: str = "",
-) -> dict:
-    """0.45 table ops (unadvertised; agents use edit_table)."""
-    return await asyncio.to_thread(
-        apo_ops.patch_note, path, ops, strict=strict, dry_run=dry_run, verbose=verbose,
-        expected_modified=expected_modified, expected_content_hash=expected_content_hash, vault=vault,
-    )
-
-
-@mcp.tool(annotations=_RO)
-async def graph_neighbors(
-    path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
-    depth: Annotated[int, Field(description="Traversal hops (1–3).")] = 1,
-    direction: Annotated[
-        str,
-        Field(description="in = backlinks, out = outlinks.", json_schema_extra={"enum": ["in", "out", "both"]}),
-    ] = "both",
-    limit: int = 50,
-    offset: int = 0,
-    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
-    kinds: Annotated[
-        list[str] | None,
-        Field(description="Edge kinds: wikilink, md_link, related, supersedes, source, resource."),
-    ] = None,
-) -> dict:
-    """Typed link graph from a note (wiki, markdown, frontmatter links) — index-backed."""
-    return await asyncio.to_thread(
-        apo_ops.graph_neighbors,
-        path,
-        depth=depth,
-        direction=direction,
-        limit=limit,
-        offset=offset,
-        vault=vault,
-        kinds=kinds,
-    )
-
-
-@mcp.tool(annotations=_RO)
-async def filter_notes(
-    where: Annotated[
-        dict | None,
-        Field(
-            description=(
-                "Frontmatter predicate (canonical). Omit or {} = all in folder; "
-                "else field→scalar or {$eq,$ne,$lt,$lte,$gt,$gte,$contains,$exists,$in,$elemMatch}. "
-                "Nested keys: todos.status (any list element). "
-                'List-of-dicts: {"todos": {"$elemMatch": {"status": "pending"}}} '
-                "(AND on one element). "
-                'Example: {"status": {"$in": ["active", "waiting"]}}.'
-            ),
-        ),
-    ] = None,
-    folder: Annotated[str, Field(description=_VAULT_FOLDER_DESC)] = "",
-    limit: int = 20,
-    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
-    offset: int = 0,
-    fields: Annotated[
-        list[str] | None,
-        Field(
-            description=(
-                "Optional frontmatter key projection. Default=full. "
-                "Status sweeps: [\"status\",\"okf_type\",\"last_checked\",\"title\"]."
-            ),
-        ),
-    ] = None,
-    sort: Annotated[
-        str,
-        Field(
-            description=(
-                "Catalog sort key. Default modified. Pass a safe frontmatter key "
-                "(e.g. last_activity) for oldest/newest-by-field sweeps. "
-                "Missing values sort last. Response includes has_more."
-            ),
-        ),
-    ] = "modified",
-    order: Annotated[
-        Literal["asc", "desc"],
-        Field(description="Sort direction (default desc — newest/largest first)."),
-    ] = "desc",
-    ref: Annotated[
-        str,
-        Field(
-            description=(
-                "Optional git ref (branch/bookmark/OID) at the vault root. "
-                "Projects a frontmatter-only catalog from that tree (no embeddings). "
-                "For jj feature WIP, pass the exported bookmark; omit to query the "
-                "indexed working tree."
-            ),
-        ),
-    ] = "",
-) -> dict:
-    """Frontmatter catalog (no embeddings). Prefer where=; omit where or pass {} to list."""
-    return await asyncio.to_thread(
-        apo_ops.filter_notes,
-        where,
-        folder=folder,
-        limit=limit,
-        vault=vault,
-        offset=offset,
-        fields=fields,
-        sort=sort,
-        order=order,
-        ref=ref,
-    )
-
-
-@mcp.tool(annotations=_RO)
-async def history(
-    limit: int = 10,
-    offset: Annotated[
-        int,
-        Field(description="Browse only: skip this many newest notes for pagination (has_more in response)."),
-    ] = 0,
-    folder: Annotated[str, Field(description=_VAULT_FOLDER_DESC)] = "",
-    path: Annotated[
-        str,
-        Field(
-            description=(
-                _VAULT_REL_PATH_DESC
-                + " When set and the vault has an active git contract + .git, returns commits. "
-                "Also milestones: past values of a living note's facts. "
-                "Empty → browse newest notes by modified time (optional folder=/since=/until=/preview=)."
-            ),
-        ),
-    ] = "",
-    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
-    since: Annotated[
-        str,
-        Field(description="Browse only: modified lower bound (YYYY-MM-DD or ISO datetime, local time for date-only)."),
-    ] = "",
-    until: Annotated[
-        str,
-        Field(description="Browse only: modified upper bound (YYYY-MM-DD = end of that local day, or ISO datetime)."),
-    ] = "",
-    preview: Annotated[
-        Literal["first", "last"],
-        Field(
-            description=(
-                "Browse only: which chunk feeds first_line/chunk_hash — "
-                "first (default, ord 0) or last (tail; use for session logs)."
-            ),
-        ),
-    ] = "first",
-    heading: Annotated[
-        str,
-        Field(
-            description=(
-                "Browse only: scope chunk pick to this governing heading "
-                "(e.g. Session log) before applying preview=first|last."
-            ),
-        ),
-    ] = "",
-    exclude: Annotated[
-        list[str] | None,
-        Field(description="Browse only: path globs to drop (same rules as search_notes exclude)."),
-    ] = None,
-    fields: Annotated[
-        list[str] | None,
-        Field(
-            description=(
-                "Browse only: optional frontmatter key projection on each note "
-                "(omit to skip frontmatter; [] = empty object)."
-            ),
-        ),
-    ] = None,
-) -> dict:
-    """Browse newest notes by modified time (digest filters), or file-level git history when path= is set."""
-    return await asyncio.to_thread(
-        apo_ops.history,
-        limit=limit,
-        offset=offset,
-        folder=folder,
-        path=path,
-        vault=vault,
-        since=since,
-        until=until,
-        preview=preview,
-        heading=heading,
-        exclude=exclude,
-        fields=fields,
-    )
 
 
 ###############################################################################
@@ -1124,7 +893,6 @@ async def apo_admin(
 
 
 mcp.add_middleware(RetiredToolMiddleware())
-mcp.add_middleware(HiddenToolsMiddleware())
 # Lean published schemas (nullable optionals collapse); validation is unchanged.
 from apo_engine.schema_slim import SchemaSlimMiddleware  # noqa: E402
 
