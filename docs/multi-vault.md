@@ -118,3 +118,61 @@ preserving relative paths; existing destination files are always skipped (never 
 remove/rename first to replace one). `parameters.dry_run=true` previews the copy/skip list without
 writing and needs no `confirm`. Both vaults must already be registered — `vault_clone` does not create or register a
 new vault (mkdir the root and add it to the discovery registry first).
+
+## Vault-scoped clients (tokens and personas)
+
+An authenticated HTTP client can be limited to some vaults, and to reading some of them.
+The same three fields work in a tokens-file entry (`APO_MCP_AUTH=token`,
+`APO_MCP_TOKENS_FILE`) and in an `mcp-auth.json` persona (`APO_MCP_AUTH=google`,
+`APO_MCP_AUTH_CONFIG`):
+
+| Field | Meaning |
+|-------|---------|
+| `vaults` | The only vaults this client may use. Absent = unscoped (every vault, as before). |
+| `default_vault` | Used when a call names no vault. Optional; defaults to the first of `vaults`. Must be one of them. |
+| `read_only_vaults` | Vaults this client may read but not change. Optional. Must be a subset of `vaults`. |
+
+```json
+{"clients": {
+  "kid-tablet": {"sha256": "<hex>", "vaults": ["family", "inbox"],
+                 "default_vault": "inbox", "read_only_vaults": ["family"]}}}
+```
+
+```json
+{"personas": [{"name": "riley", "client_id": "…", "allowed_emails": ["riley@example.com"],
+               "vaults": ["family", "inbox"], "read_only_vaults": ["family"]}],
+ "base_url": "https://mcp.example.com"}
+```
+
+The server enforces the scope (`VaultScopeMiddleware`), whatever the client asks for:
+
+- A call that names a vault outside `vaults` — `vault=`, `vaults=[]`, a `vault_id:` prefix on
+  `path` / `folder` / `folders` / `src` / `dst`, the `vault` tool's request, a `query(vaults=)`
+  list, a `note://` resource — fails with `vault_out_of_scope`. Any `name:` prefix counts, whether
+  or not `name` is registered yet. `query` attaches only in-scope
+  indexes, and its tool description lists only in-scope frontmatter keys. `apo://vaults` lists only in-scope vaults.
+- A call that names no vault gets `default_vault` (multi-vault reads get the whole scope).
+- `write_note`, `edit_note`, `edit_table`, `move_note` and `delete_note` on a read-only vault —
+  named, prefixed or the default — fail with `read_only_vault` before anything runs. Reads of
+  that vault work. When every in-scope vault is read-only, those tools are also hidden from
+  `tools/list`.
+- `ref=` (git tip reads on `read_note` / `search_notes`) is refused with `vault_out_of_scope`.
+  Git reads resolve paths from the repository's top level, so when vault roots share one
+  repository a tip holds other vaults' files.
+- `apo_admin`, `more_tools` / `call_more` and any tool the middleware does not know are refused
+  and hidden for every scoped client (`read_only_vault` when the admin target is a read-only
+  vault). Register scoped clients with the `full` toolset.
+
+A config error — for example `read_only_vaults` naming a vault not in `vaults`, `default_vault`
+without `vaults`, or a misspelled scope key such as `vault` or `readonly_vaults` (any key
+containing `vault`, `scope` or `readonly` other than the three above) — stops
+the server at start. In a hot-reloaded tokens file it is logged and the previous clients stay
+in force. Vault names are not checked against the registry: an unknown name never matches.
+Persona scope comes only from `mcp-auth.json`; `apo_*` claims in the identity token are
+ignored. The `/admin/clients` API does not set `read_only_vaults`; edit the tokens file by
+hand. A rescope keeps the read-only vaults that stay in `vaults`; the reply lists the dropped
+ones as `read_only_vaults_dropped`.
+
+This is separate from a registry-level read-only vault (`"read_only": true` in `APO_VAULTS`),
+which no client can write. Scoping relies on vault roots that do not nest: a vault whose root
+contains another vault's root exposes those files through its own paths.

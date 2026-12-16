@@ -10,9 +10,18 @@ D12 do not (see the release plan's soak coverage). Plan:
 [docs/release-1.0.md](docs/release-1.0.md).
 Each change is listed in [UPGRADING.md](UPGRADING.md).
 
+### Added
+
+- **`edit_notes`: atomic batch edit (more tier).** Up to 500 `edit_note` changes in one call, all or nothing: every `if_match` is checked under the note locks first, every new text is computed in memory, then notes and history sidecars commit in one `NoteTxn`. Any failure writes nothing and the reply lists each failing item. The MCP surface is 11 tools (about 14.2k chars).
+- **Retitle warning.** When `edit_note` or a `write_note` overwrite changes `title`, the reply's `warning` counts the in-vault links that reached the note by the old title and now dangle, with a `tip` (no schema change).
+
 ### Changed
 
-- **1.0 MCP surface: SQL reads, universal writes.** The surface is now 10 tools and about 14k chars (was 13 tools and 24k).
+- **`query` description:** adds one-line `within` and `edges` examples and "do not re-read notes to confirm a query"; link-field columns are listed first so compaction keeps them. The description budget is 1,800 chars (was 1,500). A/B on Qwen4 (8 costliest tasks, n=4): `h8_deep` 1/4 → 4/4 and median calls about halved.
+
+- **`move_note(overwrite=true)` keeps the replaced note's history.** Its milestones stay first, the moved note's follow renumbered, and a milestone records the merge, in the same transaction. Before, the replaced note's sidecar was deleted.
+
+- **1.0 MCP surface: SQL reads, universal writes.** The surface is now 10 tools and about 14k chars (was 13 tools and 24k; 11 tools with `edit_notes`, above).
   - `query` is read-only SQLite over the `notes`/`props`/`links`/`chunks`/`fts`/`milestones` views.
     - Its description is in DDL form, listing the live frontmatter columns.
     - Every reply reports index lag.
@@ -29,6 +38,14 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 - **`query` views for contracts, containment and routes.** New views: `types` (OKF type registry and the types notes use), `link_fields`, `within` (containment at any depth), `edges` (route notes). `milestones` now gives list-field changes as `added`/`removed` rows in a new `change` column; before, `fooled: −[[Garrick]]` produced no field row. Hard-suite bench (H1–H8 campaign fixture, `BAKEOFF_SUITE=hard`): see `engine/benchmarks/sql_bakeoff/results/qwen4-hard-summary.md`.
 - **`query` replies:** a 0-row result that compares frontmatter columns carries `hint` with the values those columns hold. The stale-index `warning` now appears only when a returned path lags or the rows carry no paths; `index_lag` is still in every reply. `milestones` parses sidecars with libyaml (about 8x faster: 1,600 sidecars took 1.3 s per query before).
 
+- **`query` surface.**
+  - Repeat tip: a read-only call (`query`, `read_note`, `search_notes`) that repeats an earlier one in the session with an identical result, and no write since, gets `repeat_of` and a `tip`. Nothing else in the reply changes.
+  - Contracts can mark containment (`contains: true` on a `link_fields` entry, or `containment_kinds:`) for `within`, and declare `edge_kinds: [{from, to}]` pairs for `edges`; `route_from`/`route_to` stay.
+  - `fm` is cut at 600 characters (other text cells at 2,000); `cells_cut` says so.
+  - New `fields_at(path, vault, field, value, as_of)`: a field's value on a past date, rebuilt from `milestones` (prototype; needs `as_of='YYYY-MM-DD'`; limits in docs/mcp-1.0.md).
+  - Parsed history sidecars are cached in process by (path, mtime, size): on 3,200 notes with 1,600 sidecars, repeated `milestones` queries went from about 470 ms to about 240 ms.
+  - The tool description drops `CREATE VIEW` and cuts the frontmatter column list to fit its budget (most-used keys first); `schema()` has them all.
+
 - **1.0 reply keys and surface (operator decisions 2026-12-11).** One name per
   concept: `bytes`, `modified` (float; write guard `expected_modified`, old
   name refused), `tip`, `op_index` on patch result rows, `bad_request`.
@@ -38,8 +55,50 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   refuses its pre-1.0 flags and environment names. The history-sidecar contract
   states Markdown notes only. See UPGRADING (D11–D13).
 
+### Security
+
+Security review of the P0–P3 integration (2026-12-16). Each item has a regression test.
+
+- **Scope check sees every vault prefix (H1).** `VaultScopeMiddleware` spotted `<vault>:` prefixes
+  only against the server's vault list, which changes at start and `reload_config`, while ops
+  resolve prefixes through the auto-refreshing registry. After a vault was added on disk, a scoped
+  client could search it with `folders=["<own>:x", "<new>:y"]`. Every prefix-shaped head now counts
+  as a named vault, registered or not, and must be in scope; the middleware also reads the live
+  registry. `search_notes` refuses a folder prefix outside an explicit `vault=` / `vaults=` instead
+  of adding that vault.
+- **Case aliases of protected files (H2).** On a case-insensitive filesystem (macOS APFS default),
+  `write_note("n/a.HISTORY.yaml")` overwrote the history sidecar (forged authors) and
+  `System/Contracts/…` overwrote contracts. The sidecar and contract checks now compare casefolded.
+- **Scope keys fail closed (M1).** A tokens-file or persona entry with `default_vault` but no
+  `vaults`, or a near-miss scope key (`vault`, `Vaults`, `readonly_vaults`, `read_only_vault`,
+  `read_only`, `scope`), was loaded unscoped. It is now a config error. See UPGRADING.
+- **`milestones` / `fields_at` walk (M2).** The query-time sidecar walk now applies
+  `.indexignore` / `APO_IGNORE`, skips every dot directory and skips symlinked sidecars; before, it
+  could read a sidecar-named symlink to any file the server could read.
+- **Repeat tip per caller (L1).** The repeat-call memory was keyed by conversation id alone, so all
+  clients of a shared HTTP server shared one bucket and saw each other's call numbers. It is keyed
+  by caller identity, scope claims and conversation id; an anonymous HTTP call with no conversation
+  id is never tagged.
+- **`cause` checks the resolved file (L2).** A symlink such as `leak.md -> .env` passed the
+  hidden-path and sidecar checks, which ran on the typed name. They now run on the resolved path,
+  which must also be a Markdown, YAML or JSON note.
+- **Milestone author names cannot collide (L4).** A token client named `mcp`, `cli` or `apo`, or a
+  persona `history_name` equal to one of those or to a token client name, is refused at load. See
+  UPGRADING.
+- **Scoped `query` description (L6).** The `query` tool description built at start lists
+  frontmatter keys from every vault. Scoped clients now get one built from their own vaults.
+- **`query` time cap covers the fills (L7).** The `milestones` / `fields_at` fills ran before the
+  time cap started; a fill past `timeout_ms` now returns the same `timeout` error.
+
 ### Fixed
 
+- **`edit_notes`: one note, two spellings (L3, security review).** Duplicate detection keyed on the
+  typed path, so `n/a.md` and `./n/a.md` (or a case alias or symlink) both passed, both computed from
+  the same text, and the later write dropped the earlier. Items are keyed on the resolved file
+  (`duplicate_path`), and the reply and sidecar use the resolved path.
+- **Token rescope reports dropped read-only vaults (L5).** A rescope already kept the
+  `read_only_vaults` that stay in `vaults`; the reply now also lists the ones it dropped as
+  `read_only_vaults_dropped`.
 - **`set_field` no longer turns numbers into strings.**
   - A numeric or boolean string sent for a numeric or boolean field keeps that field's type.
   - `set_field.value` no longer defaults to `""`.
@@ -117,6 +176,37 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   list, release-plan status) fixed; UPGRADING and the glossary describe sidecars.
 
 ### Added
+
+- **History: who, which route, and why (D15–D17).** Milestone `author` is the
+  caller: the bearer-token client name, a persona's `history_name`, or
+  `<persona>:<email>`; stdio and the CLI keep `mcp` / `cli`. Type profiles take
+  `history_every: [fields]`: a change to a listed field always appends a
+  milestone instead of coalescing (contract lint checks it). `write_note`,
+  `edit_note`, `edit_table` and `move_note` take an optional `cause` (a record
+  note); milestones store it, coalescing keys on author + day + cause, and
+  `query` exposes `milestones.cause`. A bad cause is refused (`bad_cause`)
+  before the write. Sidecar format `"0.2"` (adds optional `cause`, reserved
+  `as_of`); `"0.1"` files are read and upgraded on the next stamp. Bench suite
+  `history` (`engine/benchmarks/sql_bakeoff/fixture_history.py`). Schema: each
+  of the four tools grows 72 chars; the full surface is 13,969 chars and core
+  5,904.
+- **Scoped personas and read-only vault scopes (D18).** An `mcp-auth.json`
+  persona may carry `vaults`, `default_vault` and `read_only_vaults`, enforced
+  exactly like a scoped bearer token; a tokens-file entry may carry
+  `read_only_vaults` too (a subset of `vaults`).
+  - `write_note`, `edit_note`, `edit_table`, `move_note`, `delete_note` and
+    `apo_admin` on a read-only vault fail with `read_only_vault` before any
+    ops code runs; reads still work.
+  - When every in-scope vault is read-only, the mutating tools are hidden
+    from `tools/list`.
+  - `read_only_vaults` outside `vaults` is a config error.
+  - Persona scope comes only from `mcp-auth.json`: `apo_*` claims in the
+    identity token are dropped.
+  - Scoped clients (tokens too) can no longer pass `ref=` to `read_note` or
+    `search_notes`: a git read resolves paths from the repository top, so
+    vault roots that share one repository leaked each other's files.
+  - Unscoped personas and tokens behave as before. See
+    [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens-and-personas).
 
 - **Agents can register and rename OKF types, with the host's OK.**
   `apo_admin invoke okf_types`: `list`, `add_type` (class, history_fields,

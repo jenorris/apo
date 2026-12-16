@@ -155,14 +155,14 @@ def test_dump_round_trips_and_passes_the_lint(tmp_path):
     text = hs.dump(doc)
     back = hs.load(text, document="r/a.md")
     assert back["milestones"] == doc["milestones"]
-    assert yaml.safe_load(text)["history_version"] == "0.1"
+    assert yaml.safe_load(text)["history_version"] == "0.2"
     (tmp_path / "r").mkdir()
     (tmp_path / "r" / "a.md").write_text("# a\n", encoding="utf-8")
     assert hs.check_sidecar(text, rel="r/a.history.yaml", vault_root=tmp_path) == []
 
 
 def test_dump_empty():
-    assert hs.dump(hs.empty("a.md")) == 'history_version: "0.1"\ndocument: "a.md"\nmilestones: []\n'
+    assert hs.dump(hs.empty("a.md")) == 'history_version: "0.2"\ndocument: "a.md"\nmilestones: []\n'
 
 
 @pytest.mark.parametrize("text", ["milestones: [", "- a\n", "milestones: {}\n", "milestones:\n  - 1\n"])

@@ -32,8 +32,56 @@ Breaking: 13 tools become 10.
 - **Write guard:** `expected_modified` and the `expected_*_hash` params are replaced by `if_match=<etag>`. Reads and writes return `etag`.
 - **`set_field`** keeps a numeric or boolean field's type when sent a string.
 
+- **Added later (2026-12-16):** `edit_notes`, an all-or-nothing batch of `edit_note` changes (more tier, so `core` reaches it through `more_tools`). The surface is 11 tools. Host allow-lists that name tools need the new name.
+- **`move_note(overwrite=true)`** now keeps the replaced note's history sidecar, merged with the moved note's. Tooling that expected the old sidecar to vanish should read the merged one.
+
 Deploy the vault CLI and `apo-remote` from the same release: both now call the 1.0 tools.
 Migration table and rationale: [docs/mcp-1.0.md](docs/mcp-1.0.md).
+
+### Scoped personas and read-only scopes (D18)
+
+Additive. Nothing changes until you add the fields.
+- **Personas** in `mcp-auth.json` accept `vaults`, `default_vault` and
+  `read_only_vaults`. Before, a persona saw every vault on the instance.
+- **Tokens-file entries** accept `read_only_vaults` (a subset of `vaults`).
+- **New refusal:** `read_only_vault` from the mutating tools and `apo_admin`.
+  Clients that branch on `vault_out_of_scope` should treat it the same way.
+- **Config check:** `read_only_vaults` outside `vaults`, or without `vaults`,
+  stops the server at start. A hot-reloaded tokens file with that error keeps
+  the previous clients.
+- **`ref=` refused for scoped clients** (tokens and personas): `read_note` and
+  `search_notes` with `ref=` now fail with `vault_out_of_scope`. Git tip reads
+  resolve paths from the repository top and could reach a sibling vault in the
+  same repository. Unscoped clients keep `ref=`.
+- **Identity tokens:** a persona's `apo_vaults` / `apo_default_vault` /
+  `apo_read_only_vaults` claims now come only from `mcp-auth.json`. Any such
+  claim in the IdP token is dropped.
+
+- **Stricter scope config (security review, 2026-12-16).** Before, these
+  loaded as unscoped clients (every vault); now they stop the server at start
+  (a hot-reloaded tokens file keeps the previous clients):
+  - `default_vault` without `vaults`;
+  - a near-miss scope key in a tokens-file client or persona: `vault`,
+    `Vaults`, `readonly_vaults`, `read_only_vault`, `read_only`, `scope`, or
+    any other key containing `vault`, `scope` or `readonly` that is not
+    `vaults` / `default_vault` / `read_only_vaults`.
+  Fix the key name, or delete it to stay unscoped.
+- **Refused names (L4).** A token client named `mcp`, `cli` or `apo` (any
+  case), a persona `history_name` with one of those values, and a persona
+  `history_name` equal to a token client name (when `APO_MCP_TOKENS_FILE` and
+  `APO_MCP_AUTH_CONFIG` are both set for the process) are config errors. Those
+  names are what history sidecars record for unauthenticated writes, so a
+  milestone could not tell them apart. Rename the client or alias.
+- **Scoped prefixes:** a `<name>:` prefix that is not a registered vault is now
+  refused with `vault_out_of_scope` for scoped clients (was `bad_vault`).
+  `search_notes` with `vaults=[...]` and a prefixed folder outside that list is
+  refused with `bad_request` for every caller (it used to search that vault too).
+- **Token rescope reply** gains `read_only_vaults_dropped` when read-only
+  vaults left the scope.
+- **Repeat tip:** on an HTTP instance, a call with no conversation id and no
+  authenticated caller no longer gets `repeat_of` / `tip`.
+
+Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens-and-personas).
 
 ### Landed on `develop` (1.0.0.devN)
 
@@ -198,6 +246,24 @@ Migration table and rationale: [docs/mcp-1.0.md](docs/mcp-1.0.md).
   vaults. 0.45 scoped clients moved notes with the `place` op, which D3 removed.
   `more_tools` and `call_more` stay refused for scoped tokens, so register
   scoped clients with the `full` toolset.
+- **History milestones name the caller, and can carry a cause (D15–D17).**
+  - `author` on a new milestone is the bearer-token client name, or
+    `<persona>:<email>` for an OIDC persona, instead of `mcp`. Stdio, loopback
+    and the CLI still write `mcp` / `cli`. Same-day edits by two callers now get
+    two milestones. Sidecars are often committed to git: to keep emails out of
+    them, give the persona a `history_name` in `mcp-auth.json`
+    (`"history_name": "Game Master"`), which is written instead.
+  - `type_profiles.<T>.history_every: [fields]` (opt-in): a change to a listed
+    field always starts a new milestone, so A → B → C keeps B.
+  - `write_note`, `edit_note`, `edit_table` and `move_note` take an optional
+    `cause` (vault-relative path of a record note, such as an event). The write
+    is refused with `bad_cause` before anything changes when it does not
+    resolve or names a living note. `query` has `milestones.cause`.
+  - Sidecar format `"0.2"`: optional milestone keys `cause` and `as_of`
+    (reserved; never written in 1.0). 1.0 reads `"0.1"` files and rewrites the
+    header on the next stamp, so nothing needs migrating. A 0.45 engine's lint
+    reports a `"0.2"` sidecar as `history.sidecar_invalid`: do not run 0.45
+    against a vault a 1.0 engine has stamped.
 
 ### Write defaults
 

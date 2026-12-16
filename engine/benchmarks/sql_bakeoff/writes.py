@@ -21,6 +21,8 @@ import json
 import os
 import re
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import sys
 import tempfile
 import time
@@ -214,7 +216,7 @@ WTASKS = [
 PATHS = {'w_fm_set': 'characters/Tobin.md', 'w_fm_multi': 'characters/Vex.md', 'w_fm_list': 'characters/Sefa.md', 'w_body_replace': 'characters/Old Nan.md', 'w_body_section': 'characters/Brother Aldo.md', 'w_append': 'sessions/2026-11-30 Session 3.md', 'w_combo': 'characters/Garrick.md', 'w_stale': 'characters/Mira.md', 't_update': 'inventory/Party Loot.md', 't_insert': 'inventory/Party Loot.md', 't_delete': 'inventory/Party Loot.md', 't_multi': 'inventory/Party Loot.md'}
 for _t in WTASKS:
     _t.prompt += f" (Note path: {PATHS[_t.id]})"
-if os.environ.get("BAKEOFF_SUITE") in ("hard", "family"):
+if os.environ.get("BAKEOFF_SUITE") in ("hard", "family", "history"):
     import importlib
     WTASKS = importlib.import_module("tasks_" + os.environ["BAKEOFF_SUITE"]).WTASKS()
 WBY_ID = {t.id: t for t in WTASKS}
@@ -358,8 +360,10 @@ async def _cur_tools(mod, arm: str = "cur") -> list[dict]:
     async with Client(mod.mcp) as c:
         tools = await c.list_tools()
     keep = ARM_KEEP[arm]
-    return [{"type": "function", "function": {"name": t.name, "description": t.description or "",
-                                              "parameters": t.input_schema}} for t in tools if t.name in keep]
+    import run as R
+    return [{"type": "function", "function": {
+        "name": t.name, "description": R.query_desc_variant(t.description or "") if t.name == "query" else (t.description or ""),
+        "parameters": t.input_schema}} for t in tools if t.name in keep]
 
 
 async def _loop(mod, arm: str, task: WTask, url: str, model: str) -> dict:
@@ -398,6 +402,8 @@ async def _loop(mod, arm: str, task: WTask, url: str, model: str) -> dict:
                         if fn not in ARM_KEEP[arm]:
                             out = f"error: tool {fn} is not available"
                         else:
+                            if fn == "query" and isinstance(args.get("sql"), str):
+                                args = {**args, "sql": R.unrename_sql(args["sql"])}  # viewnames variant
                             r = await client.call_tool(fn, args, raise_on_error=False)
                             out = "\n".join(getattr(c, "text", "") for c in r.content)
                     else:
@@ -440,9 +446,14 @@ def worker(args) -> int:
     if stray := _stray(before, _snapshot(root), allowed):
         problems.append(f"changed files the task did not name: {stray[:5]}")
     res.update({"task": task.id, "family": task.family, "arm": args.arm, "passed": not problems,
-                "detail": "; ".join(problems), "seconds": round(time.time() - t0, 1)})
+                "detail": "; ".join(problems), "seconds": round(time.time() - t0, 1), **R_meta(args)})
     print("RESULT " + json.dumps(res))
     return 0
+
+
+def R_meta(args) -> dict:
+    import run as R
+    return R.run_meta(args)
 
 
 def main() -> int:
@@ -456,26 +467,34 @@ def main() -> int:
     ap.add_argument("--url", default="http://127.0.0.1:8097")
     ap.add_argument("--model", default="threads-llm")
     ap.add_argument("--out", default="")
+    ap.add_argument("--jobs", type=int, default=1, help="parallel workers (one per model-server slot)")
     args = ap.parse_args()
     if args.worker:
         return worker(args)
     ids = [t for t in args.tasks.split(",") if t] or [t.id for t in WTASKS]
     outf = open(args.out, "a") if args.out else None
-    for _ in range(args.repeat):
-        for tid in ids:
-            for arm in args.arms.split(","):
-                p = subprocess.run([sys.executable, __file__, "--worker", "--task", tid, "--arm", arm,
-                                    "--url", args.url, "--model", args.model], capture_output=True, text=True)
-                line = next((ln[7:] for ln in p.stdout.splitlines() if ln.startswith("RESULT ")), None)
-                if line is None:
-                    line = json.dumps({"task": tid, "arm": arm, "passed": False, "detail": "worker crashed",
-                                       "stderr": p.stderr[-1500:], "calls": []})
-                r = json.loads(line)
-                print(f"{tid:16s} {arm:4s} {'PASS' if r.get('passed') else 'fail'} calls={len(r.get('calls', []))} "
-                      f"{r.get('detail', '')}", flush=True)
-                if outf:
-                    outf.write(line + "\n")
-                    outf.flush()
+    jobs = [(tid, arm) for _ in range(args.repeat) for tid in ids for arm in args.arms.split(",")]
+    lock = threading.Lock()
+
+    def one(job):
+        tid, arm = job
+        p = subprocess.run([sys.executable, __file__, "--worker", "--task", tid, "--arm", arm,
+                            "--url", args.url, "--model", args.model], capture_output=True, text=True)
+        line = next((ln[7:] for ln in p.stdout.splitlines() if ln.startswith("RESULT ")), None)
+        if line is None:
+            line = json.dumps({"task": tid, "arm": arm, "passed": False, "detail": "worker crashed",
+                               "stderr": p.stderr[-1500:], "calls": [], **R_meta(args)})
+        r = json.loads(line)
+        with lock:
+            print(f"{tid:16s} {arm:4s} {'PASS' if r.get('passed') else 'fail'} calls={len(r.get('calls', []))} "
+                  f"{r.get('detail', '')}", flush=True)
+            if outf:
+                outf.write(line + "\n")
+                outf.flush()
+
+    # --jobs N: N workers at once (each has its own temp vault); match the model server's slots.
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        list(pool.map(one, jobs))
     return 0
 
 

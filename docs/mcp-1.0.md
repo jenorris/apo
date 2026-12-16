@@ -1,9 +1,9 @@
 # Apo 1.0 MCP surface
 
-The 1.0 MCP surface is **10 tools, about 14k chars** of descriptions and schemas. In 0.45 it was 13 tools and 24k chars.
+The 1.0 MCP surface is **11 tools, about 14k chars** of descriptions and schemas. In 0.45 it was 13 tools and 24k chars.
 
 - **Reads:** one read-only SQL tool.
-- **Writes:** two tools built on universal syntaxes.
+- **Writes:** two tools built on universal syntaxes, plus `edit_notes` for an all-or-nothing batch.
 - **Concurrency:** one `etag`.
 
 Evidence for each choice is the 2026-12 bake-off: `engine/benchmarks/sql_bakeoff/` and the
@@ -16,6 +16,7 @@ report in its results folder.
 | `read_note(path \| chunk_hash, …)` | Note or section text from disk; reply carries `etag` |
 | `write_note(path, content?, frontmatter?, if_match?)` | Create a note, or replace one whole (needs `if_match`) |
 | `edit_note(path, if_match, frontmatter_patch?, edits?, append?, heading?, position?)` | Change part of a note |
+| `edit_notes(items, vault?)` | Up to 500 `edit_note` changes, all or nothing |
 | `edit_table(path, sql, if_match, heading?)` | One `UPDATE` / `INSERT` / `DELETE` on a note's GFM table |
 | `move_note`, `delete_note` | Move/rename with link rewrite; delete |
 | `vault(request={action})` | Registry, contracts, stats, lint, export, `schema` |
@@ -23,13 +24,13 @@ report in its results folder.
 
 ## `query`
 
-The tool description is generated at server start. It holds `CREATE VIEW` lines for every view, with
-the live frontmatter keys as `notes` columns, plus four rules. It has no example queries: the
+The tool description is generated at server start. It holds one `view(columns);` entry per view, with
+the live frontmatter keys (most used first, cut to fit about 1,140 characters; the rest are still columns and are in `schema()`) as `notes` columns, plus four rules. It has no example queries: the
 bake-off found that examples cost tokens and did not help.
 
 | View | Columns |
 |---|---|
-| `notes` | `path, vault, okf_type, title, modified, bytes, fm`, plus every frontmatter key |
+| `notes` | `path, vault, okf_type, title, modified, bytes, fm`, plus every frontmatter key. `fm` is the whole frontmatter as JSON, cut at 600 characters (`cells_cut` in the reply; use `json_extract(fm,'$.key')` or the key's column). Other text cells cut at 2,000 |
 | `props` | `path, vault, key, value`: one row per scalar or list item |
 | `links` | `source, vault, target, target_name, source_name, kind, status, target_vault, heading, line, text` |
 | `chunks` | `path, title, vault, heading, chunk_hash, ord, start_line, text` |
@@ -37,8 +38,34 @@ bake-off found that examples cost tokens and did not help.
 | `milestones` | `path, title, vault, id, version, date, author, source, summary, field, old_value, new_value, change`. `change` is `set`, `added` or `removed`; a removed list item is in `old_value` |
 | `types` | `vault, okf_type, registered, class, history_fields, notes`: the OKF contract's type registry plus every type a note uses (`registered=0`: no contract defines it) |
 | `link_fields` | `vault, key, kind`: frontmatter keys whose links are graph edges. In `schema()`, not in the tool description |
-| `within` | `vault, path, name, ancestor, ancestor_name, depth`: containment at any depth over `part_of`, `located_at`, `located_in`, `contained_in` and `inside` links |
-| `edges` | `vault, path, name, from_name, to_name`: notes with `route_from` and `route_to` links (routes). Join `notes` for their fields |
+| `within` | `vault, path, name, ancestor, ancestor_name, depth`: containment at any depth over `part_of`, `located_at`, `located_in`, `contained_in` and `inside` links, plus any kind the contract marks as containment (see below) |
+| `edges` | `vault, path, name, from_name, to_name`: notes with `route_from` and `route_to` links (routes), plus any pair the contract declares (see below). Join `notes` for their fields |
+| `fields_at` | `path, vault, field, value, as_of`: a note's frontmatter as it stood on a date, rebuilt from `milestones`. Needs `WHERE as_of='YYYY-MM-DD'` (a literal; up to 4 dates). In `schema()`, not in the tool description (see below) |
+
+Contract settings for `within` and `edges` (OKF contract, top level):
+
+```yaml
+link_fields:
+  - {key: place, kind: held_at, contains: true}   # this kind counts as containment in `within`
+containment_kinds: [hosted_by]                     # more kinds, without a link field entry
+edge_kinds:                                        # extra (from, to) kind pairs for `edges`
+  - {from: departs, to: arrives}
+```
+
+`within` uses the built-in kinds plus every kind marked `contains: true` or listed in `containment_kinds` (top level or a path rule's `link_fields`). `edges` always includes `route_from`/`route_to` and adds each declared pair. With several vaults the declarations of all attached vaults apply to the query. `vault(contracts)` flags bad slugs or shapes.
+
+`fields_at` (prototype). It starts from the current frontmatter in the index and undoes every `milestones` change dated after `as_of`, newest first: `set` puts back `old_value`, `added` drops the item, `removed` restores it. One row per scalar, or per list item. Limits:
+- Only as accurate as the sidecar. Same-day edits coalesce into one milestone, so only the end-of-day state is known and intermediate states are lost (unless the contract sets `history_every`).
+- Dates are the real write dates, not note dates; notes with no history show today's value.
+- Milestone summaries cut values at 40 characters, so a longer past value comes back cut.
+- Only fields in a living note's `history_fields` are recorded; for other fields the row shows today's value.
+- Dict-valued fields are skipped. Cost grows with notes x fields x dates.
+
+```sql
+SELECT path FROM fields_at WHERE as_of='2026-11-05' AND field='status' AND value='wounded';
+```
+
+Repeated calls: if a session repeats a `query`, `read_note` or `search_notes` call with the same arguments and gets the same result, and nothing has written to the vault since (same-session writes, or any change to an index file), the reply gains `repeat_of: <n>` (the earlier call's number in the session) and a short `tip`. Nothing else in the reply changes. Session = the client's conversation id (`_apo.conversation_id`), else the stdio process; memory is the last 64 calls per session, in process only.
 
 Rules:
 - Frontmatter values have `[[links]]` unwrapped.
@@ -51,7 +78,7 @@ Safety:
 - each index is attached `mode=ro`;
 - an authorizer allows `SELECT` over the views only;
 - row and time caps apply;
-- vault-scoped tokens see only their vaults.
+- vault-scoped tokens and personas see only their vaults (see [multi-vault.md](multi-vault.md#vault-scoped-clients-tokens-and-personas)).
 
 ```sql
 SELECT title FROM notes WHERE okf_type='character' AND status='dead';
@@ -66,6 +93,8 @@ WITH RECURSIVE r(at, h) AS (SELECT 'Harrow', 0 UNION ALL SELECT e.to_name, r.h +
   JOIN edges e ON e.from_name=r.at JOIN notes n USING (vault, path) WHERE n.status='open' AND r.h < 48)
   SELECT min(h) FROM r WHERE at='Greyspire Tower';                                      -- shortest route
 ```
+
+Not in the engine: geometry (coordinates, distances, polygons, point-in-area) and travel-time routing. Notes may hold a `coords:` field or link a GeoJSON file, but the math belongs in a helper outside the engine; `query` covers topology only (`part_of` containment, route notes and their fields).
 
 ## Writes
 
@@ -86,6 +115,31 @@ WITH RECURSIVE r(at, h) AS (SELECT 'Harrow', 0 UNION ALL SELECT e.to_name, r.h +
   - With `heading`, edits are scoped to that section.
 - `append`: added at the end (`position: "start"` for the start) of the note, or of the `heading` section.
   A single list item or table row under a heading joins that section's list or table in its order; dated lists stay sorted.
+
+A retitle is a frontmatter change, and links can name a note by its title. When
+`edit_note` or a `write_note` overwrite changes `title`, and in-vault links reached the
+note by the old title (not by its file name), the reply carries `warning` with how many
+of those links no longer resolve, plus a `tip`: set the title back, `move_note` the file
+(links follow), then retitle; or rewrite the links. Resolution follows the link index:
+a path wins, and a bare name resolves when exactly one note has that stem or title.
+
+**`edit_notes`** (more tier, not in `core`) applies many `edit_note` changes as one write.
+- `items: [{path, if_match, frontmatter_patch?, edits?, append?, heading?, position?}]`:
+  each item means exactly what the same `edit_note` call means. Up to 500 items, one
+  vault, each path once.
+- All or nothing. Every item's `if_match` is checked under the note locks before
+  anything is computed or written; then every new text (and history stamp) is computed
+  in memory; then all notes and sidecars commit in one transaction (the D14 move journal).
+- Any failure writes nothing. The reply has `error: "batch_failed"` and `failed:
+  [{index, path, error, message}]` for every item that failed its check.
+- A crash mid-commit is rolled back on the next batch, move or watcher start.
+- Success: `{ok, written, results: [{path, etag, noop?, warning?, tip?}]}`.
+- There is no shared `cause` yet; the batch will take one when single-note writes do.
+
+**`move_note(overwrite=true)`** over a note that has history keeps it: the replaced
+note's milestones stay first, the moved note's follow (renumbered), and one milestone
+records the merge, all inside the move's transaction. An orphan sidecar (no note at
+`dst`) is still dropped.
 
 **`edit_table`** runs one SQL statement on an in-memory copy of the note's single GFM table, named `t`, with the header cells as columns.
 - Anything except `INSERT` / `UPDATE` / `DELETE` on `t` is refused.

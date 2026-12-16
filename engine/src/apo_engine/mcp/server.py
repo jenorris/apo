@@ -30,7 +30,7 @@ from apo_engine.mcp_action_schemas import (
     VAULT_ACTION_FIELD_DESC,
     VaultAction,
 )
-from apo_engine import ops_edit, sql_read
+from apo_engine import history_stamp, ops_edit, ops_edit_batch, sql_read
 
 # Tool annotation presets
 _RO = {"readOnlyHint": True, "openWorldHint": False}
@@ -277,8 +277,11 @@ def _metrics_vault_for_args(args: dict[str, Any]) -> tuple[str, Path | None, str
 
 from apo_engine.tool_metrics_middleware import ToolMetricsMiddleware  # noqa: E402
 from apo_engine.session_context_middleware import SessionContextMiddleware  # noqa: E402
+from apo_engine.caller_middleware import CallerIdentityMiddleware  # noqa: E402
 
 mcp.add_middleware(SessionContextMiddleware())
+# Binds the token's client / persona as the history milestone author (D6).
+mcp.add_middleware(CallerIdentityMiddleware())
 mcp.add_middleware(
     ToolMetricsMiddleware(vault_resolver=_metrics_vault_for_args)
 )
@@ -292,7 +295,18 @@ mcp.add_middleware(AgentValidationMiddleware())
 # a token client's vault scope (no-op for unscoped callers).
 from apo_engine.vault_scope import VaultScopeMiddleware, scoped_vault_ids  # noqa: E402
 
-mcp.add_middleware(VaultScopeMiddleware(lambda: VAULTS.keys()))
+def _scope_known_vaults() -> set[str]:
+    # The ops registry auto-refreshes (vaults.load_bindings TTL) while VAULTS changes
+    # only at startup / reload_config: spot prefixes against both.
+    known = set(VAULTS)
+    try:
+        known |= set(apo_vaults.load_bindings()[1])
+    except Exception:  # noqa: BLE001 - a bad registry must not open the gate; prefixes still count
+        pass
+    return known
+
+
+mcp.add_middleware(VaultScopeMiddleware(_scope_known_vaults))
 
 # Token-auth instances also serve /admin/clients: issue / rescope / rotate /
 # revoke scoped clients, for admin clients only (apo_engine.token_admin).
@@ -525,6 +539,13 @@ _READ_NOTE_REF_DESC = (
 
 
 _IF_MATCH_DESC = "etag from read_note or the last write (If-Match). Required to change an existing note."
+_CAUSE_DESC = "Record note that caused this."
+
+
+async def _with_cause(cause: str | None, fn, *args, **kwargs):
+    """Run ``fn`` in a thread with the milestone cause bound (to_thread copies the context)."""
+    with history_stamp.stamp_context(cause=cause):
+        return await asyncio.to_thread(fn, *args, **kwargs)
 
 
 @mcp.tool(annotations=_MUTATE)
@@ -534,16 +555,19 @@ async def write_note(
     frontmatter: Annotated[dict | None, Field(description="Properties object; Apo writes the YAML fence.")] = None,
     if_match: Annotated[str | None, Field(description="Overwrite only: " + _IF_MATCH_DESC)] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+    cause: Annotated[str | None, Field(description=_CAUSE_DESC)] = None,
 ) -> dict:
     """Create a note, or replace a whole note (with if_match). Edits: edit_note."""
     try:
         em = ops_edit._parse_etag(if_match)
     except ValueError as e:
         return {"ok": False, "error": "bad_etag", "message": str(e)}
-    r = await asyncio.to_thread(
-        apo_ops.write_note, path, content, frontmatter=frontmatter, expected_modified=em, vault=vault,
+    cause, bad = history_stamp.cause_gate(cause, path, vault)
+    if bad:
+        return bad
+    return await _with_cause(
+        cause, ops_edit.write_note, path, content, frontmatter=frontmatter, expected_modified=em, vault=vault,
     )
-    return ops_edit.slim(r)
 
 
 @mcp.tool(annotations=_MUTATE)
@@ -564,10 +588,14 @@ async def edit_note(
     heading: Annotated[str | None, Field(description="Section that scopes append and edits.")] = None,
     position: Annotated[Literal["start", "end"] | None, Field(description="append at start or end (default).")] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+    cause: Annotated[str | None, Field(description=_CAUSE_DESC)] = None,
 ) -> dict:
     """Edit one note: frontmatter_patch, edits and/or append in one call. Returns the new etag."""
-    return await asyncio.to_thread(
-        ops_edit.edit_note, path, if_match=if_match, frontmatter_patch=frontmatter_patch, edits=edits,
+    cause, bad = history_stamp.cause_gate(cause, path, vault)
+    if bad:
+        return bad
+    return await _with_cause(
+        cause, ops_edit.edit_note, path, if_match=if_match, frontmatter_patch=frontmatter_patch, edits=edits,
         append=append, heading=heading, position=position, vault=vault,
     )
 
@@ -583,9 +611,31 @@ async def edit_table(
     if_match: Annotated[str, Field(description=_IF_MATCH_DESC)],
     heading: Annotated[str | None, Field(description="Section holding the table, when the note has several.")] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+    cause: Annotated[str | None, Field(description=_CAUSE_DESC)] = None,
 ) -> dict:
     """Edit a note's markdown table with one SQL statement. Returns rows_changed and the new etag."""
-    return await asyncio.to_thread(ops_edit.edit_table, path, sql, if_match=if_match, heading=heading, vault=vault)
+    cause, bad = history_stamp.cause_gate(cause, path, vault)
+    if bad:
+        return bad
+    return await _with_cause(cause, ops_edit.edit_table, path, sql, if_match=if_match, heading=heading, vault=vault)
+
+
+@mcp.tool(annotations=_MUTATE)
+async def edit_notes(
+    items: Annotated[
+        list[dict[str, Any]],
+        Field(description="Up to 500 edit_note calls: [{path, if_match, frontmatter_patch?, edits?, append?, "
+                          "heading?, position?}]. One vault."),
+    ],
+    vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+    cause: Annotated[str | None, Field(description=_CAUSE_DESC)] = None,
+) -> dict:
+    """Edit many notes all-or-nothing: every if_match is checked first; any failure writes nothing."""
+    first = items[0].get("path", "") if items and isinstance(items[0], dict) else ""
+    cause, bad = history_stamp.cause_gate(cause, str(first), vault)
+    if bad:
+        return bad
+    return await _with_cause(cause, ops_edit_batch.edit_notes, items, vault=vault)
 
 
 # Destructive: overwrite=true replaces the note at dst (and its history sidecar)
@@ -597,13 +647,19 @@ async def move_note(
     if_match: Annotated[str | None, Field(description="src etag.")] = None,
     overwrite: Annotated[bool, Field(description="Replace a note at dst.")] = False,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
+    cause: Annotated[str | None, Field(description=_CAUSE_DESC)] = None,
 ) -> dict:
     """Move or rename a note in its vault; links to it are rewritten."""
     try:
         em = ops_edit._parse_etag(if_match)
     except ValueError as e:
         return {"ok": False, "error": "bad_etag", "message": str(e)}
-    r = await asyncio.to_thread(apo_ops.move_note, src, dst, overwrite=overwrite, expected_modified=em, vault=vault)
+    cause, bad = history_stamp.cause_gate(cause, src, vault)
+    if bad:
+        return bad
+    r = await _with_cause(
+        cause, apo_ops.move_note, src, dst, overwrite=overwrite, expected_modified=em, vault=vault,
+    )
     return ops_edit.slim(r)
 
 
@@ -901,6 +957,10 @@ mcp.add_middleware(SchemaSlimMiddleware())
 from apo_engine.refusal_flag import RefusalFlagMiddleware  # noqa: E402
 
 mcp.add_middleware(RefusalFlagMiddleware())
+# Same read-only call, same result, nothing written since: say so (repeat_of + tip).
+from apo_engine.repeat_call_middleware import RepeatCallMiddleware  # noqa: E402
+
+mcp.add_middleware(RepeatCallMiddleware())
 # Innermost list middleware (sees pre-slim schemas): published toolset, full by default.
 APO_MCP_TOOLSET = apply_toolset(mcp, _TOOLSET_ARG)
 
