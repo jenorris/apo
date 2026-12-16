@@ -358,8 +358,10 @@ async def _cur_tools(mod, arm: str = "cur") -> list[dict]:
     async with Client(mod.mcp) as c:
         tools = await c.list_tools()
     keep = ARM_KEEP[arm]
-    return [{"type": "function", "function": {"name": t.name, "description": t.description or "",
-                                              "parameters": t.input_schema}} for t in tools if t.name in keep]
+    import run as R
+    return [{"type": "function", "function": {
+        "name": t.name, "description": R.query_desc_variant(t.description or "") if t.name == "query" else (t.description or ""),
+        "parameters": t.input_schema}} for t in tools if t.name in keep]
 
 
 async def _loop(mod, arm: str, task: WTask, url: str, model: str) -> dict:
@@ -398,6 +400,8 @@ async def _loop(mod, arm: str, task: WTask, url: str, model: str) -> dict:
                         if fn not in ARM_KEEP[arm]:
                             out = f"error: tool {fn} is not available"
                         else:
+                            if fn == "query" and isinstance(args.get("sql"), str):
+                                args = {**args, "sql": R.unrename_sql(args["sql"])}  # viewnames variant
                             r = await client.call_tool(fn, args, raise_on_error=False)
                             out = "\n".join(getattr(c, "text", "") for c in r.content)
                     else:
@@ -440,9 +444,14 @@ def worker(args) -> int:
     if stray := _stray(before, _snapshot(root), allowed):
         problems.append(f"changed files the task did not name: {stray[:5]}")
     res.update({"task": task.id, "family": task.family, "arm": args.arm, "passed": not problems,
-                "detail": "; ".join(problems), "seconds": round(time.time() - t0, 1)})
+                "detail": "; ".join(problems), "seconds": round(time.time() - t0, 1), **R_meta(args)})
     print("RESULT " + json.dumps(res))
     return 0
+
+
+def R_meta(args) -> dict:
+    import run as R
+    return R.run_meta(args)
 
 
 def main() -> int:
@@ -469,7 +478,7 @@ def main() -> int:
                 line = next((ln[7:] for ln in p.stdout.splitlines() if ln.startswith("RESULT ")), None)
                 if line is None:
                     line = json.dumps({"task": tid, "arm": arm, "passed": False, "detail": "worker crashed",
-                                       "stderr": p.stderr[-1500:], "calls": []})
+                                       "stderr": p.stderr[-1500:], "calls": [], **R_meta(args)})
                 r = json.loads(line)
                 print(f"{tid:16s} {arm:4s} {'PASS' if r.get('passed') else 'fail'} calls={len(r.get('calls', []))} "
                       f"{r.get('detail', '')}", flush=True)

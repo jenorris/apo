@@ -10,8 +10,10 @@ from dataclasses import dataclass, field
 
 
 def _has(text: str, token: str) -> bool:
-    """Whole-token, case-insensitive: '8' does not match '18', 'no' does not match "know"."""
-    return re.search(r"(?<![\w])" + re.escape(token.lower()) + r"(?![\w])", text) is not None
+    """Whole-token, case-insensitive: '8' does not match '18', 'no' does not match "know".
+    A trailing '*' makes it a prefix match: '2026-12-16*' also matches '2026-12-16T11:49:07-05:00'."""
+    prefix = token.endswith("*")
+    return re.search(r"(?<![\w])" + re.escape(token.lower().rstrip("*")) + ("" if prefix else r"(?![\w])"), text) is not None
 
 
 @dataclass

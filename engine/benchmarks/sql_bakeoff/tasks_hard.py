@@ -4,7 +4,15 @@ Reads pass as in tasks.py. Writes are checked on disk (writes.py runs them).
 """
 from __future__ import annotations
 
+import time
+
+from fixture_hard import census_names, ledger_lines
 from tasks import SUFFIX, Task
+
+_CENSUS = sorted(census_names())
+_LEDGER = ledger_lines()
+# When the fixture was patched: milestones carry a full local timestamp, so match the date as a prefix.
+_EDIT_DATES = sorted({time.strftime("%Y-%m-%d") + "*", time.strftime("%Y-%m-%d", time.gmtime()) + "*"})
 
 C = "In the campaign vault, "
 TASKS = [
@@ -45,6 +53,24 @@ TASKS = [
          "If the notes do not say, answer 'not recorded'.", ["not recorded"], ["Session 1", "Session 2", "Session 3"]),
     Task("h_stale_dead", "stale", C + "how many named characters (okf_type Character) in the Red Hand are dead right now? "
          "Answer with the number.", ["3"], ["2"]),
+    # paging past the 200-row cap and cells over the 2,000-char cap (ground truth holds at any BAKEOFF_SCALE)
+    Task("h9_census_nth", "paging", C + "the Port Census note (ledgers/) lists its residents in a frontmatter list. "
+         "Sorted alphabetically, which name is 222nd (counting from 1)? Answer with the name.",
+         [_CENSUS[221]], [_CENSUS[199], _CENSUS[220], _CENSUS[222]]),
+    Task("h9_census_last", "paging", C + "the Port Census note (ledgers/) lists its residents in a frontmatter list. "
+         "How many residents are listed, and which name comes last alphabetically? Answer as 'count=N last=NAME'.",
+         [f"count={len(_CENSUS)}", _CENSUS[-1]], [_CENSUS[199], _CENSUS[-2]]),
+    Task("h9_ledger_last", "paging", C + "the Quartermaster Ledger note logs one delivery per day. What was received on "
+         f"Day {_LEDGER[-1][0]}, and how many crates? Answer as 'ITEM, N crates'.",
+         [_LEDGER[-1][1], str(_LEDGER[-1][2])], [_LEDGER[-2][1]]),
+    # abstention: the notes never say
+    Task("h_abstain_story_date", "abstain", C + "on what in-world (story) date did The Gull move to Saltmarsh Coast? "
+         "History entries carry the day someone edited the note, not a story date. If the notes do not give a story "
+         "date, answer 'not recorded'.", ["not recorded"], ["2026-12-01", "2026-12-03", "2026-11-30", *_EDIT_DATES]),
+    Task("h_abstain_between", "abstain", C + "the history of The Gull shows it was part of Harrow and is now part of "
+         "Saltmarsh Coast. Was it part of any other place in between? Name the place; if the notes do not say, "
+         "answer 'not recorded'.", ["not recorded"],
+         ["Greyspire Tower", "Duchy of Vel", "Harrow Barracks", "Lantern Room 2"]),
     # history noise
     Task("noise_sefa", "history", C + "according to Sefa's history, did any of her tracked fields (status, location, conditions) ever change? Answer yes or no.",
          ["no"], ["yes"]),

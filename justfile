@@ -74,6 +74,25 @@ check:
     engine/.venv/bin/python scripts/check_stale_vocabulary.py
     ./scripts/check-filter-notes-wire.sh
 
+# Agent bench: every selected suite's reads and writes, one dated summary under
+# engine/benchmarks/sql_bakeoff/results/, a comparison with the previous summary, and a
+# non-zero exit when a gate fails (reads >= 95%, writes 100%, calls p90 within the cap).
+# Needs a llama-server for the model (default alias `bench` on :8096; --port/--url/--model
+# ALIAS@URL pick another; repeat --model to run two). No server: `just bench --dry-run`.
+#   just bench                                   # base,hard,family,multi
+#   just bench hard,family --repeat 4            # the rc.1 gate run
+#   just bench hard --model bench --model b2@http://127.0.0.1:8098 --repeat 4
+#   just bench hard --desc both --repeat 8       # description A/B (not gated)
+# Offline checks of the bench itself (no model): `just bench-check`.
+bench *args:
+    cd engine && PYTHONPATH=src .venv/bin/python benchmarks/sql_bakeoff/bench.py {{args}}
+
+# Offline validation of the bench fixtures, checkers and loop plumbing (no model server);
+# add --scales 0,3200,10000 to check that filler leaves ground truth alone and time the index build.
+bench-check *args:
+    cd engine && PYTHONPATH=src .venv/bin/python benchmarks/sql_bakeoff/validate.py {{args}}
+    cd engine && PYTHONPATH=src .venv/bin/python benchmarks/sql_bakeoff/cli_offline.py
+
 # Re-sync the locked environment and refresh PATH links.
 tool-reinstall:
     just setup

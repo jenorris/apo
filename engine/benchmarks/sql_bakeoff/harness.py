@@ -7,12 +7,16 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SUITE = os.environ.get("BAKEOFF_SUITE", "base")  # base | hard | family
 EMBED = os.environ.get("BAKEOFF_EMBED", "fake")  # fake (hashed bag of words) | llamacpp (the real embedder)
-SUITES = {"base": "fixture", "hard": "fixture_hard", "family": "fixture_family", "history": "fixture_history"}
+SUITES = {"base": "fixture", "hard": "fixture_hard", "family": "fixture_family", "history": "fixture_history",
+          "multi": "fixture"}  # multi: multi-turn reads on the base fixture (tasks_multiturn.py)
+SCALE = int(os.environ.get("BAKEOFF_SCALE", "0") or 0)  # N seeded filler notes added to the default vault (filler.py)
+TIMINGS: dict = {}  # last setup(): scale, filler_s, index_s (both passes), notes
 sys.path.insert(0, str(HERE))
 
 _VAULT_VARS = ("APO_VAULTS_ROOT", "APO_DEFAULT_VAULT", "APO_VAULTS", "APO_VAULT_PATHS", "APO_VAULT",
@@ -44,6 +48,12 @@ def setup(root: Path, suite: str | None = None):
     names = getattr(F, "VAULTS", ("campaign", "rules"))  # first is the default vault
     dirs = [root / n for n in names]
     F.build(*dirs)
+    if SCALE:
+        import filler
+        t = time.perf_counter()
+        TIMINGS["sidecars"] = filler.add_filler(dirs[0], SCALE)
+        TIMINGS["filler_s"] = round(time.perf_counter() - t, 2)
+    TIMINGS["scale"] = SCALE
     for k in list(os.environ):
         if k in _VAULT_VARS:
             del os.environ[k]
@@ -75,11 +85,15 @@ def setup(root: Path, suite: str | None = None):
         so, se = sys.stdout, sys.stderr
         sys.stdout = sys.stderr = dn
         try:
+            t = time.perf_counter()
             reindex()
+            TIMINGS["index_first_s"] = round(time.perf_counter() - t, 2)
             with vaults.bind(binds[names[0]]):
                 F.after_index_patches(ops)
             F.pin_mtimes(*dirs)
+            t = time.perf_counter()
             reindex()
+            TIMINGS["index_second_s"] = round(time.perf_counter() - t, 2)
         finally:
             sys.stdout, sys.stderr = so, se
     F.stale_edit(dirs[0])
