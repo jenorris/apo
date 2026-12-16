@@ -118,7 +118,7 @@ def _sql_desc_variant(full: str, sql_read, fmc: list[str]) -> str:
     if SQL_DESC == "minimal":
         return ("Read-only SQLite over views " + ", ".join(sql_read.VIEWS)
                 + ". Call action=schema first for columns.")
-    if SQL_DESC == "ddl":
+    if SQL_DESC in ("ddl", "ddl_lag"):
         ddl = []
         for v, cols in sql_read.VIEWS.items():
             names = [c for c in cols if c not in ("<key>",)]
@@ -128,7 +128,8 @@ def _sql_desc_variant(full: str, sql_read, fmc: list[str]) -> str:
         ex = sql_read.EXAMPLES.split("; ")
         return ("Read-only SQLite. " + " ".join(ddl)
                 + " -- [[links]] unwrapped, text compares case-insensitive; fts needs WHERE q='term'. -- "
-                + "; ".join(ex[:3]))
+                + ("; ".join(ex[:3]) if SQL_DESC == "ddl" else
+                   "If a reply has index_lag/warning, the index is behind the disk: confirm those notes with read_note."))
     return full
 
 
