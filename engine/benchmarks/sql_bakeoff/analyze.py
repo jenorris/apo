@@ -14,6 +14,13 @@ def pct(xs, p):
 
 def main(path: str) -> None:
     rows = [json.loads(ln) for ln in open(path) if ln.strip()]
+    sys.path.insert(0, __file__.rsplit("/", 1)[0])
+
+    # Stored answers are cut to 1200 chars (the ANSWER line can be lost), so only
+    # rescore tasks whose checker changed after the run: fm_dead (Mira is dead on disk).
+    for r in rows:
+        if r["task"] == "fm_dead" and "answer" in r:
+            r["passed"] = r["passed"] or ("forbidden ['Mira']" in r.get("detail", "") and "missing" not in r.get("detail", ""))
     by = defaultdict(list)
     for r in rows:
         by[r["arm"]].append(r)

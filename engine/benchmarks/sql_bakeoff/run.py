@@ -100,7 +100,7 @@ async def arm_tools(mod, arm: str) -> tuple[list[dict], str]:
 
 def _chat(url: str, model: str, messages: list, tools: list) -> dict:
     body = json.dumps({"model": model, "messages": messages, "tools": tools, "temperature": 0.2,
-                       "max_tokens": 4096}).encode()
+                       "max_tokens": 4096, "chat_template_kwargs": {"enable_thinking": False}}).encode()
     req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", body, {"content-type": "application/json"})
     with urllib.request.urlopen(req, timeout=900) as r:
         return json.load(r)
@@ -124,10 +124,14 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
             messages.append({"role": "assistant", "content": msg.get("content") or "", **({"tool_calls": tcs} if tcs else {})})
             if not tcs:
                 answer = re.sub(r"<think>.*?</think>", "", msg.get("content") or "", flags=re.S).strip()
+                if not answer and not answer_meta.get("reprompted"):
+                    answer_meta["reprompted"] = True
+                    messages.append({"role": "user", "content": "Give your final reply now, ending with the ANSWER: line."})
+                    continue
                 finish = resp["choices"][0].get("finish_reason")
                 if not answer:
                     reason_len = len(msg.get("reasoning_content") or "")
-                    answer_meta = {"finish_reason": finish, "reasoning_chars": reason_len}
+                    answer_meta.update({"finish_reason": finish, "reasoning_chars": reason_len})
                 break
             for tc in tcs:
                 fn = tc["function"]["name"]
@@ -167,7 +171,7 @@ def worker(args) -> int:
     res = asyncio.run(_loop(mod, args.arm, task, args.url, args.model))
     passed, detail = task.check(res["answer"])
     res.update({"task": task.id, "family": task.family, "arm": args.arm, "passed": passed, "detail": detail,
-                "seconds": round(time.time() - t0, 1), "answer": res["answer"][:1200]})
+                "seconds": round(time.time() - t0, 1), "answer": res["answer"][-1500:]})
     print("RESULT " + json.dumps(res))
     return 0
 

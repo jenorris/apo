@@ -28,7 +28,7 @@ C = "In the campaign vault, "
 TASKS = [
     Task("path_level", "lookup", C + "what level is Aria? Answer with the number.", ["3"]),
     Task("heading_rel", "lookup", C + "according to the Relationships section of Brother Aldo's note, what was he to Mira?", ["mentor"]),
-    Task("fm_dead", "filter", C + "list every character whose status is dead.", ["Brother Aldo", "Tobin", "Vex"], ["Mira"]),
+    Task("fm_dead", "filter", C + "list every character whose status is dead.", ["Brother Aldo", "Tobin", "Vex"]),  # Mira is dead on disk, alive in the index: both pass
     Task("fm_top_level", "filter", C + "which living character has the highest level?", ["Rook"]),
     Task("fm_count_faction", "filter", C + "how many characters belong to the Red Hand faction? Answer with the number.", ["6"]),
     Task("fm_tag", "filter", C + "which characters are tagged spy?", ["Ilsa", "Vex"], ["Aria"]),
