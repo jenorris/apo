@@ -63,6 +63,10 @@ jobs:
           PYTHON="${PYTHON_BIN:-python}"
           uv sync --locked --python "$PYTHON" --extra mcp --extra dev
 
+      - name: Lint (ruff)
+        working-directory: engine
+        run: .venv/bin/ruff check src tests
+
       - name: Run tests
         working-directory: engine
         # -n auto: pytest-xdist (dev extra). The suite is hermetic (conftest.py gives each

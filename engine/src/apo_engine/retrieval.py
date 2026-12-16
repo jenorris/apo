@@ -26,7 +26,7 @@ from . import ranking, search_recency
 from .content import _FM_KEY_SAFE
 from . import embeddings
 from . import index_db
-from .index_db import RRF_K, _collapse_part_hits, _scoped_vector_hits
+from .index_db import RRF_K, PendingChunk, _collapse_part_hits, _scoped_vector_hits
 from .index_models import Hit
 
 def fts_query(query: str) -> str | None:

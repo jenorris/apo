@@ -6,7 +6,10 @@ from __future__ import annotations
 from apo_engine import reply_keys as rk
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from apo_engine import vaults
 
 from apo_engine import config, deferred as index_deferred, okf as apo_okf
 from apo_engine import atomic_io

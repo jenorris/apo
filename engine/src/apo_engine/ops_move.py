@@ -9,7 +9,10 @@ from __future__ import annotations
 from apo_engine import reply_keys as rk
 
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from apo_engine import vaults
 
 from apo_engine import deferred as index_deferred
 from apo_engine.atomic_io import note_write_lock

@@ -6,6 +6,8 @@ See docs/library-scribe.md.
 
 from __future__ import annotations
 
+from apo_engine.okf import frontmatter as okf_frontmatter
+
 import re
 import threading
 import time
@@ -749,9 +751,7 @@ def apply_auto_fixes(
 
 def _parse_fm_scalars(content: str, rel: str) -> dict[str, Any]:
     try:
-        from . import okf as apo_okf
-
-        return apo_okf._parse_scalars(content, rel)  # noqa: SLF001
+        return okf_frontmatter._parse_scalars(content, rel)  # noqa: SLF001
     except Exception:
         return {}
 

@@ -632,7 +632,7 @@ def _related_targets(root: Path, path: Path, text: str) -> list[Path]:
         targets.append(resolved)
 
     # Frontmatter wikilinks (``related:`` items) come first, uncapped.
-    fm = okf._FM_RE.match(text)
+    fm = okf.frontmatter._FM_RE.match(text)
     for line in (fm.group(1) if fm else "").splitlines():
         if "[[" in line:
             for m in _WIKILINK_RE.finditer(line):

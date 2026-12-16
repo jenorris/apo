@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import sqlite3
 import time
 from dataclasses import dataclass, field
@@ -28,6 +27,7 @@ from .content import file_hash as _file_hash
 from .content import is_ignored as _is_ignored
 from .embeddings import _embed_commit_batch
 from .index_db import (
+    PendingChunk,
     _deserialize_vec,
     delete_vec_rows,
     _embed_retry_backoff_active,
@@ -721,10 +721,9 @@ def _index_files_impl(paths: list[Path] | set[Path], *, verbose: bool = False) -
                     f"  … stored {min(i + batch, len(all_pending))}/{len(all_pending)} chunks",
                     flush=True,
                 )
-    quarantined: set[str] = set()
     if dropped:
         plans_by_rel = {plan.rel: plan for plan in active}
-        quarantined = _record_embed_drops(db, dropped, plans_by_rel, verbose=verbose)
+        _record_embed_drops(db, dropped, plans_by_rel, verbose=verbose)
     stamped = 0
     for plan in active:
         if plan.rel in dropped:

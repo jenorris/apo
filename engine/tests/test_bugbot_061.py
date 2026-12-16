@@ -102,7 +102,7 @@ class BugbotFixTest(unittest.TestCase):
         out = ops.read_note("", chunk_hash=hit["chunk_hash"])
         self.assertEqual(out["content_hash"], hit["content_hash"])
         # format=row still usable as expected_content_hash precondition
-        row = ops.read_note("", chunk_hash=hit["chunk_hash"], format="row")
+        ops.read_note("", chunk_hash=hit["chunk_hash"], format="row")
         patch = ops.patch_note(
             "inventory.md",
             [{
