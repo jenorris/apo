@@ -94,6 +94,8 @@ WITH RECURSIVE r(at, h) AS (SELECT 'Harrow', 0 UNION ALL SELECT e.to_name, r.h +
   SELECT min(h) FROM r WHERE at='Greyspire Tower';                                      -- shortest route
 ```
 
+Not in the engine: geometry (coordinates, distances, polygons, point-in-area) and travel-time routing. Notes may hold a `coords:` field or link a GeoJSON file, but the math belongs in a helper outside the engine; `query` covers topology only (`part_of` containment, route notes and their fields).
+
 ## Writes
 
 **`etag` / `if_match`.**
