@@ -80,8 +80,44 @@ SIGHTINGS = {
 }
 
 
+# Paging and cell-cap fixtures (h9_*): ground truth that holds at any BAKEOFF_SCALE.
+_CENSUS_FIRST = ["Alberic", "Bertram", "Cordell", "Dunstan", "Edric", "Fenna", "Godric", "Halwen", "Isolde", "Jorund",
+                 "Kelda", "Leofric", "Maud", "Nerys", "Osric", "Perrin", "Quenby", "Rowan", "Sunniva", "Tilda",
+                 "Ulric", "Verena", "Wynne", "Xanthe", "Ysolt", "Zerah"]
+_CENSUS_LAST = ["Ashby", "Blythe", "Carrow", "Dunmore", "Elkin", "Farrow", "Gannet", "Hobbs", "Ingram", "Jessop",
+                "Kemble", "Lindqvist", "Marlowe", "Nuttall", "Oakes", "Pratt", "Quarles", "Rudd", "Sedley", "Thorne"]
+
+
+def census_names() -> list[str]:
+    """240 unique invented residents, in file order (shuffled, not alphabetical)."""
+    import random
+
+    pool = [f"{a} {b}" for a in _CENSUS_FIRST for b in _CENSUS_LAST]
+    rnd = random.Random(1204)
+    rnd.shuffle(pool)
+    return pool[:240]
+
+
+LEDGER_ITEMS = ["tamarind brine", "lamp wick", "salted eel", "tar rope", "flint", "barley malt", "beeswax",
+                "iron nails", "wool bales"]
+
+
+def ledger_lines() -> list[tuple[int, str, int]]:
+    """70 daily entries (day, item, crates). Days 1-69 cycle through LEDGER_ITEMS; day 70 is the only 'cobalt salt'."""
+    rows = [(d, LEDGER_ITEMS[(d * 7 + 3) % len(LEDGER_ITEMS)], 3 + (d * 5) % 11) for d in range(1, 70)]
+    return rows + [(70, "cobalt salt", 12)]
+
+
 def build(campaign: Path, rules: Path) -> None:
     F.build(campaign, rules)
+    names = census_names()
+    _w(campaign / "ledgers/Port Census.md",
+       _fm({"okf_type": "Note", "title": "Port Census", "residents": names})
+       + "\n# Port Census\n\nThe harbour clerk's census. Residents are listed in the frontmatter, in the order they registered.\n")
+    log = "\n".join(f"Day {d}: received {c} crates of {item} at the quay." for d, item, c in ledger_lines())
+    _w(campaign / "ledgers/Quartermaster Ledger.md",
+       _fm({"okf_type": "Note", "title": "Quartermaster Ledger"})
+       + "\n# Quartermaster Ledger\n\n" + log + "\n")
     _w(campaign / "system/contracts/okf-contract.schema.yaml", CAMPAIGN_OKF)
     for name in SOLDIERS:
         fm = {"okf_type": "NPC", "title": name, "faction": "[[Red Hand]]", "status": "alive",
