@@ -73,6 +73,7 @@ VIEWS: dict[str, dict[str, str]] = {
     },
     "chunks": {
         "path": "note path",
+        "title": "note name (file stem)",
         "vault": "vault id",
         "heading": "section heading",
         "chunk_hash": "anchor for read_note(chunk_hash=)",
@@ -82,6 +83,7 @@ VIEWS: dict[str, dict[str, str]] = {
     },
     "fts": {
         "path": "note path",
+        "title": "note name (file stem)",
         "vault": "vault id",
         "heading": "section heading",
         "chunk_hash": "anchor",
@@ -98,6 +100,10 @@ VIEWS: dict[str, dict[str, str]] = {
         "author": "writer surface or import",
         "source": "apo | git | confluence | catalog",
         "summary": "what changed",
+        "title": "note name (file stem)",
+        "field": "changed frontmatter field, one row per change (e.g. status)",
+        "old_value": "value before ([[links]] unwrapped)",
+        "new_value": "value after ([[links]] unwrapped)",
     },
 }
 
@@ -107,7 +113,7 @@ EXAMPLES = (
     "SELECT source_name, kind FROM links WHERE target_name='Harrow'; "
     "WITH RECURSIVE inside(name) AS (SELECT 'Harrow' UNION SELECT l.source_name FROM links l JOIN inside i "
     "ON l.target_name=i.name AND l.kind='part_of') SELECT * FROM inside; "
-    "SELECT path, date, summary FROM milestones WHERE summary LIKE '%status%' (history: what changed, what it was before); "
+    "SELECT title, old_value FROM milestones WHERE field='status' AND new_value='dead' (history: who changed, what it was before); "
     "SELECT path FROM fts WHERE q='debt' ORDER BY rank"
 )
 
@@ -194,7 +200,8 @@ def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: lis
     )
     chunks = union(
         "SELECT path AS path, {v} AS vault, heading AS heading, chunk_hash AS chunk_hash, ord AS ord,"
-        " start_line AS start_line, text AS text FROM {s}.chunks"
+        " start_line AS start_line, text AS text, " + _STEM.format(c="path") + " COLLATE NOCASE AS title"
+        " FROM {s}.chunks"
     )
     return {"notes": notes, "props": props, "links": links, "chunks": chunks}
 
@@ -202,11 +209,23 @@ def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: lis
 def _fill_fts(db: sqlite3.Connection, names: list[str], term: str, alias: str) -> None:
     for i, n in enumerate(names):
         db.execute(
-            f"INSERT INTO temp.fts SELECT c.path, ?, c.heading, c.chunk_hash, c.text, ?, r.rank"
+            f"INSERT INTO temp.fts SELECT c.path, ?, c.heading, c.chunk_hash, c.text, ?, r.rank,"
+            f" {_STEM.format(c='c.path')}"
             f" FROM (SELECT rowid AS rid, rank FROM {alias}{i}.chunks_fts WHERE chunks_fts MATCH ?"
             f" ORDER BY rank LIMIT 500) r JOIN {alias}{i}.chunks c ON c.id = r.rid",
             (n, term, term),
         )
+
+
+_CHANGE = re.compile(r"([A-Za-z_][\w.-]*):\s*(.*?)\s*→\s*(.*?)\s*(?=;\s*[A-Za-z_][\w.-]*:|$)")
+
+
+def _unwrap(v: str | None) -> str | None:
+    if v is None:
+        return None
+    v = v.strip().strip('"\'')
+    m = re.fullmatch(r"\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]", v)
+    return m.group(1) if m else v
 
 
 def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultBinding]) -> int:
@@ -231,13 +250,16 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
                 for m in data.get("milestones") or []:
                     if not isinstance(m, dict):
                         continue
-                    db.execute(
-                        "INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?)",
-                        (hs.note_for(rel), name, str(m.get("id") or ""), m.get("version"),
-                         str(m.get("date") or ""), str(m.get("author") or ""),
-                         str(m.get("source") or ""), str(m.get("summary") or "")),
-                    )
-                    rows += 1
+                    note = hs.note_for(rel)
+                    summary = str(m.get("summary") or "")
+                    base = (note, name, str(m.get("id") or ""), m.get("version"), str(m.get("date") or ""),
+                            str(m.get("author") or ""), str(m.get("source") or ""), summary,
+                            Path(note).stem)
+                    changes = [c.groups() for c in _CHANGE.finditer(summary)] or [(None, None, None)]
+                    for f, old, new in changes:
+                        db.execute("INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                                   (*base, f, _unwrap(old), _unwrap(new)))
+                        rows += 1
     return rows
 
 
@@ -335,8 +357,8 @@ def _open(bindings: dict[str, vaults_mod.VaultBinding]) -> tuple[sqlite3.Connect
 def _setup_views(db: sqlite3.Connection, names: list[str], cols: dict[str, set[str]], alias: str) -> set[str]:
     for v, body in _view_sql(names, cols, alias, _fm_keys(db, len(names), alias)).items():
         db.execute(f"CREATE TEMP VIEW {v} AS {body}")
-    db.execute("CREATE TEMP TABLE fts (path, vault, heading, chunk_hash, text, q, rank)")
-    db.execute("CREATE TEMP TABLE milestones (path, vault, id, version, date, author, source, summary)")
+    db.execute("CREATE TEMP TABLE fts (path, vault, heading, chunk_hash, text, q, rank, title COLLATE NOCASE)")
+    db.execute("CREATE TEMP TABLE milestones (path, vault, id, version, date, author, source, summary, title COLLATE NOCASE, field COLLATE NOCASE, old_value COLLATE NOCASE, new_value COLLATE NOCASE)")
     return {"notes", "props", "links", "chunks", "fts", "milestones"}
 
 
@@ -400,7 +422,11 @@ def query(
             if guard.denied or "not authorized" in msg:
                 return {"ok": False, "error": "not_allowed",
                         "message": f"{guard.denied or msg}: only SELECT over {', '.join(sorted(temp))}"}
-            return {"ok": False, "error": "sql_error", "message": msg, "tip": _TIP}
+            err: dict[str, Any] = {"ok": False, "error": "sql_error", "message": msg, "tip": _TIP}
+            if "no such column" in msg or "syntax error" in msg:
+                err["frontmatter_columns"] = _fm_keys(db, len(names), alias)
+                err["hint"] = 'quote reserved-word columns: "from", "to"; or use props(key, value)'
+            return err
         columns = [d[0] for d in cur.description or []]
         truncated = len(rows) > cap
         rows = rows[:cap]

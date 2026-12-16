@@ -73,6 +73,17 @@ def test_frontmatter_columns_props_and_link_names(bakeoff):
     assert "status" in sql_read.schema()["frontmatter_columns"]
 
 
+def test_milestone_changes_fts_title_and_error_hint(bakeoff):
+    r = _q("SELECT title, old_value FROM milestones WHERE field='status' AND new_value='dead' ORDER BY 1")
+    assert r["rows"] == [["Brother Aldo", "alive"], ["Tobin", "alive"]]
+    r = _q("SELECT old_value FROM milestones WHERE title='garrick' AND field='location'")
+    assert r["rows"] == [["The Drowned Lantern"]]
+    r = _q("SELECT DISTINCT title FROM fts WHERE q='oil'")
+    assert ["Old Nan"] in r["rows"]
+    r = _q("SELECT title, from FROM notes")
+    assert r["error"] == "sql_error" and "from" in r["frontmatter_columns"] and "hint" in r
+
+
 def test_multi_vault_and_scope(bakeoff):
     r = _q("SELECT vault, count(*) FROM notes WHERE okf_type IN ('Rule','Character') GROUP BY vault ORDER BY 1")
     assert r["rows"] == [["campaign", 10], ["rules", 3]]
