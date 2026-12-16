@@ -118,6 +118,20 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **History: who, which route, and why (D15–D17).** Milestone `author` is the
+  caller: the bearer-token client name, a persona's `history_name`, or
+  `<persona>:<email>`; stdio and the CLI keep `mcp` / `cli`. Type profiles take
+  `history_every: [fields]`: a change to a listed field always appends a
+  milestone instead of coalescing (contract lint checks it). `write_note`,
+  `edit_note`, `edit_table` and `move_note` take an optional `cause` (a record
+  note); milestones store it, coalescing keys on author + day + cause, and
+  `query` exposes `milestones.cause`. A bad cause is refused (`bad_cause`)
+  before the write. Sidecar format `"0.2"` (adds optional `cause`, reserved
+  `as_of`); `"0.1"` files are read and upgraded on the next stamp. Bench suite
+  `history` (`engine/benchmarks/sql_bakeoff/fixture_history.py`). Schema: each
+  of the four tools grows 72 chars; the full surface is 13,969 chars and core
+  5,904.
+
 - **Agents can register and rename OKF types, with the host's OK.**
   `apo_admin invoke okf_types`: `list`, `add_type` (class, history_fields,
   field_types, dated_lists), `rename_type` (contract keys and every note's type

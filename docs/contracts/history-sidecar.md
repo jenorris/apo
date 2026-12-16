@@ -1,6 +1,6 @@
 # History sidecars: current state in the body, history beside it
 
-**Status:** shipped for 1.0 (plan S0–S2b; benches B1–B5 run, results in the plan §8). S2c (vault migration) needs operator review of each folder's bundle. The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
+**Status:** shipped for 1.0 (plan S0–S2b and S4a–S4c; benches B1–B5 run, results in the plan §8). S2c (vault migration) needs operator review of each folder's bundle. The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
 
 One rule for notes that change over time: the **body says what is true now**, and the history of how it got there lives in `<stem>.history.yaml` next to the note. Search and `read_note` then see one current value instead of a body full of "previously", "Correction:" and "as of" prose.
 
@@ -24,6 +24,9 @@ type_profiles:
   Reference:
     class: living
     history_fields: [owner, status]   # optional: a change to these keys stamps a milestone
+  Character:
+    class: living
+    history_every: [location]         # optional: a change here always gets its own milestone
   Project: { class: living }
   Thread:  { class: record }
 path_rules:
@@ -41,14 +44,17 @@ A rule with only `match`, `class`, `types` and `notes` is a **class rule**: it d
 
 `history_fields` applies to living types only. Without it, a change to any frontmatter key except engine-managed ones (`timestamp`, computed fields) counts.
 
-`vault(request={action: "lint"})` reports a `class` outside `living|record`, a malformed `history_fields` or `types`, `history_fields` on a type that is not living, and `types` without `class`, as advisory `contract.*` findings.
+`history_every` (living types only, default empty) lists fields whose changes must never fold into a same-day milestone: see Stamping.
+
+`vault(request={action: "lint"})` reports a `class` outside `living|record`, a malformed `history_fields`, `history_every` or `types`, `history_fields` or `history_every` on a type that is not living, `history_every` fields missing from `history_fields` (when that is set), and `types` without `class`, as advisory `contract.*` findings.
 
 ## The sidecar file
 
 - Path: `<dir>/<stem>.history.yaml` beside `<dir>/<stem>.md`, created on the first stamped change.
 - Never indexed: `*.history.yaml` is in the default ignore, so sidecars never show up in search. Read them with `history(path=<note>)`.
 - Written by the engine only. The write tools refuse sidecar paths (`error: engine_managed`). `move_note` moves the sidecar with its note and rewrites `document`; `delete_note` deletes it with the note (git keeps both).
-- Shape: `history_version: "0.1"`, `document` (vault-relative path of the note), `milestones` oldest first. Each milestone: `id`, `source` (`apo` for engine stamps), `version`, `date`, `author`, `reviewer` (empty for engine stamps), `summary` (one sentence on what changed in the note's claims), `git_anchor` (null for engine stamps, which happen before git-sync commits; for imported milestones, the commit that added the line when the vault is in git).
+- Shape: `history_version: "0.2"`, `document` (vault-relative path of the note), `milestones` oldest first. Each milestone: `id`, `source` (`apo` for engine stamps), `version`, `date`, `author`, `reviewer` (empty for engine stamps), `summary` (one sentence on what changed in the note's claims), `git_anchor` (null for engine stamps, which happen before git-sync commits; for imported milestones, the commit that added the line when the vault is in git), and optionally `cause` (vault-relative path of the record note that caused the change) and `as_of` (free text; reserved, never written by the 1.0 engine).
+- Versions: `"0.2"` adds only the optional `cause` and `as_of`. Readers and lint accept `"0.1"` and `"0.2"`; the first stamp on a `"0.1"` file rewrites its header to `"0.2"`. Moving a note keeps its sidecar's version.
 
 The format matches the history-sidecar contract used by other Markdown corpora, so one renderer reads both.
 
@@ -62,7 +68,24 @@ After `write_note` (overwrite), `append_note`, `patch_note`, `patch_notes` or a 
 | Body text changes, by section | yes: `added to "Notes"`, `text changed in "Facts"`, `section "Risks" added` / `removed` |
 | Creating a note, `timestamp` only, no change | no |
 
-Same author, same local day: the change merges into the newest `source: apo` milestone (summaries join with `; `, a field's chain folds to its first and last value, capped at 200 characters with `(+N more)`). Otherwise a new milestone with the next `version`. `author` is the entry point (`mcp` or `cli`, else `apo`); the MCP layer does not pass a client identity today.
+Same author, same `cause` (or none), same local day: the change merges into the newest `source: apo` milestone (summaries join with `; `, a field's chain folds to its first and last value, capped at 200 characters with `(+N more)`). Otherwise a new milestone with the next `version`. A change to a `history_every` field always gets a new milestone; other fields changed in the same write go into it, and later same-day changes to unlisted fields may merge into it.
+
+`author` is the caller, resolved once per MCP request:
+
+| Caller | `author` |
+|---|---|
+| Bearer token (tokens file) | the client name |
+| OIDC persona with `history_name` in `mcp-auth.json` | that alias |
+| Other OIDC persona | `<persona>:<email>` |
+| No token (stdio, loopback) | `mcp` |
+| `apo-local` / CLI | `cli` |
+| Anything else | `apo` |
+
+Persona emails are personal data and sidecars are often committed to git: set `history_name` on the persona to keep the email out.
+
+### Cause
+
+`write_note`, `edit_note`, `edit_table` and `move_note` take an optional `cause`: the vault-relative path of the note that explains the change (an event, a decision), as `a/b.md`, `a/b` or `[[a/b]]`. It is stored normalized (`a/b.md`) on each milestone the write stamps, including link rewrites a `move_note` makes in other notes. One cause across many notes gives each note a milestone carrying it, and those never fold into the same day's unrelated edits. The write is refused with `bad_cause` before anything changes when the cause does not resolve in the note's vault, leaves the vault, is a sidecar, or is a **living** note (a cause is a record; unclassed notes are accepted). "Every change caused by X" is one query: `SELECT path, summary FROM milestones WHERE cause='events/raid.md'`.
 
 The note is written first. A stamp that fails (a sidecar that does not parse, a disk error) never fails the write: the reply carries `warning: history not stamped (…)` and the sidecar is left as it was. Edits made outside Apo (an editor, `git pull`) are not stamped.
 
@@ -127,7 +150,7 @@ vault copy before and after moving body history into sidecars.
 | Code | Severity | When |
 |---|---|---|
 | `history.in_body` | warn | A **living** note's body has a `History`, `Changes`, `Change log` or `Revision history` heading (levels 2–6), or a dated `**Correction YYYY-MM-DD` note. Fenced code is skipped. Records and unclassed notes are never flagged, so thread logs under `## History` stay quiet. |
-| `history.sidecar_invalid` | error | A sidecar does not parse, is not a mapping, has the wrong `history_version`, a `document` that does not match its sibling, `milestones` that is not a list, a milestone without `id` or with a duplicate `id`, a `source` outside the enum, or a `version` that does not increase. |
+| `history.sidecar_invalid` | error | A sidecar does not parse, is not a mapping, has a `history_version` other than `"0.1"` or `"0.2"`, a `document` that does not match its sibling, `milestones` that is not a list, a milestone without `id` or with a duplicate `id`, a `source` outside the enum, a `version` that does not increase, or an empty or non-string `cause` / `as_of`. |
 | `history.sidecar_orphan` | error | A sidecar has no sibling note. |
 
 A sidecar gets only the sidecar checks, never the note detectors (OKF, format, links). For a baseline, read `counts_by_code` from a folder lint.

@@ -198,6 +198,24 @@ Migration table and rationale: [docs/mcp-1.0.md](docs/mcp-1.0.md).
   vaults. 0.45 scoped clients moved notes with the `place` op, which D3 removed.
   `more_tools` and `call_more` stay refused for scoped tokens, so register
   scoped clients with the `full` toolset.
+- **History milestones name the caller, and can carry a cause (D15–D17).**
+  - `author` on a new milestone is the bearer-token client name, or
+    `<persona>:<email>` for an OIDC persona, instead of `mcp`. Stdio, loopback
+    and the CLI still write `mcp` / `cli`. Same-day edits by two callers now get
+    two milestones. Sidecars are often committed to git: to keep emails out of
+    them, give the persona a `history_name` in `mcp-auth.json`
+    (`"history_name": "Game Master"`), which is written instead.
+  - `type_profiles.<T>.history_every: [fields]` (opt-in): a change to a listed
+    field always starts a new milestone, so A → B → C keeps B.
+  - `write_note`, `edit_note`, `edit_table` and `move_note` take an optional
+    `cause` (vault-relative path of a record note, such as an event). The write
+    is refused with `bad_cause` before anything changes when it does not
+    resolve or names a living note. `query` has `milestones.cause`.
+  - Sidecar format `"0.2"`: optional milestone keys `cause` and `as_of`
+    (reserved; never written in 1.0). 1.0 reads `"0.1"` files and rewrites the
+    header on the next stamp, so nothing needs migrating. A 0.45 engine's lint
+    reports a `"0.2"` sidecar as `history.sidecar_invalid`: do not run 0.45
+    against a vault a 1.0 engine has stamped.
 
 ### Write defaults
 
