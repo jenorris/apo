@@ -116,10 +116,13 @@ async def arm_tools(mod, arm: str) -> tuple[list[dict], str]:
 
 SQL_DESC = os.environ.get("BAKEOFF_SQL_DESC", "full")
 
-# A/B variants of the live `query` description (P1.2, P1.3). Join with "+": "noverify+viewhints" == "both".
+# A/B variants of the live `query` description (P1.2, P1.3; stop: 2026-12-16 stop rule). Join with "+": "noverify+viewhints" == "both".
 NOVERIFY = "Rows are current unless a warning names a path; do not re-read notes to confirm a query."
 VIEWHINTS = ("within example: SELECT name FROM within WHERE ancestor_name='<place>'. "
              "edges example: SELECT from_name, to_name FROM edges WHERE from_name='<place>'.")
+# STOP is in the live description since 2026-12-16; the variant stays so the A/B tags replay on older builds.
+STOP = ("Answer once each claim is backed by a returned row; "
+        "if two different lookups return nothing, say it is not recorded.")
 VIEW_RENAMES = {"within": "contained_in", "edges": "routes"}  # viewnames: the model sees the new names
 
 
@@ -137,6 +140,8 @@ def query_desc_variant(desc: str, variant: str | None = None) -> str:
         desc += " " + NOVERIFY
     if "viewhints" in vs:
         desc += " " + VIEWHINTS
+    if "stop" in vs:
+        desc += " " + STOP
     if "viewnames" in vs:
         for old, new in VIEW_RENAMES.items():
             desc = re.sub(rf"\b{old}\b", new, desc)

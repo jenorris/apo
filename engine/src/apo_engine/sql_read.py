@@ -784,7 +784,7 @@ _SCHEMA_ONLY = {"link_fields", "fields_at"}  # queryable and in schema(); left o
 _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
 
 
-DESC_MAX = 1400  # chars; with the name and params the query tool must stay under test_mcp_schema_size's 1,800
+DESC_MAX = 1520  # chars; with the name and params the query tool must stay under test_mcp_schema_size's 1,920
 
 
 def _link_keys(vaults: list[str] | None) -> set[str]:
@@ -841,7 +841,10 @@ def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_M
              " edges = route notes: SELECT from_name, to_name FROM edges WHERE from_name='<place>';"
              " JOIN notes USING(vault,path) for their fields; WITH RECURSIVE for paths."
              " types.registered=0: not in the OKF contract."
-             " Rows are current unless a warning names a path: read_note only those; do not re-read notes to confirm a query.")
+             " Rows are current unless a warning names a path: read_note only those; do not re-read notes to confirm a query."
+             # Stop rule, 2026-12-16 A/B (n=2-4): Inkling hard 15/20 -> 19/20; Qwen4 median calls 15 -> 8.
+             " Answer once each claim is backed by a returned row;"
+             " if two different lookups return nothing, say it is not recorded.")
 
     def build(shown: list[str], cut: bool) -> str:
         more = " Every frontmatter key is a notes column." if (cut or not keys) else ""

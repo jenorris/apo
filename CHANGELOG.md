@@ -18,6 +18,7 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 ### Changed
 
 - **`query` description:** adds one-line `within` and `edges` examples and "do not re-read notes to confirm a query"; link-field columns are listed first so compaction keeps them. The description budget is 1,800 chars (was 1,500). A/B on Qwen4 (8 costliest tasks, n=4): `h8_deep` 1/4 → 4/4 and median calls about halved.
+- **`query` description: stop rule.** Adds "Answer once each claim is backed by a returned row; if two different lookups return nothing, say it is not recorded." The query tool budget is 1,920 chars (was 1,800); the description cap is 1,520. Sample A/B, 13 hard and family tasks: Inkling 2 Mini hard passes 15/20 → 19/20 (n=2); Qwen4 median calls 15 → 8 and abstention calls 24 → 10, with hard passes 40/40 → 36/40 (n=4). A no-progress reply tip was benched in the same A/B, added nothing on either model, and is not shipped.
 
 - **`move_note(overwrite=true)` keeps the replaced note's history.** Its milestones stay first, the moved note's follow renumbered, and a milestone records the merge, in the same transaction. Before, the replaced note's sidecar was deleted.
 
