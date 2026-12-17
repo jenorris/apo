@@ -256,7 +256,8 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   - `type_profiles.<T>.history_every: [fields]` (opt-in): a change to a listed
     field always starts a new milestone, so A → B → C keeps B.
   - `write_note`, `edit_note`, `edit_table` and `move_note` take an optional
-    `cause` (vault-relative path of a record note, such as an event). The write
+    `cause` (vault-relative path of a record note, such as an event, or its bare
+    title when exactly one note has that name). The write
     is refused with `bad_cause` before anything changes when it does not
     resolve or names a living note. `query` has `milestones.cause`.
   - Sidecar format `"0.2"`: optional milestone keys `cause` and `as_of`

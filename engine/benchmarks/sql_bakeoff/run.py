@@ -115,6 +115,8 @@ async def arm_tools(mod, arm: str) -> tuple[list[dict], str]:
 
 
 SQL_DESC = os.environ.get("BAKEOFF_SQL_DESC", "full")
+THINKING = os.environ.get("BAKEOFF_THINKING", "0") == "1"  # reasoning models: 1 lets the model think (more tokens)
+EFFORT = os.environ.get("BAKEOFF_REASONING_EFFORT", "")  # sent as reasoning_effort when set (low|medium|high|xhigh)
 
 # A/B variants of the live `query` description (P1.2, P1.3; stop: 2026-12-16 stop rule). Join with "+": "noverify+viewhints" == "both".
 NOVERIFY = "Rows are current unless a warning names a path; do not re-read notes to confirm a query."
@@ -189,7 +191,9 @@ def _sql_desc_variant(full: str, sql_read, fmc: list[str]) -> str:
 
 def _chat(url: str, model: str, messages: list, tools: list) -> dict:
     payload = {"model": model, "messages": messages, "temperature": 0.2,
-               "max_tokens": 4096, "chat_template_kwargs": {"enable_thinking": False}}
+               "max_tokens": 16384 if THINKING else 4096, "chat_template_kwargs": {"enable_thinking": THINKING}}
+    if EFFORT:
+        payload["reasoning_effort"] = EFFORT
     if tools:
         payload["tools"] = tools
     body = json.dumps(payload).encode()
@@ -283,7 +287,7 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
 def run_meta(args) -> dict:
     """Fields every result row carries so summaries can split by model, suite, description variant and scale."""
     return {"model": args.model, "suite": os.environ.get("BAKEOFF_SUITE") or "base",
-            "desc_variant": SQL_DESC, "scale": int(os.environ.get("BAKEOFF_SCALE") or 0)}
+            "desc_variant": SQL_DESC, "scale": int(os.environ.get("BAKEOFF_SCALE") or 0), "thinking": THINKING, "effort": EFFORT or "server"}
 
 
 def worker(args) -> int:
