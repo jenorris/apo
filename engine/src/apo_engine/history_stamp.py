@@ -74,10 +74,29 @@ class CauseError(ValueError):
 _CAUSE_SUFFIXES = (".md", ".yaml", ".yml", ".json")
 
 
+def _unique_title(base: Path, name: str) -> str | None:
+    """Vault-relative path of the one note named ``name`` (a bare title, no folder), else None.
+
+    Agents pass the title they would write as a [[link]]. Two notes with that name, or one only
+    under a hidden folder, give None: the caller then refuses as before. Symlinked dirs are not followed.
+    """
+    if "/" in name or not name:
+        return None
+    want = (name if name.lower().endswith(_CAUSE_SUFFIXES) else name + ".md").lower()
+    hits: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(base):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        hits += [(Path(dirpath) / f).relative_to(base).as_posix() for f in filenames if f.lower() == want]
+        if len(hits) > 1:
+            return None
+    return hits[0] if hits else None
+
+
 def resolve_cause(root: Path, cause: str) -> str:
     """Normalize ``cause`` to the vault-relative path of an existing, non-living note.
 
-    Accepts ``a/b.md``, ``a/b`` and ``[[a/b]]``. Raises CauseError (before any write)
+    Accepts ``a/b.md``, ``a/b``, ``[[a/b]]`` and a bare title (``[[b]]``) when exactly one
+    note in the vault has that name. Raises CauseError (before any write)
     when it does not resolve, leaves the vault, or names a living note or a sidecar:
     a cause is a record (an event, a decision), not a fact that changes later.
     """
@@ -103,7 +122,13 @@ def resolve_cause(root: Path, cause: str) -> str:
             rel = full.relative_to(base).as_posix()
             break
     else:
-        raise CauseError(f"cause {cause!r} does not resolve to a note in this vault")
+        found = _unique_title(base, rel)
+        if found is None:
+            raise CauseError(f"cause {cause!r} does not resolve to a note in this vault; give its path")
+        full = (base / found).resolve()  # same as the path branch: check the file the link really is
+        if not full.is_relative_to(base) or not full.is_file():
+            raise CauseError(f"cause {cause!r} is outside the vault")
+        rel = full.relative_to(base).as_posix()
     # The checks above saw the typed name; a symlink (``leak.md -> .env``) or a
     # case alias resolves elsewhere. Check the file it really is.
     if hs.is_sidecar(rel):
