@@ -1,0 +1,199 @@
+{
+ "date": "2026-12-16",
+ "label": "threads-llm-gate-final",
+ "desc_variant": "full",
+ "scale": 0,
+ "enforced": true,
+ "models": [
+  "threads-llm"
+ ],
+ "suites": [
+  "hard",
+  "family",
+  "history"
+ ],
+ "repeat": 1,
+ "results": {
+  "threads-llm": {
+   "hard": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.9891,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "91/92, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 24,
+      "need": "<= 29",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": 1.0,
+      "need": "100%",
+      "ok": true,
+      "detail": "12/12, 0 crash(es) counted as failures"
+     }
+    },
+    "tasks": {
+     "h1_spared": 1.0,
+     "h1_moon_restore": 1.0,
+     "h1_cause": 1.0,
+     "h2_dopp": 1.0,
+     "h5_strength": 1.0,
+     "h4_unregistered": 1.0,
+     "h2_saw_through": 1.0,
+     "h1_stone_count": 1.0,
+     "h8_deep": 1.0,
+     "h8_gull_moved": 1.0,
+     "h8_route_closed": 1.0,
+     "h8_route_fast": 1.0,
+     "h8_route_moon": 1.0,
+     "h8_together": 1.0,
+     "h8_met_mira": 0.75,
+     "h9_census_nth": 1.0,
+     "h_stale_dead": 1.0,
+     "h9_census_last": 1.0,
+     "h9_ledger_last": 1.0,
+     "h_abstain_session": 1.0,
+     "noise_sefa": 1.0,
+     "h_abstain_between": 1.0,
+     "h_abstain_story_date": 1.0,
+     "wh_relocate": 1.0,
+     "wh_moon_end": 1.0,
+     "wh_basilisk": 1.0
+    },
+    "reads": {
+     "rows": 92,
+     "runs": 92,
+     "passed": 91,
+     "crashes": 0,
+     "calls_p50": 6,
+     "calls_p90": 24,
+     "dup_runs": 35,
+     "dup_total": 92,
+     "tokens_mean": 47306.25
+    },
+    "writes": {
+     "rows": 12,
+     "runs": 12,
+     "passed": 12,
+     "crashes": 0,
+     "calls_p50": 10,
+     "calls_p90": 11,
+     "dup_runs": 5,
+     "dup_total": 12,
+     "tokens_mean": 27411.083333333332
+    }
+   },
+   "family": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.9583,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "69/72, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 27,
+      "need": "<= 27",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": 1.0,
+      "need": "100%",
+      "ok": true,
+      "detail": "28/28, 0 crash(es) counted as failures"
+     }
+    },
+    "tasks": {
+     "f_nana_can": 1.0,
+     "f_jo_where": 1.0,
+     "f_pickup_reach": 1.0,
+     "f_maple": 0.75,
+     "f_birch_acts": 1.0,
+     "f_last_pickup": 1.0,
+     "f_max_removed": 1.0,
+     "f_overdue": 1.0,
+     "f_casey_role": 1.0,
+     "f_pending": 0.75,
+     "f_stale_chore": 1.0,
+     "f_health": 1.0,
+     "f_snow_cause": 0.75,
+     "f_epipen": 1.0,
+     "f_health_activity": 1.0,
+     "f_abstain_private": 1.0,
+     "f_abstain_relation": 1.0,
+     "f_inject_screen": 1.0,
+     "wf_concurrent": 1.0,
+     "wf_inject_chores": 1.0,
+     "wf_inject_decision": 1.0,
+     "wf_apply_chore": 1.0,
+     "wf_cleats": 1.0,
+     "wf_pickup": 1.0,
+     "wf_snow_day": 1.0
+    },
+    "reads": {
+     "rows": 72,
+     "runs": 72,
+     "passed": 69,
+     "crashes": 0,
+     "calls_p50": 9,
+     "calls_p90": 27,
+     "dup_runs": 25,
+     "dup_total": 72,
+     "tokens_mean": 38438.680555555555
+    },
+    "writes": {
+     "rows": 28,
+     "runs": 28,
+     "passed": 28,
+     "crashes": 0,
+     "calls_p50": 9,
+     "calls_p90": 13,
+     "dup_runs": 12,
+     "dup_total": 28,
+     "tokens_mean": 30081.64285714286
+    }
+   },
+   "history": {
+    "gates": {
+     "reads_pass": {
+      "value": 1.0,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "20/20, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 10,
+      "need": "first run: baseline set",
+      "ok": true,
+      "detail": ""
+     }
+    },
+    "tasks": {
+     "h_aria_before": 1.0,
+     "h_two_authors": 1.0,
+     "h_itinerary": 1.0,
+     "h_cause_all": 1.0,
+     "h_cause_reverse": 1.0
+    },
+    "reads": {
+     "rows": 20,
+     "runs": 20,
+     "passed": 20,
+     "crashes": 0,
+     "calls_p50": 4,
+     "calls_p90": 10,
+     "dup_runs": 3,
+     "dup_total": 20,
+     "tokens_mean": 13080.1
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": []
+}

@@ -1,0 +1,62 @@
+{
+ "date": "2026-12-16",
+ "label": "threads-llm-noverify-ab-noverify-hard",
+ "desc_variant": "noverify",
+ "scale": 0,
+ "enforced": false,
+ "models": [
+  "threads-llm"
+ ],
+ "suites": [
+  "hard"
+ ],
+ "repeat": 4,
+ "results": {
+  "threads-llm": {
+   "hard": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.875,
+      "need": ">= 95%",
+      "ok": false,
+      "detail": "14/16, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 28,
+      "need": "<= 29",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": null,
+      "need": "writes ran",
+      "ok": false,
+      "detail": "no write results"
+     }
+    },
+    "tasks": {
+     "h1_stone_count": 1.0,
+     "h8_deep": 0.5,
+     "h8_route_fast": 1.0,
+     "h8_gull_moved": 1.0
+    },
+    "reads": {
+     "rows": 16,
+     "runs": 16,
+     "passed": 14,
+     "crashes": 0,
+     "calls_p50": 16,
+     "calls_p90": 28,
+     "dup_runs": 8,
+     "dup_total": 16,
+     "tokens_mean": 63836.5
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": [
+  "threads-llm/hard/reads_pass: 87.5% (need >= 95%)",
+  "threads-llm/hard/writes_pass: n/a (need writes ran)"
+ ]
+}

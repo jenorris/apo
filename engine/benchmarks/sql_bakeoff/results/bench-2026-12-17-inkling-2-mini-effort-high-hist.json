@@ -1,0 +1,53 @@
+{
+ "date": "2026-12-17",
+ "label": "inkling-2-mini-effort-high-hist",
+ "desc_variant": "full",
+ "scale": 0,
+ "enforced": true,
+ "models": [
+  "inkling-2-mini"
+ ],
+ "suites": [
+  "history"
+ ],
+ "repeat": 2,
+ "results": {
+  "inkling-2-mini": {
+   "history": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.5,
+      "need": ">= 95%",
+      "ok": false,
+      "detail": "1/2, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 10,
+      "need": "<= 9",
+      "ok": false,
+      "detail": ""
+     }
+    },
+    "tasks": {
+     "h_cause_all": 0.5
+    },
+    "reads": {
+     "rows": 2,
+     "runs": 2,
+     "passed": 1,
+     "crashes": 0,
+     "calls_p50": 10,
+     "calls_p90": 10,
+     "dup_runs": 0,
+     "dup_total": 2,
+     "tokens_mean": 29392.5
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": [
+  "inkling-2-mini/history/reads_pass: 50.0% (need >= 95%)",
+  "inkling-2-mini/history/calls_p90: 10 (need <= 9)"
+ ]
+}

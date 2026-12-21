@@ -1,0 +1,69 @@
+{
+ "date": "2026-12-17",
+ "label": "inkling-2-mini-snow-hint-high",
+ "desc_variant": "full",
+ "scale": 0,
+ "enforced": true,
+ "models": [
+  "inkling-2-mini"
+ ],
+ "suites": [
+  "family"
+ ],
+ "repeat": 5,
+ "results": {
+  "inkling-2-mini": {
+   "family": {
+    "gates": {
+     "reads_pass": {
+      "value": 1.0,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "5/5, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 17,
+      "need": "<= 27",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": 0.6,
+      "need": "100%",
+      "ok": false,
+      "detail": "3/5, 0 crash(es) counted as failures"
+     }
+    },
+    "tasks": {
+     "f_pickup_reach": 1.0,
+     "wf_snow_day": 0.6
+    },
+    "reads": {
+     "rows": 5,
+     "runs": 5,
+     "passed": 5,
+     "crashes": 0,
+     "calls_p50": 14,
+     "calls_p90": 17,
+     "dup_runs": 0,
+     "dup_total": 5,
+     "tokens_mean": 30875.4
+    },
+    "writes": {
+     "rows": 5,
+     "runs": 5,
+     "passed": 3,
+     "crashes": 0,
+     "calls_p50": 14,
+     "calls_p90": 18,
+     "dup_runs": 1,
+     "dup_total": 5,
+     "tokens_mean": 56620
+    }
+   }
+  }
+ },
+ "gates_failed": [
+  "inkling-2-mini/family/writes_pass: 60.0% (need 100%)"
+ ]
+}

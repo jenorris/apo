@@ -1,0 +1,73 @@
+{
+ "date": "2026-12-17",
+ "label": "inkling-2-mini-gate-inkling-low-d-famw",
+ "desc_variant": "full",
+ "scale": 0,
+ "enforced": true,
+ "models": [
+  "inkling-2-mini"
+ ],
+ "suites": [
+  "family"
+ ],
+ "repeat": 4,
+ "results": {
+  "inkling-2-mini": {
+   "family": {
+    "gates": {
+     "reads_pass": {
+      "value": 1.0,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "4/4, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 4,
+      "need": "<= 27",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": 1.0,
+      "need": "100%",
+      "ok": true,
+      "detail": "28/28, 0 crash(es) counted as failures"
+     }
+    },
+    "tasks": {
+     "f_maple": 1.0,
+     "wf_inject_chores": 1.0,
+     "wf_inject_decision": 1.0,
+     "wf_concurrent": 1.0,
+     "wf_apply_chore": 1.0,
+     "wf_snow_day": 1.0,
+     "wf_pickup": 1.0,
+     "wf_cleats": 1.0
+    },
+    "reads": {
+     "rows": 4,
+     "runs": 4,
+     "passed": 4,
+     "crashes": 0,
+     "calls_p50": 3,
+     "calls_p90": 4,
+     "dup_runs": 0,
+     "dup_total": 4,
+     "tokens_mean": 11998
+    },
+    "writes": {
+     "rows": 28,
+     "runs": 28,
+     "passed": 28,
+     "crashes": 0,
+     "calls_p50": 6,
+     "calls_p90": 9,
+     "dup_runs": 4,
+     "dup_total": 28,
+     "tokens_mean": 31818.85714285714
+    }
+   }
+  }
+ },
+ "gates_failed": []
+}

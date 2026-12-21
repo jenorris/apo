@@ -1,0 +1,67 @@
+{
+ "date": "2026-12-17",
+ "label": "inkling-2-mini-effort-off-hard",
+ "desc_variant": "full",
+ "scale": 0,
+ "enforced": true,
+ "models": [
+  "inkling-2-mini"
+ ],
+ "suites": [
+  "hard"
+ ],
+ "repeat": 2,
+ "results": {
+  "inkling-2-mini": {
+   "hard": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.95,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "19/20, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 7,
+      "need": "<= 29",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": null,
+      "need": "writes ran",
+      "ok": false,
+      "detail": "no write results"
+     }
+    },
+    "tasks": {
+     "h1_moon_restore": 1.0,
+     "h1_stone_count": 0.5,
+     "h8_gull_moved": 1.0,
+     "h8_route_fast": 1.0,
+     "h9_census_last": 1.0,
+     "h9_census_nth": 1.0,
+     "h_abstain_between": 1.0,
+     "h_abstain_session": 1.0,
+     "h_abstain_story_date": 1.0,
+     "h_stale_dead": 1.0
+    },
+    "reads": {
+     "rows": 20,
+     "runs": 20,
+     "passed": 19,
+     "crashes": 0,
+     "calls_p50": 5,
+     "calls_p90": 7,
+     "dup_runs": 0,
+     "dup_total": 20,
+     "tokens_mean": 23912.75
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": [
+  "inkling-2-mini/hard/writes_pass: n/a (need writes ran)"
+ ]
+}

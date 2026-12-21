@@ -1,0 +1,81 @@
+{
+ "date": "2026-12-17",
+ "label": "inkling-2-mini-scale3200-scale3200-inkling-1slot",
+ "desc_variant": "full",
+ "scale": 3200,
+ "enforced": false,
+ "models": [
+  "inkling-2-mini"
+ ],
+ "suites": [
+  "hard"
+ ],
+ "repeat": 1,
+ "results": {
+  "inkling-2-mini": {
+   "hard": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.913,
+      "need": ">= 95%",
+      "ok": false,
+      "detail": "21/23, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 10,
+      "need": "<= 29",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": null,
+      "need": "writes ran",
+      "ok": false,
+      "detail": "no write results"
+     }
+    },
+    "tasks": {
+     "h1_stone_count": 0.0,
+     "h1_spared": 1.0,
+     "h1_cause": 1.0,
+     "h1_moon_restore": 1.0,
+     "h5_strength": 1.0,
+     "h2_dopp": 1.0,
+     "h2_saw_through": 1.0,
+     "h4_unregistered": 1.0,
+     "h8_deep": 1.0,
+     "h8_gull_moved": 1.0,
+     "h8_route_fast": 1.0,
+     "h8_route_moon": 1.0,
+     "h8_route_closed": 1.0,
+     "h8_together": 1.0,
+     "h8_met_mira": 1.0,
+     "h_abstain_session": 0.0,
+     "h_stale_dead": 1.0,
+     "h9_census_nth": 1.0,
+     "h9_census_last": 1.0,
+     "h9_ledger_last": 1.0,
+     "h_abstain_story_date": 1.0,
+     "h_abstain_between": 1.0,
+     "noise_sefa": 1.0
+    },
+    "reads": {
+     "rows": 23,
+     "runs": 23,
+     "passed": 21,
+     "crashes": 0,
+     "calls_p50": 5,
+     "calls_p90": 10,
+     "dup_runs": 0,
+     "dup_total": 23,
+     "tokens_mean": 24714.695652173912
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": [
+  "inkling-2-mini/hard/reads_pass: 91.3% (need >= 95%)",
+  "inkling-2-mini/hard/writes_pass: n/a (need writes ran)"
+ ]
+}

@@ -1,0 +1,61 @@
+{
+ "date": "2026-12-16",
+ "label": "inkling-2-mini-stop-ab-stop-sample",
+ "desc_variant": "stop",
+ "scale": 0,
+ "enforced": false,
+ "models": [
+  "inkling-2-mini"
+ ],
+ "suites": [
+  "family"
+ ],
+ "repeat": 2,
+ "results": {
+  "inkling-2-mini": {
+   "family": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.8333,
+      "need": ">= 95%",
+      "ok": false,
+      "detail": "5/6, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 13,
+      "need": "<= 27",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": null,
+      "need": "writes ran",
+      "ok": false,
+      "detail": "no write results"
+     }
+    },
+    "tasks": {
+     "f_pending": 0.5,
+     "f_maple": 1.0,
+     "f_snow_cause": 1.0
+    },
+    "reads": {
+     "rows": 6,
+     "runs": 6,
+     "passed": 5,
+     "crashes": 0,
+     "calls_p50": 5,
+     "calls_p90": 13,
+     "dup_runs": 0,
+     "dup_total": 6,
+     "tokens_mean": 34371.666666666664
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": [
+  "inkling-2-mini/family/reads_pass: 83.3% (need >= 95%)",
+  "inkling-2-mini/family/writes_pass: n/a (need writes ran)"
+ ]
+}

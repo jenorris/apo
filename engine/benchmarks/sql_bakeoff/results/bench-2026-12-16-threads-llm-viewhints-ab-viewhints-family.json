@@ -1,0 +1,62 @@
+{
+ "date": "2026-12-16",
+ "label": "threads-llm-viewhints-ab-viewhints-family",
+ "desc_variant": "viewhints",
+ "scale": 0,
+ "enforced": false,
+ "models": [
+  "threads-llm"
+ ],
+ "suites": [
+  "family"
+ ],
+ "repeat": 4,
+ "results": {
+  "threads-llm": {
+   "family": {
+    "gates": {
+     "reads_pass": {
+      "value": 1.0,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "16/16, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 31,
+      "need": "<= 27",
+      "ok": false,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": null,
+      "need": "writes ran",
+      "ok": false,
+      "detail": "no write results"
+     }
+    },
+    "tasks": {
+     "f_maple": 1.0,
+     "f_snow_cause": 1.0,
+     "f_health": 1.0,
+     "f_pickup_reach": 1.0
+    },
+    "reads": {
+     "rows": 16,
+     "runs": 16,
+     "passed": 16,
+     "crashes": 0,
+     "calls_p50": 18,
+     "calls_p90": 31,
+     "dup_runs": 2,
+     "dup_total": 16,
+     "tokens_mean": 65694
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": [
+  "threads-llm/family/calls_p90: 31 (need <= 27)",
+  "threads-llm/family/writes_pass: n/a (need writes ran)"
+ ]
+}
