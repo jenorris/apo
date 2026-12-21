@@ -263,13 +263,28 @@ def is_legacy_contract_name(filename: str) -> bool:
     return filename.endswith((".schema.yaml", ".schema.yml"))
 
 
+def _overlay_dir(vault_root: Path) -> Path | None:
+    from apo_engine import vaults
+
+    d = vaults.contracts_overlay_dir(vault_root)
+    return d if d is not None and d.is_dir() else None
+
+
 def contract_path(vault_root: Path, cid: str) -> Path | None:
     """The file that holds contract ``cid`` (e.g. ``git-contract``), or None.
 
     Looks for the 0.45 name first, then the older names, so vaults work whether
     or not ``apo-engine contracts migrate`` has run: ``system/contracts/<cid>.yaml``,
     ``<cid>.schema.yaml``, then ``system/config/<cid>.schema.yaml``.
+    A registered contracts overlay (``APO_VAULTS`` ``contracts``) is checked first
+    and wins per file.
     """
+    overlay = _overlay_dir(vault_root)
+    if overlay is not None:
+        for name in (f"{cid}.yaml", f"{cid}.yml", f"{cid}.schema.yaml", f"{cid}.schema.yml"):
+            p = overlay / name
+            if p.is_file():
+                return p
     root = vault_root
     for rel in (CONTRACTS_DIR / f"{cid}.yaml", CONTRACTS_DIR / f"{cid}.yml",
                 CONTRACTS_DIR / f"{cid}.schema.yaml", CONTRACTS_DIR / f"{cid}.schema.yml",
@@ -338,7 +353,7 @@ def _entry(
     out: dict[str, Any] = {
         "id": cid,
         "path": rel.replace("\\", "/"),
-        "source": source,  # contracts | legacy
+        "source": source,  # contracts | legacy | overlay
     }
     if error:
         out["ok"] = False
@@ -423,6 +438,26 @@ def discover_contracts(vault_root: Path) -> dict[str, dict[str, Any]]:
                 cid=cid, rel=rel, source="legacy", data=data, error=err
             )
 
+    overlay = _overlay_dir(root)
+    if overlay is not None:
+        # The overlay wins per id; ``overrides`` names the repo file it replaces.
+        picked: dict[str, Path] = {}
+        for path in sorted(overlay.iterdir()):
+            if not path.is_file() or path.suffix.lower() not in {".yaml", ".yml"}:
+                continue
+            cid = contract_id_from_name(path.name)
+            if not cid or cid.startswith("."):
+                continue
+            if cid in picked and is_legacy_contract_name(path.name):
+                continue
+            picked[cid] = path
+        for cid, path in picked.items():
+            data, err = _parse_yaml_file(path)
+            entry = _entry(cid=cid, rel=str(path), source="overlay", data=data, error=err)
+            if cid in found:
+                entry["overrides"] = found[cid]["path"]
+            found[cid] = entry
+
     return dict(sorted(found.items()))
 
 
@@ -445,9 +480,12 @@ def contract_fingerprint(vault_root: Path) -> str:
             if p.is_file():
                 paths.append(p)
         paths.extend(sorted(legacy_dir.glob("*-contract.schema.y*ml")))
+    overlay = _overlay_dir(root)
+    if overlay is not None:
+        paths.extend(p for p in sorted(overlay.iterdir()) if p.is_file())
     seen: set[str] = set()
     for p in paths:
-        rel = str(p.relative_to(root)).replace("\\", "/")
+        rel = (str(p.relative_to(root)) if p.is_relative_to(root) else str(p)).replace("\\", "/")
         if rel in seen:
             continue
         seen.add(rel)

@@ -6,6 +6,19 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ### Added
 
+- **Contracts overlay for mounted vaults.** An `APO_VAULTS` entry takes an
+  optional `contracts` directory. Its contract files win per id over the
+  vault's own `system/contracts/`, so a read-only repo can get OKF
+  `link_fields` (or any contract) without a commit to that repo.
+  `vault(contracts)` reports them as `source: overlay`. See
+  [multi-vault](docs/multi-vault.md#contracts-overlay).
+
+- **Folder-scoped link fields.** A `link_fields` entry takes `under` (and
+  optionally `folder_note`), so a bare id resolves only to the note with that
+  stem under that folder, or to `<id>/<folder_note>`. On a pilot corpus that
+  relates notes by per-folder ids, scoped fields resolve 642 of 643 relations,
+  against 555 by vault-wide stem. See [links](docs/links.md#folder-scoped-ids).
+
 - **Cross-repo links between vaults.** A GitHub `blob`/`tree` URL to a note in
   another registered vault, in a markdown link or a link field, is now a
   `foreign` link to that vault. Each vault's remote comes from its git

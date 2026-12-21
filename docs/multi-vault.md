@@ -11,7 +11,7 @@ Separate indexes are intentional: isolation (no cross-vault ranking bleed), inde
 | `APO_VAULTS_ROOT` / `--vaults-root` | **Primary autoconfigure** — parent directory of vaults. Each immediate child with a usage-contract `vault_id` is registered. Non-vault siblings (e.g. `Wiki/`) are skipped. |
 | `--vault-path PATH` (MCP; `--vault` is a back-compat alias — do not confuse with `apo-engine`/`apo-local`'s unrelated `--vault NAME`) / `APO_VAULT_PATHS` | Explicit roots (colon-separated). Workbench escape hatch for non-sibling trees (e.g. `compliance`). |
 | `APO_DEFAULT_VAULT` / `--default-vault` (`--default` back-compat alias) | Default `vault=` when empty (required when more than one vault and no unique `memory.default_vault` claim). |
-| `APO_VAULTS` | JSON file/object — **roots only**; `collection` is ignored. Names come from usage `vault_id`; a root with **no** usage contract takes its JSON key as the name. Optional `index` still honored. Optional `remote` (`owner/repo` or a GitHub URL) overrides the git `origin` used for [cross-repo links](#cross-repo-links-github-urls). Also the only way to register a **read-only** vault (`"read_only": true`) — how `apo-engine okf ingest` mounts a foreign OKF bundle. Prefer `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` for ordinary (writable) registration; using `APO_VAULTS` for that emits a one-shot stderr note. |
+| `APO_VAULTS` | JSON file/object — **roots only**; `collection` is ignored. Names come from usage `vault_id`; a root with **no** usage contract takes its JSON key as the name. Optional `index` still honored. Optional `remote` (`owner/repo` or a GitHub URL) overrides the git `origin` used for [cross-repo links](#cross-repo-links-github-urls). Optional `contracts` names a [contracts overlay](#contracts-overlay) directory. Also the only way to register a **read-only** vault (`"read_only": true`) — how `apo-engine okf ingest` mounts a foreign OKF bundle. Prefer `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` for ordinary (writable) registration; using `APO_VAULTS` for that emits a one-shot stderr note. |
 | `APO_NOTES_ROOT` | Legacy single-root when nothing above is set. |
 
 A path is a vault iff it has a readable usage contract with non-empty `vault_id` and is not marked `system/contracts/.apo-disabled`. Duplicate `vault_id` across roots → hard fail.
@@ -120,6 +120,26 @@ URLs. Apo reads those as links between vaults.
   across indexes.
 
 Legacy single-root mode has no remote map; links behave as before.
+
+## Contracts overlay
+
+A vault you mount read-only (another team's repo) may need contracts it does not
+ship, such as OKF `link_fields`. Set `contracts` on its `APO_VAULTS` entry to a
+directory outside the vault:
+
+```json
+"product": {"root": "~/repos/product", "read_only": true,
+            "contracts": "~/apo-contracts/product"}
+```
+
+The directory holds contract files under their usual names
+(`okf-contract.yaml`, `search-contract.yaml`, …). For each contract id the
+overlay file wins; ids it does not have still come from the vault's own
+`system/contracts/` (then legacy `system/config/`). `vault(contracts)` lists an
+overlay file with `source: overlay` and `overrides: <repo path>` when it
+replaces one. The watcher does not watch the overlay directory: an overlay edit
+reaches the index on the next reconcile scan, or on `apo-engine index
+--links-only`.
 
 ## Cloning across vaults
 

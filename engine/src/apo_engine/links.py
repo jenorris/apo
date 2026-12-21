@@ -80,13 +80,15 @@ def link_key(value: str) -> str:
 class Link:
     kind: str  # wikilink | md_link | <contract kind>
     target_key: str  # link_key() of a vault path or name; raw value when external
-    mode: str  # path (exact vault path) | name (wikilink-style stem/title/path)
+    mode: str  # path (exact vault path) | name (wikilink-style stem/title/path) | scoped (id under a folder)
     line: int
     text: str
     status: str = "unresolved"  # unresolved | external | foreign
     alias: str | None = None
     heading: str | None = None
     target_vault: str | None = None
+    scope: str | None = None  # mode=scoped: lowercase ``dir/`` prefix
+    scope_note: str | None = None  # mode=scoped: folder-note stem (``<id>/<stem>``)
 
     @property
     def target_stem(self) -> str:
@@ -107,6 +109,7 @@ def extract_links(
     known_vaults: frozenset[str] | None = None,
     remotes: Remotes | None = None,
     self_vault: str | None = None,
+    link_scopes: dict[str, tuple[str, str | None]] | None = None,
 ) -> list[Link]:
     """All outbound links of one note. ``body=False`` for YAML notes (fields only).
 
@@ -122,7 +125,8 @@ def extract_links(
         fm_end = _frontmatter_end(lines)
         out.extend(_body_links(lines, fm_end, src_dir, known_vaults, gh))
     if frontmatter:
-        out.extend(_field_links(text, frontmatter, link_fields, src_dir, known_vaults, gh))
+        out.extend(_field_links(text, frontmatter, link_fields, src_dir, known_vaults, gh,
+                                link_scopes or {}))
     return out[:MAX_LINKS_PER_FILE]
 
 
@@ -289,8 +293,10 @@ def _field_links(
     src_dir: str,
     known_vaults: frozenset[str] | None,
     gh: _GithubCtx | None = None,
+    link_scopes: dict[str, tuple[str, str | None]] | None = None,
 ) -> Iterable[Link]:
     for field, kind in link_fields:
+        scope = (link_scopes or {}).get(field)
         values = _flatten(fm_path.resolve_values(frontmatter, field))
         if not values:
             continue
@@ -310,6 +316,10 @@ def _field_links(
                 link = _github_link(value, kind, line, snippet, gh) or _href_link(
                     value, kind, line, snippet, src_dir, body=False
                 )
+            elif scope is not None and "/" not in value and ":" not in value:
+                # A bare id of a folder-scoped field: resolved under ``scope[0]`` only.
+                link = Link(kind=kind, target_key=link_key(value), mode="scoped", line=line,
+                            text=snippet, scope=scope[0], scope_note=scope[1])
             else:
                 link = _wikilink(value, kind, line, snippet, known_vaults)
             if link is not None:
