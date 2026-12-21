@@ -4,6 +4,21 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+### Added
+
+- **Cross-repo links between vaults.** A GitHub `blob`/`tree` URL to a note in
+  another registered vault, in a markdown link or a link field, is now a
+  `foreign` link to that vault. Each vault's remote comes from its git
+  `origin` (or a new `remote` field on its `APO_VAULTS` entry), and a vault
+  rooted below the repo toplevel (`docs/`) matches only under that prefix.
+  `graph_neighbors` resolves these links in the target vault's index and, for
+  `direction="in"`, fans in links from every other registered index,
+  read-only. Other vaults' notes are named `vault:path`. The remote map is part
+  of `links_schema_version`, so a registry change re-extracts links without
+  re-embedding. On a multi-repo pilot (about 1,600 notes), 407 of 412
+  cross-repo links resolve; `graph_neighbors` p95 is about 1 ms. See
+  [multi-vault](docs/multi-vault.md#cross-repo-links-github-urls).
+
 ### Fixed
 
 - **`append_note` said a new section went "under" the old one.** Appending

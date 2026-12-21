@@ -62,6 +62,7 @@ def _note_links(
     body = not (is_yaml_note(rel) or is_mmd_note(rel))
     if not body and not fm:
         return []
+    active = vaults.active()
     return links.extract_links(
         rel,
         text,
@@ -69,6 +70,8 @@ def _note_links(
         link_fields=_link_fields_for(rel),
         body=body,
         known_vaults=known_vaults,
+        remotes=vaults.remote_map() or None,
+        self_vault=active.name if active is not None else None,
     )
 
 
@@ -89,10 +92,16 @@ def _link_fields_for(rel: str) -> tuple[tuple[str, str], ...]:
 
 
 def links_state() -> str:
-    """Extractor version + the contract's link-field fingerprint (stored in meta)."""
+    """Extractor version + link-field fingerprint (+ remote map, when any) — stored in meta.
+
+    A registry change that moves the GitHub remote → vault map re-extracts links
+    (no re-embed) on the next scan.
+    """
     from apo_engine.okf import contract as okf_contract
 
-    return f"{links.LINKS_SCHEMA_VERSION}:{okf_contract.link_fields_fingerprint(_links_contract())}"
+    state = f"{links.LINKS_SCHEMA_VERSION}:{okf_contract.link_fields_fingerprint(_links_contract())}"
+    remote_fp = vaults.remote_map_fingerprint(vaults.remote_map())
+    return f"{state}:{remote_fp}" if remote_fp else state
 
 
 def _insert_links(db: sqlite3.Connection, rel: str, rows: list[links.Link]) -> None:
