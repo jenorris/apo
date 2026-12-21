@@ -10,8 +10,8 @@ Discovery (preferred → fallback):
    each immediate child with a usage-contract ``vault_id`` is registered.
 2. ``APO_VAULT_PATHS`` / repeatable ``--vault-path PATH`` — explicit roots
    (Workbench escape hatch for non-sibling trees such as ``compliance``).
-3. ``APO_VAULTS`` JSON registry — **roots only**; object keys and any
-   ``collection`` field are ignored (names come from usage ``vault_id``).
+3. ``APO_VAULTS`` JSON registry — **roots only**; ``collection`` is ignored (names come from
+   usage ``vault_id``, else the JSON key). Optional ``remote`` (GitHub ``owner/repo``), ``contracts``.
    Still the only way to mark a vault ``read_only`` — this is how
    ``apo-engine okf ingest`` mounts a foreign OKF bundle. Prefer
    ``APO_VAULTS_ROOT`` / ``APO_VAULT_PATHS`` for ordinary (writable)
@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
-from apo_engine import config, vault_contracts
+from apo_engine import config, vault_contracts, vault_remotes
 from apo_engine.config import env_renamed
 
 _APO_DISABLED = Path("system") / "contracts" / ".apo-disabled"
@@ -72,6 +72,8 @@ class VaultBinding:
     index: Path
     collection: str
     read_only: bool = False
+    remote: str = ""  # ``owner/repo`` for cross-repo GitHub links; empty → git origin
+    contracts: Path | None = None  # overlay dir; wins per file over <root>/system/contracts/
 
     def resolved(self) -> VaultBinding:
         return VaultBinding(
@@ -80,6 +82,8 @@ class VaultBinding:
             index=self.index.expanduser().resolve(),
             collection=self.collection,
             read_only=self.read_only,
+            remote=self.remote,
+            contracts=self.contracts.expanduser().resolve() if self.contracts else None,
         )
 
 
@@ -527,6 +531,8 @@ def _bindings_from_apo_vaults_shim(data: dict) -> tuple[dict[str, VaultBinding],
             index=index_path,
             collection=compute_collection_id(root_path),
             read_only=bool(spec.get("read_only") or spec.get("readonly")),
+            remote=vault_remotes.normalize_remote(str(spec.get("remote") or "")),
+            contracts=_path(spec["contracts"]) if spec.get("contracts") else None,
         ).resolved()
         _add_binding(out, b, source="APO_VAULTS")
     json_default = str(data.get("default") or "").strip() or None
@@ -611,6 +617,7 @@ def invalidate_bindings_cache() -> None:
     global _bindings_cache
     with _bindings_cache_lock:
         _bindings_cache = None
+    vault_remotes.clear_caches()
 
 
 def load_bindings(*, force: bool = False) -> tuple[str, dict[str, VaultBinding]]:
@@ -871,3 +878,4 @@ def apply_discovery_namespace(ns: Any) -> None:
         parts = [p for p in existing.split(":") if p.strip()] if existing else []
         parts.extend(str(Path(v).expanduser()) for v in paths)
         os.environ["APO_VAULT_PATHS"] = ":".join(parts)
+

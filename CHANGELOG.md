@@ -474,6 +474,143 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
   time. The same reindex now takes about 2.4 ms at 10k notes. No schema change
   and no reindex needed.
 
+## [0.45.2] — 2026-12-21
+
+Forward compatibility with 1.0, plus multi-vault links. Callers can now use the
+1.0 names on 0.45 (`expected_modified`, `modified`, `bytes`, `sort="modified"`),
+and the deprecation counter sees the callers 1.0 would break. Mounted vaults gain
+a contracts overlay and folder-scoped link fields, and GitHub URLs between
+registered vaults resolve as cross-repo links. Link extraction re-runs once after
+upgrading (no re-embed). Tool descriptions changed: quit Cursor/Claude fully
+(Cmd+Q) after upgrading.
+
+### Added
+
+- **Contracts overlay for mounted vaults.** An `APO_VAULTS` entry takes an
+  optional `contracts` directory. Its contract files win per id over the
+  vault's own `system/contracts/`, so a read-only repo can get OKF
+  `link_fields` (or any contract) without a commit to that repo.
+  `vault(contracts)` reports them as `source: overlay`. See
+  [multi-vault](docs/multi-vault.md#contracts-overlay).
+
+- **Folder-scoped link fields.** A `link_fields` entry takes `under` (and
+  optionally `folder_note`), so a bare id resolves only to the note with that
+  stem under that folder, or to `<id>/<folder_note>`. On a pilot corpus that
+  relates notes by per-folder ids, scoped fields resolve 642 of 643 relations,
+  against 555 by vault-wide stem. See [links](docs/links.md#folder-scoped-ids).
+
+- **Cross-repo links between vaults.** A GitHub `blob`/`tree` URL to a note in
+  another registered vault, in a markdown link or a link field, is now a
+  `foreign` link to that vault. Each vault's remote comes from its git
+  `origin` (or a new `remote` field on its `APO_VAULTS` entry), and a vault
+  rooted below the repo toplevel (`docs/`) matches only under that prefix.
+  `graph_neighbors` resolves these links in the target vault's index and, for
+  `direction="in"`, fans in links from every other registered index,
+  read-only. Other vaults' notes are named `vault:path`. The remote map is part
+  of `links_schema_version`, so a registry change re-extracts links without
+  re-embedding. On a multi-repo pilot (about 1,600 notes), 407 of 412
+  cross-repo links resolve; `graph_neighbors` p95 is about 1 ms. See
+  [multi-vault](docs/multi-vault.md#cross-repo-links-github-urls).
+
+- **The 1.0 names work on 0.45** (forward compatibility). 1.0 renames the write
+  guard and reply keys with no dual-emit (D11) and removes `backlinks`, the
+  `append`/`prepend`/`append_eof` patch ops, the `target` alias and
+  `sort="mtime"` (D12), all decided after 0.45 shipped. 0.45 knew none of the
+  new names, so a caller could not be written to work on both, and the
+  deprecation counter could not see callers that would break: a script that
+  passes `expected_mtime` and reads `mtime` fails every write on 1.0 while
+  showing zero deprecations on 0.45. Now:
+  - Every write tool (`write_note`, `append_note`, `patch_note`, `move_note`,
+    `delete_note`, `patch_table`) takes `expected_modified`, and `apo-local`
+    takes `--expected-modified`. `expected_mtime` still works but is no longer
+    published in the tool schemas, and is counted as `write_guard.expected_mtime`.
+    Both with different values is a `bad_request`.
+  - Write and `read_note` replies carry the 1.0 key next to the 0.45 one:
+    `modified` (float) beside `mtime`, `bytes` beside `size`/`file_bytes`,
+    `actual_modified`/`expected_modified` in `stale_write`, `git_tip_modified`.
+    Top-level keys only: nested hit and row keys are unchanged.
+  - `filter_notes(sort="modified")` sorts by file mtime and is the default;
+    `sort="mtime"` still works and is counted (`filter_notes.sort_mtime`). As on
+    1.0, a frontmatter field named `modified` can no longer be a sort key.
+  - New deprecation codes `mcp.backlinks`, `patch_note.append_ops` and
+    `patch_note.target_alias`. `APO_STRICT_DEPRECATIONS=1` refuses all five, as
+    1.0 does.
+  See UPGRADING.md.
+
+### Fixed
+
+- **`append_note` said a new section went "under" the old one.** Appending
+  text that opens its own heading (`## 2026-12-08 …`) after the last section,
+  by `chunk_hash` or `heading`, put it in the right place but replied
+  `appended 3 line(s) under ## 2026-12-05`. On the long-notes benchmark, agents
+  read that as a nested section and appended again, then tried to clean up the
+  duplicate (append passed 4 of 6, using up to 355k prompt tokens). The detail
+  now says `added section ## 2026-12-08 after ## 2026-12-05 (3 line(s))`, or
+  `… at EOF`. With `position=start` it names the split. Text without a heading
+  at the anchor's level reads as before.
+
+- **`read_note` size hints came after the body.** On a note over 8 KB, the
+  `tip` pointing to `mode=toc` was the last key, after `content`. Hosts cap tool
+  output, so an agent reading a 200 KB thread never saw it: on the long-notes
+  benchmark, 266 of 272 whole-note reads of threads of 25 KB or more were cut,
+  and the hint with them. `tip`, `truncated`, `preview_truncated`,
+  `section_bytes` and the byte count (`size` / `file_bytes`) now come before
+  `content` in path, `heading=`, `ref=` and `chunk_hash` reads. Same keys and
+  values; only the order changed.
+
+- **Search hit previews cut short sections mid-way.** A keyword hit's `content`
+  was a 24-token FTS window. For a 352-byte dated log section that window was
+  about 150 characters and ended in a bare `…`, so the section's last bullet was
+  never shown. On the long-notes benchmark, agents answered "what was decided on
+  <date>" from the fragment and made up a decision (2 of 6 passed at 200 KB). A
+  section whose cleaned text fits within twice `snippet_chars` now comes back
+  whole: up to 480 characters at the default 240. Longer sections are previewed
+  as before. A `snippet_chars` below 240 stays a hard cap. Same reply keys.
+
+- **`patch_table` row edits accept a prior `read_note` as proof.** An agent that
+  read the note and then sent `update_cell` (or `update_row`, `delete_row`) without
+  a hash or `expected_mtime` was refused with `precondition_required` and had to
+  retry. On the agent-success benchmark every table edit spent that extra call
+  (about 9k prompt tokens). If this server read the note and the note's body hasn't
+  changed since, the read now counts as proof the agent saw the current rows. An edit
+  made after the read is still refused, with the row's current cells. The proof
+  is the same process-local read record that `write_note`/`patch_note` already use
+  (5-minute window). On a shared HTTP server, any client's read counts.
+  The `patch_table` ops description now says so. Tool descriptions changed:
+  quit Cursor/Claude fully (Cmd+Q) after upgrading.
+
+- **`graph_neighbors` by note name found nothing.** Like `backlinks` before
+  this release, `graph_neighbors(path="billing-migration")` returned `ok: true`
+  with no edges whenever the links had resolved to a note. It now resolves a
+  name, title or wiki-link as written (`[[name]]`, `[[name|alias]]`) the same
+  way, replies with that note as `path`, and refuses a name two notes share with
+  `error: "ambiguous_target"` and `candidates`. Both tools share one lookup.
+- **A note's title finds it even when no link uses the title.** `backlinks` and
+  `graph_neighbors` fall back to a case-insensitive match on the note's
+  frontmatter `title` when no resolved link carries the name.
+
+- **`backlinks` by note name found nothing.** `backlinks(path="billing-migration")`,
+  a bare name as the tool description invites, returned `ok: true` with no
+  hits whenever the links had resolved to a note: resolved links match only by
+  the target's path. Apo now resolves a name, a title, or a wiki-link as written
+  (`[[name]]`, `[[name|alias]]`) to the note the links point to, and replies with
+  that note as `target`. When the name fits two notes it refuses with
+  `error: "ambiguous_target"` and `candidates`. Found by the agent-success
+  benchmark: the backlinks task took 4–8 calls and now takes 1.
+- **`backlinks` hits carry the linking note's `title`** (from the index; the key is omitted
+  when the note has none), so an agent can name the notes without reading each one.
+  Reply shape: `backlinks[].title` is new; nothing is renamed or removed.
+
+- **Reindexing one note no longer scans the whole vector index.** sqlite-vec
+  runs `MAX(rowid)` and `DELETE … WHERE rowid IN (…)` on a `vec0` table as full
+  scans, so every watcher reindex cost grew with the total chunk count. A
+  4-chunk note took 2.4 ms to reindex at 100 notes and 48 ms at 10k notes
+  (synthetic benchmark, embedding excluded). Apo now allocates chunk ids from
+  `chunks` and `chunks_fts` and checks `vec_chunks` with `rowid = ?` point
+  probes, still skipping rollback debris. It deletes vector rows one id at a
+  time. The same reindex now takes about 2.4 ms at 10k notes. No schema change
+  and no reindex needed.
+
 ## [0.45.1] — 2026-12-08
 
 Two write fixes found by the agent-success benchmark, for agents that edit

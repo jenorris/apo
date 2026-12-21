@@ -292,7 +292,7 @@ _LARGE_MODULE_CAPS = {
     "okf_cli.py": 991,
     "tool_metrics.py": 932,
     "git_catalog.py": 887,
-    "vaults.py": 874,
+    "vaults.py": 882,  # +8: VaultBinding remote/contracts (0.45.2); remotes moved to vault_remotes.py
     "link_rewrite.py": 490,
     "note_txn.py": 344,
 }
