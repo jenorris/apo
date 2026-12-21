@@ -1427,6 +1427,49 @@ def patch_entry(
     vault: str = "",
 ) -> dict[str, Any]:
     """Dispatch single-path ``patch_note`` or multi-path ``patch_notes`` (XOR)."""
+    # 0.45.2: count (or, under strict deprecations, refuse) ops 1.0 removes.
+    from apo_engine import forward_compat
+
+    removed = forward_compat.patch_op_codes(ops)
+    for it in items or []:
+        fields = it.model_dump(mode="python", exclude_none=True) if hasattr(it, "model_dump") else it
+        if isinstance(fields, dict):
+            removed += [c for c in forward_compat.patch_op_codes(fields.get("ops")) if c not in removed]
+    if removed and deprecations.strict_mode():
+        return deprecations.refusal(removed[0])
+    out = _patch_entry(
+        path=path,
+        ops=ops,
+        items=items,
+        strict=strict,
+        dry_run=dry_run,
+        verbose=verbose,
+        expected_mtime=expected_mtime,
+        expected_frontmatter_hash=expected_frontmatter_hash,
+        expected_body_hash=expected_body_hash,
+        expected_content_hash=expected_content_hash,
+        vault=vault,
+    )
+    if isinstance(out, dict):
+        for code in removed:
+            deprecations.mark(out, code, tool="patch_note")
+    return out
+
+
+def _patch_entry(
+    *,
+    path: str = "",
+    ops: list[Any] | None = None,
+    items: list[Any] | None = None,
+    strict: bool | None = None,
+    dry_run: bool = False,
+    verbose: bool = False,
+    expected_mtime: float | None = None,
+    expected_frontmatter_hash: str | None = None,
+    expected_body_hash: str | None = None,
+    expected_content_hash: str | None = None,
+    vault: str = "",
+) -> dict[str, Any]:
     raw_items = items
     if raw_items is not None and hasattr(raw_items, "__iter__") and not isinstance(raw_items, (str, dict)):
         # Normalize Pydantic models from MCP
