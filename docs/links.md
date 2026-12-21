@@ -84,7 +84,7 @@ dropped. Contracts without scopes keep their link fingerprint.
 | `ambiguous` | a bare name matches more than one note (no target; neither note gets the backlink) |
 | `dangling` | no indexed note matches |
 | `external` | URL, or a path outside the vault root |
-| `foreign` | `[[vault:path]]`, so `target_vault` is set (it is not resolved across vaults) |
+| `foreign` | `[[vault:path]]` or a GitHub URL to a registered vault, so `target_vault` is set. The index does not resolve it; `query` does (see below) |
 | `unresolved` | legacy row from before the typed-link schema, waiting for backfill |
 
 Resolution is set-based and runs at the end of every index batch, scan and purge.
@@ -141,6 +141,20 @@ apo-local graph-export --path areas/x.md --depth 2 -o /tmp/x-graph.json
 ```
 
 ## Querying
+
+On the 1.0 MCP surface, read links with `query` over the `links` view. A
+`foreign` row's `target` is the note's path in `target_vault` when that vault is
+part of the query (`vaults=[...]`): the exact path, else a unique stem or title.
+Otherwise, or when nothing matches, `target` is the link key (lowercase path or
+name, no `.md`). Inbound links from other vaults:
+
+```sql
+-- query(vaults=["catalog", "compliance"])
+SELECT vault, source, kind FROM links
+WHERE target_vault = 'compliance' AND target = 'obligations/pci.md';
+```
+
+The CLI keeps `graph_neighbors`:
 
 - `graph_neighbors(path, kinds=[...])` returns edges with `kind` and `status`.
 - `apo-local graph-neighbors PATH --kind related --kind md_link` is the CLI form.

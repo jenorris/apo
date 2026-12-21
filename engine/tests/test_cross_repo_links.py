@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from apo_engine import config, core, embeddings, links, ops, vault_remotes, vaults
+from apo_engine import config, core, embeddings, links, ops, sql_read, vault_remotes, vaults
 from test_search_vaults_fanout import _fake_embed
 
 REMOTES = {
@@ -291,6 +291,45 @@ class CrossVaultGraphTests(unittest.TestCase):
         out = ops.graph_neighbors("systems/aws.md", vault="catalog", direction="out", depth=2)
         self.assertTrue(out["ok"], out)
         self.assertFalse(any(e["from"].startswith("compliance:") for e in out["edges"]), out["edges"])
+
+    def _links(self, vaults_: list[str], where: str = "target_vault IS NOT NULL") -> set[tuple]:
+        out = sql_read.query(
+            f"SELECT vault, source, target, target_name, target_vault, status, kind FROM links WHERE {where}",
+            vaults=vaults_)
+        self.assertTrue(out["ok"], out)
+        return {tuple(r) for r in out["rows"]}
+
+    def test_query_resolves_foreign_targets_in_attached_vaults(self):
+        rows = self._links(["catalog", "compliance", "work"], "vault = 'catalog'")
+        self.assertIn(("catalog", "systems/aws.md", "obligations/soc2.md", "soc2", "compliance", "foreign", "md_link"),
+                      rows)
+        self.assertIn(("catalog", "systems/aws.md", "obligations/pci.md", "pci", "compliance", "foreign", "related"),
+                      rows)
+        self.assertIn(("catalog", "systems/aws.md", "hub.md", "hub", "work", "foreign", "wikilink"), rows)
+        # A missing target keeps its link key; an in-vault link is untouched.
+        self.assertIn(("catalog", "systems/aws.md", "obligations/gone", "gone", "compliance", "foreign", "md_link"),
+                      rows)
+        self.assertIn(("catalog", "systems/aws.md", "systems/local.md", "local", None, "resolved", "wikilink"), rows)
+
+    def test_query_inbound_across_vaults(self):
+        rows = self._links(["catalog", "compliance"], "target_vault = 'compliance' AND target = 'obligations/pci.md'")
+        self.assertEqual({(r[0], r[1], r[6]) for r in rows}, {("catalog", "systems/aws.md", "related")})
+
+    def test_query_without_target_vault_keeps_the_key(self):
+        rows = self._links(["catalog"])
+        self.assertIn(("catalog", "systems/aws.md", "obligations/soc2", "soc2", "compliance", "foreign", "md_link"),
+                      rows)
+
+    def test_query_stem_resolves_only_when_unique(self):
+        for rel in ("a/dup.md", "b/dup.md", "c/solo.md"):
+            (self.work / rel).parent.mkdir(exist_ok=True)
+            (self.work / rel).write_text("# n\n", encoding="utf-8")
+        (self.catalog / "systems" / "more.md").write_text("[[work:dup]] [[work:solo]]\n", encoding="utf-8")
+        for name in ("work", "catalog"):
+            with vaults.bind(self.bindings[name]):
+                core.index_vault(rebuild=True, verbose=False)
+        rows = self._links(["catalog", "work"], "source = 'systems/more.md'")
+        self.assertEqual({r[2] for r in rows}, {"dup", "c/solo.md"})
 
     def test_read_only_vault_refuses_writes(self):
         out = ops.write_note("obligations/new.md", "# new\n", vault="compliance")

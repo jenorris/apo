@@ -214,6 +214,30 @@ class ScopedResolutionTests(_RegistryCase):
             core.index_vault(rebuild=False, verbose=False)
         self.assertEqual(self._out()["track:tracks/t2/track.md"], "resolved")
 
+    def _plan(self, src: str, dst: str):
+        from apo_engine import link_rewrite
+
+        with vaults.bind(self.binding()):  # the vault is read-only: plan the move, do not apply it
+            return link_rewrite.plan_move(self.root, src, dst, reader=None)
+
+    def test_move_rewrites_scoped_id(self):
+        # context/repos/billing-legacy.md shares the stem outside apps/: only the scoped id follows.
+        plan = self._plan("apps/billing-legacy.md", "apps/billing-old.md")
+        self.assertEqual(plan.problems, [])
+        after = plan.edits["flows/signup.md"].after
+        self.assertIn("  - billing-old\n", after)
+        self.assertNotIn("billing-legacy\n", after)
+
+    def test_move_rewrites_folder_note_id(self):
+        plan = self._plan("tracks/t1/track.md", "tracks/t9/track.md")
+        self.assertEqual(plan.problems, [])
+        self.assertIn("  - t9\n", plan.edits["flows/signup.md"].after)
+
+    def test_move_out_of_scope_is_a_problem(self):
+        plan = self._plan("apps/billing-legacy.md", "archive/billing-legacy.md")
+        self.assertTrue(any("app_ids" in p for p in plan.problems), plan.problems)
+        self.assertNotIn("flows/signup.md", plan.edits)
+
     def test_two_candidates_in_scope_are_ambiguous(self):
         _write(self.root, "rules/other/r1.md", "# r1 again\n")
         with vaults.bind(self.binding()):

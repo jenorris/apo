@@ -223,6 +223,26 @@ def _contract_kinds(bindings: dict[str, vaults_mod.VaultBinding]) -> tuple[list[
     return kinds, pairs + [p for p in declared if p not in pairs]
 
 
+def _foreign_target(names: list[str], cols: dict[str, set[str]], alias: str) -> str:
+    """SQL resolving a ``foreign`` link's ``target_key`` to a path in its target vault, when that
+    vault is attached to this query: exact path, else a unique stem or title (as graph_neighbors).
+    Returns ``"<expr>, "`` for coalesce, or ``""`` when no attached vault can be resolved against.
+    """
+    arms = []
+    for i, n in enumerate(names):
+        if not {"files.link_key", "files.link_stem", "files.link_title"} <= cols[n]:
+            continue
+        f = f"{alias}{i}.files"
+        arms.append(
+            f" WHEN {_q(n.lower())} THEN coalesce((SELECT min(path) FROM {f} WHERE link_key = target_key),"
+            f" CASE WHEN instr(target_key, '/') = 0 THEN (SELECT CASE WHEN count(DISTINCT path) = 1"
+            f" THEN min(path) END FROM {f} WHERE link_stem = target_key OR link_title = target_key) END)"
+        )
+    if not arms:
+        return ""
+    return "CASE WHEN status = 'foreign' THEN CASE lower(target_vault)" + "".join(arms) + " END END, "
+
+
 def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: list[str] = (),
               containment: tuple[str, ...] | list[str] = CONTAINMENT_KINDS,
               edge_pairs: tuple[tuple[str, str], ...] | list[tuple[str, str]] = _DEFAULT_EDGE_PAIRS) -> dict[str, str]:
@@ -255,9 +275,10 @@ def _view_sql(names: list[str], cols: dict[str, set[str]], alias: str, keys: lis
         " LEFT JOIN json_each(CASE WHEN j.type='array' THEN j.value ELSE '[]' END) e"
         " WHERE j.type NOT IN ('object') AND (j.type<>'array' OR e.key IS NOT NULL)"
     )
+    target = "coalesce(target_path, " + _foreign_target(names, cols, alias) + "target_key)"
     links = union(
-        "SELECT source AS source, {v} AS vault, coalesce(target_path, target_key) AS target,"
-        " " + _STEM.format(c="coalesce(target_path, target_key)") + " COLLATE NOCASE AS target_name,"
+        "SELECT source AS source, {v} AS vault, " + target + " AS target,"
+        " " + _STEM.format(c=target) + " COLLATE NOCASE AS target_name,"
         " " + _STEM.format(c="source") + " COLLATE NOCASE AS source_name, kind AS kind,"
         " status AS status, target_vault AS target_vault, heading AS heading, line AS line, text AS text"
         " FROM {s}.backlinks",
@@ -585,6 +606,7 @@ def _open(bindings: dict[str, vaults_mod.VaultBinding]) -> tuple[sqlite3.Connect
             raise FileNotFoundError(f"vault {name}: no index at {idx}; run the watcher first")
         db.execute(f"ATTACH DATABASE ? AS {alias}{i}", (f"file:{idx}?mode=ro",))
         cols[name] = {r[1] for r in db.execute(f"PRAGMA {alias}{i}.table_info(backlinks)")}
+        cols[name] |= {"files." + r[1] for r in db.execute(f"PRAGMA {alias}{i}.table_xinfo(files)")}
     return db, cols, alias
 
 

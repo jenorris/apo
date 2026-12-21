@@ -32,7 +32,7 @@ bake-off found that examples cost tokens and did not help.
 |---|---|
 | `notes` | `path, vault, okf_type, title, modified, bytes, fm`, plus every frontmatter key. `fm` is the whole frontmatter as JSON, cut at 600 characters (`cells_cut` in the reply; use `json_extract(fm,'$.key')` or the key's column). Other text cells cut at 2,000 |
 | `props` | `path, vault, key, value`: one row per scalar or list item |
-| `links` | `source, vault, target, target_name, source_name, kind, status, target_vault, heading, line, text` |
+| `links` | `source, vault, target, target_name, source_name, kind, status, target_vault, heading, line, text`. A cross-vault row (`status='foreign'`) has `target` resolved to a path in `target_vault` when that vault is in the query |
 | `chunks` | `path, title, vault, heading, chunk_hash, ord, start_line, text` |
 | `fts` | `path, title, vault, heading, chunk_hash, text, rank`. Needs `WHERE q='fts5 query'` |
 | `milestones` | `path, title, vault, id, version, date, author, source, summary, field, old_value, new_value, change`. `change` is `set`, `added` or `removed`; a removed list item is in `old_value` |

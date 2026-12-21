@@ -78,6 +78,9 @@ class World:
         """``(status, path)``: resolved | ambiguous | dangling | final (external/foreign)."""
         if link.status in ("external", "foreign"):
             return "final", None
+        if link.mode == "scoped":
+            hits = links.scoped_candidates(self.by_name, link)
+            return ("resolved", min(hits)) if len(hits) == 1 else ("ambiguous" if hits else "dangling", None)
         exact = self.by_key.get(link.target_key)
         if exact:
             return "resolved", min(exact)
@@ -111,12 +114,14 @@ def _parse(rel: str, text: str) -> tuple[dict | None, bool]:
 
 
 def _spans(rel: str, text: str) -> list[tuple[Link, LinkSpan]]:
-    from apo_engine.link_index import _link_fields_for
+    from apo_engine.link_index import _link_fields_for, _links_contract
+    from apo_engine.okf import contract as okf_contract
 
     fm, body = _parse(rel, text)
     if not body and not fm:
         return []
-    return links.extract_link_spans(rel, text, fm, link_fields=_link_fields_for(rel), body=body)
+    scopes = okf_contract.link_scopes_for(_links_contract(), rel)
+    return links.extract_link_spans(rel, text, fm, link_fields=_link_fields_for(rel), body=body, link_scopes=scopes)
 
 
 def _span_key(s: LinkSpan) -> tuple:
@@ -295,6 +300,8 @@ class MovePlan:
 def _keys_for(path: str, title: str | None) -> set[str]:
     k = links.link_key(path)
     out = {k, k.rsplit("/", 1)[-1]}
+    if "/" in k:
+        out.add(k.rsplit("/", 2)[-2])  # a folder note's scoped id is its folder name
     if title:
         out.add(title)
     return out
@@ -423,7 +430,12 @@ def plan_move(
             expected.append((new_span, desired))
             if after.resolve(new_link) == ("resolved", desired):
                 continue
-            if new_span.form == "field":
+            if new_link.mode == "scoped":
+                new_text = links.scoped_id(new_link, desired)
+                if new_text is None:
+                    plan.problems.append(f"{post_rel}: {new_span.field} id {new_span.raw!r} cannot reach {desired}")
+                    continue
+            elif new_span.form == "field":
                 new_text = _new_field_value(new_span.raw, desired, post_rel, after)
             elif new_span.form == "wikilink":
                 line = text.splitlines()[new_span.line_index]

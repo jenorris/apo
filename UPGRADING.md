@@ -63,6 +63,8 @@ Breaking: 13 tools become 10.
 - **`set_field`** keeps a numeric or boolean field's type when sent a string.
 
 - **Added later (2026-12-16):** `edit_notes`, an all-or-nothing batch of `edit_note` changes (more tier, so `core` reaches it through `more_tools`). The surface is 11 tools. Host allow-lists that name tools need the new name.
+- **Cross-repo links (from 0.45.2):** `graph_neighbors` resolved GitHub-URL links into other vaults; on 1.0 use `query(vaults=[...])` over `links` (`status='foreign'`, `target_vault`, `target`). `target` is a path in the other vault only when that vault is in `vaults`; otherwise it is the lowercase link key without `.md`.
+- **Folder-scoped link fields follow moves:** `move_note` now rewrites `under:` / `folder_note:` ids, and refuses a move that takes the note out of the field's folder (`link_rewrite_failed`) instead of leaving the id dangling.
 - **`move_note(overwrite=true)`** now keeps the replaced note's history sidecar, merged with the moved note's. Tooling that expected the old sidecar to vanish should read the merged one.
 
 Deploy the vault CLI and `apo-remote` from the same release: both now call the 1.0 tools.

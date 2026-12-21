@@ -405,3 +405,30 @@ def _field_line(text: str, field: str) -> int:
         if pat.match(line):
             return i
     return 1
+
+
+def scoped_candidates(by_name: dict[str, set[str]], link: Link) -> set[str]:
+    """Paths a folder-scoped id reaches, from ``by_name`` (stem → paths), as the index resolves
+    it: a note under ``link.scope`` whose stem is the id, or ``<id>/<scope_note>`` there."""
+    scope, ident, note = link.scope or "", link.target_key, link.scope_note
+    out = set()
+    for name in (ident, note):
+        for p in by_name.get(name or "", ()):
+            key = link_key(p)
+            if not key.startswith(scope):
+                continue
+            stem = key.rsplit("/", 1)[-1]
+            if stem == ident or (note and stem == note and ("/" + key).endswith(f"/{ident}/{note}")):
+                out.add(p)
+    return out
+
+
+def scoped_id(link: Link, desired: str) -> str | None:
+    """The id that makes a scoped link reach ``desired``, or None when no id can."""
+    key = link_key(desired)
+    if not key.startswith(link.scope or ""):
+        return None
+    stem = desired[:-3] if desired.lower().endswith(".md") else desired
+    if link.scope_note and "/" in key and key.rsplit("/", 1)[-1] == link.scope_note:
+        return posixpath.basename(posixpath.dirname(stem))
+    return posixpath.basename(stem)
