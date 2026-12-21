@@ -4,6 +4,16 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.45.2] — 2026-12-21
+
+Forward compatibility with 1.0, plus multi-vault links. Callers can now use the
+1.0 names on 0.45 (`expected_modified`, `modified`, `bytes`, `sort="modified"`),
+and the deprecation counter sees the callers 1.0 would break. Mounted vaults gain
+a contracts overlay and folder-scoped link fields, and GitHub URLs between
+registered vaults resolve as cross-repo links. Link extraction re-runs once after
+upgrading (no re-embed). Tool descriptions changed: quit Cursor/Claude fully
+(Cmd+Q) after upgrading.
+
 ### Added
 
 - **Contracts overlay for mounted vaults.** An `APO_VAULTS` entry takes an
