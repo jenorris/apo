@@ -308,6 +308,30 @@ def test_stamp_cause_key_unit():
     assert (w1, w2, w3, w4) == ("appended", "appended", "coalesced", "appended")
 
 
+def test_cause_accepts_a_unique_title(tmp_path):
+    import pytest
+
+    from apo_engine.history_stamp import CauseError, resolve_cause
+
+    (tmp_path / "events").mkdir()
+    (tmp_path / "events" / "Snow Day.md").write_text("---\nokf_type: Event\n---\n")
+    assert resolve_cause(tmp_path, "[[Snow Day]]") == "events/Snow Day.md"
+    assert resolve_cause(tmp_path, "snow day") == "events/Snow Day.md"
+    (tmp_path / "old").mkdir()
+    (tmp_path / "old" / "Snow Day.md").write_text("x")
+    with pytest.raises(CauseError, match="give its path"):  # two notes share the title: no guess
+        resolve_cause(tmp_path, "Snow Day")
+    assert resolve_cause(tmp_path, "old/Snow Day") == "old/Snow Day.md"
+    (tmp_path / ".trash").mkdir()
+    (tmp_path / ".trash" / "Gone.md").write_text("x")
+    with pytest.raises(CauseError):  # hidden folders are never searched
+        resolve_cause(tmp_path, "Gone")
+    (tmp_path / ".env").write_text("SECRET=1")
+    (tmp_path / "Leak.md").symlink_to(tmp_path / ".env")
+    with pytest.raises(CauseError):  # a title that is a symlink is checked as the file it points to
+        resolve_cause(tmp_path, "Leak")
+
+
 def test_cause_refuses_hidden_paths(tmp_path):
     from apo_engine.history_stamp import CauseError, resolve_cause
 
