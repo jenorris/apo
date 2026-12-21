@@ -12,6 +12,36 @@ What changes for each caller, and what to do about it. Release notes are in
 
 ## 0.45 → 1.0 (in progress)
 
+### Move to the 1.0 names on 0.45.2 first
+
+From 0.45.2 the engine accepts and sends the 1.0 names next to the 0.45 ones,
+so callers can switch before the engine does instead of on the same day:
+
+These are steps on 0.45.2, not the 1.0 surface. The reply keys (`modified`,
+`bytes`, `actual_modified`) carry into 1.0. The tools do not: 1.0 MCP removes
+`filter_notes`, `graph_neighbors`, `append_note`, `patch_note` and the
+`expected_*` guards, so on 1.0 use `query` (backlinks are the `links` view),
+`edit_note` for appends and `if_match` for the write guard (see "MCP surface"
+below).
+
+| Do now on 0.45.2 | Instead of (refused or gone in 1.0) |
+|---|---|
+| `expected_modified=` / `--expected-modified` | `expected_mtime=` / `--expected-mtime` |
+| read `modified` (float) from read and write replies | `mtime` |
+| read `bytes` | `size`, `file_bytes` |
+| read `actual_modified` from `stale_write` | `actual_mtime` |
+| `filter_notes(sort="modified")` | `sort="mtime"` |
+| `graph_neighbors(path, direction="in")` | `backlinks(path)` |
+| `append_note(path, text, heading=, position=)` | `patch_note` ops `append`, `prepend`, `append_eof` |
+| `heading=` on section ops | `target=` |
+
+Each old name is counted (`write_guard.expected_mtime`, `filter_notes.sort_mtime`,
+`mcp.backlinks`, `patch_note.append_ops`, `patch_note.target_alias`), so the
+zero-deprecations week below now covers them, and `APO_STRICT_DEPRECATIONS=1`
+refuses them. Reading `mtime` from a reply cannot be counted: search your
+callers for it. Nested keys (search hits, `filter_notes` and `history` rows)
+keep their 0.45 names until 1.0.
+
 0.45 adds every new name and warns on every old one. 1.0 removes and flips.
 
 ### Before upgrading to 1.0
@@ -33,6 +63,8 @@ Breaking: 13 tools become 10.
 - **`set_field`** keeps a numeric or boolean field's type when sent a string.
 
 - **Added later (2026-12-16):** `edit_notes`, an all-or-nothing batch of `edit_note` changes (more tier, so `core` reaches it through `more_tools`). The surface is 11 tools. Host allow-lists that name tools need the new name.
+- **Cross-repo links (from 0.45.2):** `graph_neighbors` resolved GitHub-URL links into other vaults; on 1.0 use `query(vaults=[...])` over `links` (`status='foreign'`, `target_vault`, `target`). `target` is a path in the other vault only when that vault is in `vaults`; otherwise it is the lowercase link key without `.md`.
+- **Folder-scoped link fields follow moves:** `move_note` now rewrites `under:` / `folder_note:` ids, and refuses a move that takes the note out of the field's folder (`link_rewrite_failed`) instead of leaving the id dangling.
 - **`move_note(overwrite=true)`** now keeps the replaced note's history sidecar, merged with the moved note's. Tooling that expected the old sidecar to vanish should read the merged one.
 
 Deploy the vault CLI and `apo-remote` from the same release: both now call the 1.0 tools.

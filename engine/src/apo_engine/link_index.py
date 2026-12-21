@@ -12,7 +12,7 @@ try:
 except ImportError:
     _np = None
 
-from . import links, vaults
+from . import links, vault_remotes, vaults
 from .content import _known_vault_ids, note_catalog_json
 from .index_db import (
     _cached_conn_links_ready,
@@ -40,13 +40,19 @@ def _note_links(
     body = not (is_yaml_note(rel) or is_mmd_note(rel))
     if not body and not fm:
         return []
+    active = vaults.active()
+    from apo_engine.okf import contract as okf_contract
+
     return links.extract_links(
         rel,
         text,
         fm,
         link_fields=_link_fields_for(rel),
+        link_scopes=okf_contract.link_scopes_for(_links_contract(), rel),
         body=body,
         known_vaults=known_vaults,
+        remotes=vault_remotes.remote_map() or None,
+        self_vault=active.name if active is not None else None,
     )
 
 
@@ -67,10 +73,16 @@ def _link_fields_for(rel: str) -> tuple[tuple[str, str], ...]:
 
 
 def links_state() -> str:
-    """Extractor version + the contract's link-field fingerprint (stored in meta)."""
+    """Extractor version + link-field fingerprint (+ remote map, when any) — stored in meta.
+
+    A registry change that moves the GitHub remote → vault map re-extracts links
+    (no re-embed) on the next scan.
+    """
     from apo_engine.okf import contract as okf_contract
 
-    return f"{links.LINKS_SCHEMA_VERSION}:{okf_contract.link_fields_fingerprint(_links_contract())}"
+    state = f"{links.LINKS_SCHEMA_VERSION}:{okf_contract.link_fields_fingerprint(_links_contract())}"
+    remote_fp = vault_remotes.remote_map_fingerprint(vault_remotes.remote_map())
+    return f"{state}:{remote_fp}" if remote_fp else state
 
 
 def _insert_links(db: sqlite3.Connection, rel: str, rows: list[links.Link]) -> None:
@@ -78,10 +90,10 @@ def _insert_links(db: sqlite3.Connection, rel: str, rows: list[links.Link]) -> N
         return
     db.executemany(
         "INSERT INTO backlinks(source, target_key, target_stem, line, text, kind, mode, status, "
-        "target_vault, alias, heading) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        "target_vault, alias, heading, scope, scope_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (rel, r.target_key, r.target_stem, r.line, r.text, r.kind, r.mode, r.status,
-             r.target_vault, r.alias, r.heading)
+             r.target_vault, r.alias, r.heading, r.scope, r.scope_note)
             for r in rows
         ],
     )
@@ -94,7 +106,10 @@ def _link_keys_for_paths(db: sqlite3.Connection, paths: Iterable[str]) -> set[st
     for p in plist:
         k = links.link_key(p)
         keys.add(k)
-        keys.add(k.rsplit("/", 1)[-1])
+        parts = k.split("/")
+        keys.add(parts[-1])
+        if len(parts) > 1:
+            keys.add(parts[-2])  # folder note: a scoped ``<id>/<stem>`` link names the folder
     for i in range(0, len(plist), 400):
         chunk = plist[i : i + 400]
         qs = ",".join("?" * len(chunk))
@@ -161,7 +176,22 @@ def resolve_links(
                     WHEN {target} IS NOT NULL THEN 'resolved'
                     WHEN (SELECT COUNT(DISTINCT f.path) {name_match}) > 1 THEN 'ambiguous'
                     ELSE 'dangling' END
-            WHERE {where}""",
+            WHERE {where} AND b.mode != 'scoped'""",
+        params,
+    )
+    # Folder-scoped ids: a note under b.scope whose stem is the id, or <id>/<scope_note>.
+    scoped = (
+        "FROM files f WHERE substr(f.link_key, 1, length(b.scope)) = b.scope AND ("
+        "f.link_stem = b.target_key OR (b.scope_note IS NOT NULL AND f.link_stem = b.scope_note "
+        "AND substr('/' || f.link_key, -length('/' || b.target_key || '/' || b.scope_note)) "
+        "= '/' || b.target_key || '/' || b.scope_note))"
+    )
+    db.execute(
+        f"""UPDATE backlinks AS b SET
+                target_path = (SELECT CASE WHEN COUNT(DISTINCT f.path) = 1 THEN MIN(f.path) END {scoped}),
+                status = CASE (SELECT MIN(COUNT(DISTINCT f.path), 2) {scoped})
+                    WHEN 1 THEN 'resolved' WHEN 2 THEN 'ambiguous' ELSE 'dangling' END
+            WHERE {where} AND b.mode = 'scoped'""",
         params,
     )
 
@@ -228,6 +258,8 @@ _BACKLINKS_LINK_COLUMNS = (
     ("target_vault", "TEXT"),
     ("alias", "TEXT"),
     ("heading", "TEXT"),
+    ("scope", "TEXT"),
+    ("scope_note", "TEXT"),
 )
 
 
