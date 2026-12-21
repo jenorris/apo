@@ -121,3 +121,46 @@ def test_http_clients_are_keyed_by_caller_identity(tmp_path, monkeypatch):
     assert "repeat_of" not in a[1] and a[2]["repeat_of"] == 1, a
     assert "repeat_of" not in b[0], b  # bob's first read is not a repeat of alice's call
     assert b[1]["repeat_of"] == 1, b
+
+
+def test_query_repeat_is_caught_while_a_vault_lags(tmp_path, monkeypatch):
+    """index_lag.*.oldest_pending_s grows with the clock; it must not hide a repeated query."""
+    import json
+    import os
+    import time
+
+    from apo_engine import vaults
+
+    (tmp_path / "vault").mkdir()
+    cfg = tmp_path / "vaults.json"
+    cfg.write_text(json.dumps({"default": "t", "vaults": {"t": {
+        "root": str(tmp_path / "vault"), "index": str(tmp_path / "t.db")}}}), encoding="utf-8")
+    monkeypatch.setenv("APO_VAULTS", str(cfg))
+    vaults.invalidate_bindings_cache()
+    (tmp_path / "srv").mkdir()
+    mod = _server(tmp_path / "srv", monkeypatch)
+    from fastmcp import Client
+
+    async def run():
+        async with Client(mod.mcp) as c:
+            await c.call_tool("write_note", {"path": "areas/q.md", "content": "# Q\n"}, raise_on_error=False)
+            from apo_engine import indexing
+
+            _, binds = vaults.load_bindings(force=True)
+            with vaults.bind(binds["t"]):
+                indexing.index_vault(verbose=False)
+            lag = tmp_path / "vault" / "areas" / "lagging.md"
+            lag.parent.mkdir(parents=True, exist_ok=True)
+            lag.write_text("# Lagging\n", encoding="utf-8")
+            past = time.time() - 50
+            os.utime(lag, (past, past))
+            sql = {"sql": "SELECT path FROM notes ORDER BY path"}
+            a = await c.call_tool("query", sql, raise_on_error=False)
+            time.sleep(0.3)
+            b = await c.call_tool("query", sql, raise_on_error=False)
+        return a.structured_content, b.structured_content
+
+    first, again = asyncio.run(run())
+    lag = next(iter(first["index_lag"].values())) if isinstance(first.get("index_lag"), dict) else {}
+    assert lag.get("oldest_pending_s"), first  # the fixture really lags
+    assert again.get("repeat_of"), again

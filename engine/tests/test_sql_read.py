@@ -170,3 +170,44 @@ def test_milestones_parse_with_libyaml(bakeoff, monkeypatch):
     monkeypatch.setattr(yaml, "load", lambda s, Loader: calls.append(Loader) or real(s, Loader=Loader))
     assert _q("SELECT count(*) FROM milestones")["ok"]
     assert calls and set(calls) == {hs._Loader}
+
+
+@pytest.fixture(scope="module")
+def _family(tmp_path_factory):
+    import os
+
+    import harness
+    from apo_engine import core, embeddings, vaults
+
+    saved_env, saved = dict(os.environ), (embeddings.embed, embeddings.query_embed)
+    root = tmp_path_factory.mktemp("sqlfamily")
+    try:
+        harness.setup(root, "family")
+        cfg = os.environ["APO_VAULTS"]
+    finally:
+        os.environ.clear()
+        os.environ.update(saved_env)
+        embeddings.embed, embeddings.query_embed = saved
+        core.writer_close()
+        core.reader_close()
+    yield cfg
+    vaults.invalidate_bindings_cache()
+
+
+def test_zero_rows_hint_names_the_view_it_read(_family, monkeypatch):
+    """f_snow_cause: a milestones.cause miss must not say the value is 'in use' there."""
+    from apo_engine import vaults
+
+    monkeypatch.setenv("APO_VAULTS", _family)
+    vaults.invalidate_bindings_cache()
+    r = _q("SELECT path FROM milestones WHERE cause = 'Snow Day 2026-12-10'")
+    assert r["rows"] == [] and "notes.cause: " in r["hint"] and "Snow Day 2026-12-10" in r["hint"], r
+    assert "milestones.field: " in _q("SELECT path FROM milestones WHERE field = 'nope'")["hint"]
+    assert _q("SELECT path FROM notes WHERE cause = 'Snow Day 2026-12-10'")["rows"]  # where the hint points
+
+
+def test_blobs_and_oversized_values_refuse_cleanly(bakeoff):
+    r = _q("SELECT randomblob(16) AS b")
+    assert r["ok"] and r["rows"] == [["<blob 16 bytes>"]], r
+    big = _q("SELECT length(randomblob(1000000000))")
+    assert big["ok"] is False and big["error"] == "sql_error" and "too big" in big["message"], big

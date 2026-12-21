@@ -95,6 +95,9 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
 
 ### Fixed
 
+- **Repeat tagging works while a vault lags.** The repeat-call hash ignored only top-level `ms`, so `index_lag.<vault>.oldest_pending_s`, which grows with the clock, made every repeated `query` look new whenever a note waited for the indexer. Clock fields are now ignored at any depth. The bench missed this because its fixtures pin mtimes in the future.
+- **`query` 0-row `hint` reads the view you queried.** It always listed `notes` frontmatter values, so a `milestones WHERE cause='Snow Day…'` miss said the value was "in use", and Qwen4 re-ran the query 10 times (`f_snow_cause`). The hint now takes values from the queried view (`milestones.cause: …`), or points at `notes.<col>` when that view lacks or leaves the column empty.
+- **`query` refuses oversized values and renders blobs.** `SELECT randomblob(16)` broke reply serialization (an exception instead of `{ok:false}`), and `randomblob(1e9)` allocated 1 GB. Blob cells are now `<blob N bytes>`, and the caller's statement runs under `SQLITE_LIMIT_LENGTH` of 4 MB (`sql_error`: string or blob too big).
 - **`edit_notes`: one note, two spellings (L3, security review).** Duplicate detection keyed on the
   typed path, so `n/a.md` and `./n/a.md` (or a case alias or symlink) both passed, both computed from
   the same text, and the later write dropped the earlier. Items are keyed on the resolved file

@@ -623,26 +623,41 @@ def _setup_views(db: sqlite3.Connection, names: list[str], cols: dict[str, set[s
     return set(VIEWS)
 
 
+VALUE_MAX = 4_000_000  # bytes: SQLITE_LIMIT_LENGTH for the caller's statement (notes are filled before it)
+
 _CMP = re.compile(r"""(?:\b\w+\.)?"?([A-Za-z_]\w*)"?\s*(?:=|LIKE|IN)\s*\(?\s*'""", re.I)
 
 
+_FROM = re.compile(r"\b(?:from|join)\s+\"?([A-Za-z_]\w*)", re.I)
+
+
 def _zero_row_hint(db: sqlite3.Connection, sql: str, names: list[str], alias: str) -> str | None:
-    """0 rows: show the values the compared frontmatter columns really hold (at most 3 columns, 8 values)."""
-    cols = {c.lower() for c in _fm_keys(db, len(names), alias)} | {"okf_type"}
-    seen: list[str] = []
+    """0 rows: show the values the compared columns really hold (at most 3 columns, 8 values).
+
+    Values come from the view the query reads, labeled ``view.col`` when that is not ``notes``.
+    A column the view lacks or leaves empty falls back to notes frontmatter, labeled ``notes.col``,
+    so a ``milestones.cause`` miss points at ``notes.cause`` instead of claiming the value is in use."""
+    views = [v for v in dict.fromkeys(m.group(1).lower() for m in _FROM.finditer(sql)) if v in VIEWS and v != "fts"]
+    others = [v for v in views if v != "notes"]
+    fm = {c.lower() for c in _fm_keys(db, len(names), alias)} | {"okf_type"}
+    cols: list[str] = []
     for m in _CMP.finditer(sql):
-        c = m.group(1)
-        if c.lower() in cols and c.lower() not in (x.lower() for x in seen):
-            seen.append(c)
+        if m.group(1).lower() not in (x.lower() for x in cols):
+            cols.append(m.group(1))
     parts = []
-    for c in seen[:3]:
-        try:
-            vals = [str(v)[:40] for (v,) in db.execute(
-                f'SELECT "{c}" FROM notes WHERE "{c}" IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC LIMIT 8')]
-        except sqlite3.DatabaseError:
-            continue
-        if vals:
-            parts.append(f"{c}: " + ", ".join(vals))
+    for c in cols:
+        if len(parts) == 3:
+            break
+        srcs = [v for v in others if c.lower() in VIEWS[v]] + (["notes"] if c.lower() in fm else [])
+        for src in srcs:  # the queried view first; notes frontmatter when that view holds nothing
+            try:
+                vals = [str(v)[:40] for (v,) in db.execute(
+                    f'SELECT "{c}" FROM {src} WHERE "{c}" IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC LIMIT 8')]
+            except sqlite3.DatabaseError:
+                continue
+            if vals:
+                parts.append(f"{src + '.' if others else ''}{c}: " + ", ".join(vals))
+                break
     return ("0 rows. Values in use: " + "; ".join(parts)) if parts else None
 
 
@@ -713,6 +728,7 @@ def query(
 
         guard = _Guard(temp, {f"{alias}{i}" for i in range(len(names))})
         db.set_authorizer(guard)
+        db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, VALUE_MAX)  # randomblob(1e9) / huge printf: refuse, don't allocate
         db.set_progress_handler(lambda: 1 if time.perf_counter() > deadline else 0, 2000)
         try:
             cur = db.execute(text)
@@ -738,7 +754,9 @@ def query(
         for r in rows:
             row = []
             for v, cap_c in zip(r, caps):
-                if isinstance(v, str) and len(v) > cap_c:
+                if isinstance(v, (bytes, memoryview)):
+                    v = f"<blob {len(v)} bytes>"  # not JSON-serializable; no view holds blobs
+                elif isinstance(v, str) and len(v) > cap_c:
                     v, cut = v[:cap_c] + "…", True
                 row.append(v)
             out_rows.append(row)

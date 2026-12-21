@@ -35,7 +35,7 @@ READ_ONLY_TOOLS = frozenset({"query", "read_note", "search_notes"})
 MAX_CALLS = 64
 MAX_SESSIONS = 256
 TIP = "same call and result as call {n}; answer from what you have"
-_VOLATILE = {"ms"}
+_VOLATILE = {"ms", "oldest_pending_s"}  # clock-derived: differ call to call at any depth
 _SCOPE_CLAIMS = ("apo_vaults", "apo_default_vault", "apo_read_only_vaults")
 _HTTP_TRANSPORTS = frozenset({"sse", "streamable-http", "http"})  # timing fields differ call to call
 
@@ -44,8 +44,16 @@ def _canonical(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str, ensure_ascii=False)
 
 
+def _stable(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {k: _stable(v) for k, v in obj.items() if k not in _VOLATILE and not str(k).endswith("_ms")}
+    if isinstance(obj, list):
+        return [_stable(v) for v in obj]
+    return obj
+
+
 def _result_hash(reply: dict[str, Any]) -> str:
-    stable = {k: v for k, v in reply.items() if k not in _VOLATILE and not k.endswith("_ms")}
+    stable = _stable(reply)
     return hashlib.blake2b(_canonical(stable).encode("utf-8"), digest_size=12).hexdigest()
 
 
