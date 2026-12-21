@@ -55,6 +55,27 @@ path_rules:
   again. Meta `links_schema_version` stores
   the extractor version plus a fingerprint of the declarations.
 
+### Folder-scoped ids
+
+Some corpora relate notes by a bare id that is unique only inside one folder:
+`app_ids: [billing]` means the app note under `apps/`, not a repo note under
+`context/` with the same stem. Add `under` to scope a link field to a folder,
+and `folder_note` when a folder note has a fixed stem:
+
+```yaml
+link_fields:
+  - {key: app_ids,   kind: app,   under: apps/}
+  - {key: track_ids, kind: track, under: tracks/, folder_note: track}
+```
+
+A plain id in a scoped field resolves to the one note under `under` whose stem
+is the id (any depth, so `apps/billing/billing.md` is the folder note for
+`billing`), or to `<id>/<folder_note>` (`tracks/t1/track.md` for `t1`). Two
+candidates make the link `ambiguous`; none makes it `dangling`. `[[wikilink]]`,
+path and URL values in a scoped field resolve as usual. A malformed `under` or
+`folder_note` is reported by `vault(contracts)` / `vault(lint)` and the scope is
+dropped. Contracts without scopes keep their link fingerprint.
+
 ## Status
 
 | `status` | Meaning |

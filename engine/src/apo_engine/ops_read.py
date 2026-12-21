@@ -15,6 +15,7 @@ from apo_engine import (
     core,
     git_catalog,
     git_contract,
+    link_index,
     links,
     note_lint,
     search_contract,
@@ -1065,9 +1066,93 @@ def _unresolved_node(row: dict[str, Any]) -> str:
     key = row["target_key"]
     if row["status"] == "external":
         return key
+    note = key if key.endswith(links.NOTE_SUFFIXES) else f"{key}.md"
     if row["status"] == "foreign" and row.get("target_vault"):
-        return f"{row['target_vault']}:{key}"
-    return key if key.endswith(links.NOTE_SUFFIXES) else f"{key}.md"
+        return f"{row['target_vault']}:{note}"
+    return note
+
+
+def _foreign_bindings(home: str) -> dict[str, vaults.VaultBinding]:
+    """Other registered vaults with an index on disk, by lowercase id (never creates an index)."""
+    try:
+        _default, bindings = vaults.load_bindings()
+    except (OSError, ValueError):
+        return {}
+    out: dict[str, vaults.VaultBinding] = {}
+    for name, ob in bindings.items():
+        if name == home:
+            continue
+        try:
+            if ob.resolved().index.is_file():
+                out[name.lower()] = ob
+        except OSError:
+            continue
+    return out
+
+
+def _resolve_foreign(ob: vaults.VaultBinding, key: str, cache: dict) -> tuple[str | None, str]:
+    """Resolve a foreign ``target_key`` in vault ``ob``: exact path, else unique stem/title."""
+    ck = (ob.name, key)
+    if ck in cache:
+        return cache[ck]
+    with vaults.bind(ob):
+        db = core.reader_connect()
+        if not core.links_ready(db):
+            res: tuple[str | None, str] = (None, "dangling")
+        else:
+            row = db.execute("SELECT MIN(path) FROM files WHERE link_key = ?", (key,)).fetchone()
+            if row and row[0]:
+                res = (row[0], "resolved")
+            elif "/" in key:
+                res = (None, "dangling")
+            else:
+                found = [r[0] for r in db.execute(
+                    "SELECT DISTINCT path FROM files WHERE link_stem = ? OR link_title = ? LIMIT 2",
+                    (key, key),
+                )]
+                res = (found[0], "resolved") if len(found) == 1 else (
+                    (None, "ambiguous") if found else (None, "dangling"))
+    cache[ck] = res
+    return res
+
+
+def _inbound_keys(node: str) -> list[str]:
+    """Keys another vault's foreign rows may use for ``node``: path, plus stem/title when unique here."""
+    key = links.link_key(node)
+    keys = {key}
+    db = core.reader_connect()
+    if not core.links_ready(db):
+        return sorted(keys)
+    names = {key.rsplit("/", 1)[-1]}
+    title = core.frontmatter_field(node, "title")
+    if isinstance(title, str) and title.strip():
+        names.add(title.strip().translate(links._ASCII_LOWER))
+    for name in names:
+        n = db.execute(
+            "SELECT COUNT(DISTINCT path) FROM files WHERE link_stem = ? OR link_title = ?", (name, name)
+        ).fetchone()[0]
+        if n == 1:
+            keys.add(name)
+    return sorted(keys)
+
+
+def _foreign_inbound(
+    ob: vaults.VaultBinding, home: str, keys: list[str], kinds: list[str], limit: int
+) -> list[dict[str, Any]]:
+    """Rows in vault ``ob`` that link into ``home`` with one of ``keys`` (read-only)."""
+    with vaults.bind(ob):
+        db = core.reader_connect()
+        if not core.links_ready(db) or not keys:
+            return []
+        params: list[Any] = [home.lower(), *keys]
+        sql = (
+            f"SELECT {link_index._LINK_COLS} FROM backlinks WHERE status = 'foreign' "
+            f"AND target_vault = ? AND target_key IN ({','.join('?' * len(keys))})"
+        )
+        sql += link_index._kinds_sql(kinds, params)
+        sql += " ORDER BY source, line LIMIT ?"
+        params.append(limit)
+        return [link_index._link_row(r) for r in db.execute(sql, params).fetchall()]
 
 
 def graph_neighbors(
@@ -1080,7 +1165,12 @@ def graph_neighbors(
     vault: str = "",
     kinds: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Index-backed link graph: inbound and/or outbound typed links (``kinds`` filters)."""
+    """Index-backed link graph: inbound and/or outbound typed links (``kinds`` filters).
+
+    Cross-vault: ``foreign`` outlinks resolve in the target vault's index, and inbound
+    links from every other registered index fan in (read-only). Notes in another vault
+    are reported as ``vault:path`` and are not traversed further.
+    """
     direction = (direction or "both").strip().lower()
     if direction not in {"in", "out", "both"}:
         return _err(error="bad_request", message="direction must be in|out|both")
@@ -1111,7 +1201,13 @@ def graph_neighbors(
     frontier: set[str] = {rel_md}
     visited: set[str] = set()
 
-    def _edge(src: str, dst: str, way: str, hop: int, row: dict[str, Any]) -> None:
+    foreign = _foreign_bindings(b.name)
+    resolve_cache: dict = {}
+
+    def _edge(
+        src: str, dst: str, way: str, hop: int, row: dict[str, Any], *,
+        status: str | None = None, q_from: str | None = None, q_to: str | None = None,
+    ) -> None:
         edges.append(
             {
                 "from": src,
@@ -1119,11 +1215,11 @@ def graph_neighbors(
                 "direction": way,
                 "hop": hop,
                 "kind": row["kind"],
-                "status": row["status"],
+                "status": status or row["status"],
                 "line": row["line"],
                 "text": row["text"],
-                "qualified_from": _qualified_path(b.name, src),
-                "qualified_to": _qualified_path(b.name, dst),
+                "qualified_from": q_from or _qualified_path(b.name, src),
+                "qualified_to": q_to or _qualified_path(b.name, dst),
             }
         )
 
@@ -1151,9 +1247,32 @@ def graph_neighbors(
                         seen_nodes.add(src)
                         if hop + 1 < depth:
                             next_frontier.add(src)
+                    if foreign:
+                        keys = _inbound_keys(node)
+                        for oname, ob in sorted(foreign.items()):
+                            for row in _foreign_inbound(ob, b.name, keys, kind_filter, limit * 2):
+                                src = f"{ob.name}:{row['source']}"
+                                edge_key = (src, "in", node, row["kind"])
+                                if edge_key in seen_edges:
+                                    continue
+                                seen_edges.add(edge_key)
+                                _edge(src, node, "in", hop + 1, row, status="resolved", q_from=src)
+                                seen_nodes.add(src)
 
                 if direction in {"out", "both"}:
                     for row in core.list_links(source=node, kinds=kind_filter, limit=limit * 2):
+                        ob = foreign.get((row.get("target_vault") or "").lower()) \
+                            if row["status"] == "foreign" else None
+                        if ob is not None:
+                            tpath, status = _resolve_foreign(ob, row["target_key"], resolve_cache)
+                            tgt = f"{ob.name}:{tpath}" if tpath else _unresolved_node(row)
+                            edge_key = (node, "out", tgt, row["kind"])
+                            if edge_key in seen_edges:
+                                continue
+                            seen_edges.add(edge_key)
+                            _edge(node, tgt, "out", hop + 1, row, status=status, q_to=tgt)
+                            seen_nodes.add(tgt)
+                            continue
                         tgt = row["target_path"] or _unresolved_node(row)
                         edge_key = (node, "out", tgt, row["kind"])
                         if edge_key in seen_edges:
