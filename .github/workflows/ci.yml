@@ -21,6 +21,8 @@ jobs:
 
   test:
     runs-on: ${{ matrix.os }}
+    # macOS arm64 hosted runners are often unavailable (job "not acquired by Runner"); keep them informational.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
