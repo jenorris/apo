@@ -6,6 +6,8 @@ See docs/library-scribe.md.
 
 from __future__ import annotations
 
+from apo_engine.okf import frontmatter as okf_frontmatter
+
 import re
 import threading
 import time
@@ -14,7 +16,7 @@ from pathlib import Path
 from typing import Any, Iterable, Literal
 
 from . import vaults as vault_reg
-from .atomic_io import atomic_write_text
+from .atomic_io import rewrite_note_locked
 from .links import split_wikilink
 
 Remediation = Literal["auto", "llm", "human"]
@@ -749,9 +751,7 @@ def apply_auto_fixes(
 
 def _parse_fm_scalars(content: str, rel: str) -> dict[str, Any]:
     try:
-        from . import okf as apo_okf
-
-        return apo_okf._parse_scalars(content, rel)  # noqa: SLF001
+        return okf_frontmatter._parse_scalars(content, rel)  # noqa: SLF001
     except Exception:
         return {}
 
@@ -981,11 +981,9 @@ def resolve_foreign_wikilink(
         return None
     if foreign_idx_cache is None:
         foreign_idx_cache = {}
-    key = raw_target.replace("\\", "/").strip().lower()
-    is_system = key.startswith("system/")
+    # Only a match in exactly one sibling vault counts, so search order cannot
+    # change the answer (a hard-coded operator vault used to be tried first).
     vault_ids = sorted(vault_roots.keys())
-    if is_system and "atlas" in vault_roots and "atlas" != current_vault:
-        vault_ids = ["atlas"] + [v for v in vault_ids if v != "atlas"]
     matches: list[tuple[str, str]] = []
     for vid in vault_ids:
         if vid == current_vault:
@@ -1468,6 +1466,7 @@ def lint_folder(
         except Exception:
             vault_roots = None
     all_flaws: list[dict[str, Any]] = []
+    skipped_busy: list[str] = []
     paths: list[Path] = []
     for pat in ("*.md", "*.yaml", "*.yml"):
         paths.extend(sorted(base.rglob(pat)))
@@ -1501,8 +1500,17 @@ def lint_folder(
             auto_fix=fix,
         )
         if fix and new_content != content:
+            def _refix(fresh: str, rel: str = rel) -> str:
+                return lint_note(
+                    fresh, path=rel, vault_root=vault_root, vault=vault_name,
+                    include_links=include_links, include_usage=True, include_format=True,
+                    wiki_index=wiki_index, vault_roots=vault_roots,
+                    foreign_idx_cache=foreign_idx_cache, known_skills=known_skills, auto_fix=True,
+                )[0]
+
             try:
-                atomic_write_text(p, new_content)
+                if rewrite_note_locked(p, content, new_content, _refix) == "busy":
+                    skipped_busy.append(rel)
             except OSError:
                 pass
         all_flaws.extend(note_flaws)
@@ -1527,6 +1535,8 @@ def lint_folder(
         "folder": folder_n,
         "source": "note_lint",
     }
+    if skipped_busy:  # an agent held the note past APO_NOTE_LOCK_WAIT_S; re-run to fix it
+        out["skipped_busy"] = skipped_busy
     return out
 
 

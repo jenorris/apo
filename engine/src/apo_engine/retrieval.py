@@ -21,12 +21,13 @@ try:
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
+from . import config, ref_catalog, rerank, table_markdown, vaults
 from . import ranking, search_recency
 from .content import _FM_KEY_SAFE
-from .embeddings import query_embed
-from .index_db import RRF_K, _collapse_part_hits, _scoped_vector_hits, reader_connect
-from .index_models import Hit, IndexStats, QueueStats
+from . import embeddings
+from . import index_db
+from .index_db import RRF_K, PendingChunk, _collapse_part_hits, _scoped_vector_hits
+from .index_models import Hit
 
 def fts_query(query: str) -> str | None:
     terms = [term for term in re.findall(r"\w+", query.lower()) if len(term) > 1][
@@ -523,7 +524,7 @@ def search_lex_only(
     Building block for typed query-expansion routing (:func:`search_expanded`): a
     ``lex`` sub-query should hit FTS only, not contaminate the vector pool.
     """
-    db = reader_connect()
+    db = index_db.reader_connect()
     folder_prefix = folder.replace("\\", "/").strip("/")
     excl_prefixes, excl_globs = _compile_excludes(exclude)
     match = fts_query(query)
@@ -585,7 +586,7 @@ def search_vector_only(
     Building block for typed query-expansion routing (:func:`search_expanded`): a
     ``vec``/``hyde`` sub-query should hit the vector index only.
     """
-    db = reader_connect()
+    db = index_db.reader_connect()
     folder_prefix = folder.replace("\\", "/").strip("/")
     excl_prefixes, excl_globs = _compile_excludes(exclude)
     total_chunks = 0 if folder_prefix else int(db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0] or 0)
@@ -741,7 +742,7 @@ def search_expanded(
         queries = expand_query(query, intent=intent)
     folder_prefix = folder.replace("\\", "/").strip("/")
     excl_prefixes, excl_globs = _compile_excludes(exclude)
-    db = reader_connect()
+    db = index_db.reader_connect()
     total_chunks = 0 if folder_prefix else int(db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0] or 0)
     pool_n, _ = _hybrid_candidate_pools(
         k,
@@ -765,7 +766,7 @@ def search_expanded(
             and qtext not in embed_futs
         ):
             # Own context copy per task: the active-vault binding is a ContextVar.
-            embed_futs[qtext] = _search_pool.submit(copy_context().run, query_embed, qtext)
+            embed_futs[qtext] = _search_pool.submit(copy_context().run, embeddings.query_embed, qtext)
     for sq in queries[:10]:
         qtype = str(sq.get("type") or "lex").strip().lower()
         qtext = str(sq.get("query") or "").strip()
@@ -965,7 +966,7 @@ def search(
                 explain=explain,
             )
         )[0]
-    db = reader_connect()
+    db = index_db.reader_connect()
     if db.execute("SELECT value FROM meta WHERE key='dim'").fetchone() is None:
         raise SystemExit("Index is empty — run `apo-engine index` first.")
 
@@ -984,7 +985,7 @@ def search(
     match: str | None = None
 
     # Overlap query embed with FTS on the shared pool (no per-call executor churn).
-    embed_fut = _search_pool.submit(query_embed, query)
+    embed_fut = _search_pool.submit(embeddings.query_embed, query)
     if hybrid:
         fts_ready = db.execute("SELECT value FROM meta WHERE key='fts_ready'").fetchone()
         if fts_ready and fts_ready[0] == "1":
@@ -1579,7 +1580,7 @@ def filter_notes(
     blob just to page ``limit`` rows. Frontmatter ``sort`` uses SQL ``json_extract``
     ordering on the pushdown path, or Python sort after match on the complex path.
     """
-    db = reader_connect()
+    db = index_db.reader_connect()
     return _filter_notes_from_table(
         db,
         "files",
@@ -1686,7 +1687,7 @@ def search_at_ref(
 
 def recent_notes(limit: int = 10, folder: str = "") -> list[tuple[str, float]]:
     """(path, mtime) for the most recently modified notes, index-backed — no per-file stat()."""
-    db = reader_connect()
+    db = index_db.reader_connect()
     folder_prefix = folder.replace("\\", "/").strip("/")
     if folder_prefix:
         rows = db.execute(
@@ -1727,7 +1728,7 @@ def recent_notes_preview(
     chars = max(1, min(int(preview_chars), 2000))
     heading_key = (heading or "").strip() or None
 
-    db = reader_connect()
+    db = index_db.reader_connect()
     folder_prefix = folder.replace("\\", "/").strip("/")
     where: list[str] = []
     params: list[Any] = []
@@ -1836,7 +1837,7 @@ def frontmatter_field(rel_path: str, field: str) -> Any:
     from apo_engine.note_format import ensure_indexed_path
 
     rel = ensure_indexed_path(rel_path)
-    db = reader_connect()
+    db = index_db.reader_connect()
     row = db.execute("SELECT frontmatter FROM files WHERE path=?", (rel,)).fetchone()
     if not row or row[0] is None:
         return None
@@ -1845,5 +1846,3 @@ def frontmatter_field(rel_path: str, field: str) -> Any:
     except json.JSONDecodeError:
         return None
     return fm.get(field) if isinstance(fm, dict) else None
-
-__owned__ = ['fts_query', 'escape_like', '_search_pool', '_hybrid_candidate_pools', '_search_degraded', '_search_rerank', 'last_search_degraded', 'last_search_rerank', '_loose_eq', '_loose_cmp', '_match_condition', '_match_where_clause', '_compile_excludes', '_path_excluded', '_sql_path_prefix_excludes', '_SEP_ROW_RE', '_MD_LINK_RE', '_MD_BOLD_RE', '_MD_ITALIC_RE', '_MD_HEADING_RE', '_MD_LIST_RE', '_MD_QUOTE_RE', '_BLANK_RUN_RE', '_WS_RE', '_FTS_SNIPPET_MAX_TOKENS', '_collapse_full_tables', '_strip_markdown_decoration', '_truncate_word_boundary', '_fts_snippet_excerpt', '_SNIPPET_PASSTHROUGH_KINDS', '_fts_snippet_excerpts', '_batched_excerpts', '_index_text_for_embedding', '_pending_chunk_kind', '_pending_index_text', '_build_snippet', '_hits_for_ids', 'search_lex_only', 'search_vector_only', '_EXPAND_LINE_RE', '_parse_qmd_expansion', 'expand_query', 'search_expanded', '_search_lex_boosted', 'search', '_sql_pushdown_predicates', '_NUMERIC_STR_CHARS', '_PREFILTER_IN_MAX', '_fm_str_eq_prefilter', '_fm_op_prefilter', '_fm_prefilter_predicates', '_loads_frontmatter', '_sql_json_scalar', '_normalize_filter_sort', '_filter_notes_cmp', '_filter_notes_from_table', 'filter_notes', 'filter_notes_at_ref', 'search_at_ref', 'recent_notes', 'recent_notes_preview', 'frontmatter_field']

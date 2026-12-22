@@ -2,45 +2,23 @@
 
 from __future__ import annotations
 
-import fnmatch
-import hashlib
-import heapq
 import json
-import logging
-import os
-import re
 import sqlite3
-import struct
-import threading
-import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
-from dataclasses import dataclass, field
-from functools import cmp_to_key
-from itertools import islice
-from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable
 
-import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
+from . import links, vault_remotes, vaults
 from .content import _known_vault_ids, note_catalog_json
 from .index_db import (
     _cached_conn_links_ready,
     _set_cached_conn_links_ready,
-    reader_connect,
-    writer_connect,
 )
-from .index_models import Hit, IndexStats, QueueStats
+from . import index_db
 
 def _note_links(
     rel: str,
@@ -62,13 +40,19 @@ def _note_links(
     body = not (is_yaml_note(rel) or is_mmd_note(rel))
     if not body and not fm:
         return []
+    active = vaults.active()
+    from apo_engine.okf import contract as okf_contract
+
     return links.extract_links(
         rel,
         text,
         fm,
         link_fields=_link_fields_for(rel),
+        link_scopes=okf_contract.link_scopes_for(_links_contract(), rel),
         body=body,
         known_vaults=known_vaults,
+        remotes=vault_remotes.remote_map() or None,
+        self_vault=active.name if active is not None else None,
     )
 
 
@@ -89,10 +73,16 @@ def _link_fields_for(rel: str) -> tuple[tuple[str, str], ...]:
 
 
 def links_state() -> str:
-    """Extractor version + the contract's link-field fingerprint (stored in meta)."""
+    """Extractor version + link-field fingerprint (+ remote map, when any) — stored in meta.
+
+    A registry change that moves the GitHub remote → vault map re-extracts links
+    (no re-embed) on the next scan.
+    """
     from apo_engine.okf import contract as okf_contract
 
-    return f"{links.LINKS_SCHEMA_VERSION}:{okf_contract.link_fields_fingerprint(_links_contract())}"
+    state = f"{links.LINKS_SCHEMA_VERSION}:{okf_contract.link_fields_fingerprint(_links_contract())}"
+    remote_fp = vault_remotes.remote_map_fingerprint(vault_remotes.remote_map())
+    return f"{state}:{remote_fp}" if remote_fp else state
 
 
 def _insert_links(db: sqlite3.Connection, rel: str, rows: list[links.Link]) -> None:
@@ -100,10 +90,10 @@ def _insert_links(db: sqlite3.Connection, rel: str, rows: list[links.Link]) -> N
         return
     db.executemany(
         "INSERT INTO backlinks(source, target_key, target_stem, line, text, kind, mode, status, "
-        "target_vault, alias, heading) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        "target_vault, alias, heading, scope, scope_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [
             (rel, r.target_key, r.target_stem, r.line, r.text, r.kind, r.mode, r.status,
-             r.target_vault, r.alias, r.heading)
+             r.target_vault, r.alias, r.heading, r.scope, r.scope_note)
             for r in rows
         ],
     )
@@ -116,7 +106,10 @@ def _link_keys_for_paths(db: sqlite3.Connection, paths: Iterable[str]) -> set[st
     for p in plist:
         k = links.link_key(p)
         keys.add(k)
-        keys.add(k.rsplit("/", 1)[-1])
+        parts = k.split("/")
+        keys.add(parts[-1])
+        if len(parts) > 1:
+            keys.add(parts[-2])  # folder note: a scoped ``<id>/<stem>`` link names the folder
     for i in range(0, len(plist), 400):
         chunk = plist[i : i + 400]
         qs = ",".join("?" * len(chunk))
@@ -183,7 +176,22 @@ def resolve_links(
                     WHEN {target} IS NOT NULL THEN 'resolved'
                     WHEN (SELECT COUNT(DISTINCT f.path) {name_match}) > 1 THEN 'ambiguous'
                     ELSE 'dangling' END
-            WHERE {where}""",
+            WHERE {where} AND b.mode != 'scoped'""",
+        params,
+    )
+    # Folder-scoped ids: a note under b.scope whose stem is the id, or <id>/<scope_note>.
+    scoped = (
+        "FROM files f WHERE substr(f.link_key, 1, length(b.scope)) = b.scope AND ("
+        "f.link_stem = b.target_key OR (b.scope_note IS NOT NULL AND f.link_stem = b.scope_note "
+        "AND substr('/' || f.link_key, -length('/' || b.target_key || '/' || b.scope_note)) "
+        "= '/' || b.target_key || '/' || b.scope_note))"
+    )
+    db.execute(
+        f"""UPDATE backlinks AS b SET
+                target_path = (SELECT CASE WHEN COUNT(DISTINCT f.path) = 1 THEN MIN(f.path) END {scoped}),
+                status = CASE (SELECT MIN(COUNT(DISTINCT f.path), 2) {scoped})
+                    WHEN 1 THEN 'resolved' WHEN 2 THEN 'ambiguous' ELSE 'dangling' END
+            WHERE {where} AND b.mode = 'scoped'""",
         params,
     )
 
@@ -209,7 +217,7 @@ def backfill_links(*, verbose: bool = False) -> int:
     Returns the number of notes re-extracted.
     """
     root = vaults.notes_root()
-    db = writer_connect()
+    db = index_db.writer_connect()
     known_vaults = _known_vault_ids()
     rels = [r[0] for r in db.execute("SELECT path FROM files")]
     done = 0
@@ -250,6 +258,8 @@ _BACKLINKS_LINK_COLUMNS = (
     ("target_vault", "TEXT"),
     ("alias", "TEXT"),
     ("heading", "TEXT"),
+    ("scope", "TEXT"),
+    ("scope_note", "TEXT"),
 )
 
 
@@ -392,7 +402,7 @@ def list_links(
     rows never match — a ``[[stem]]`` shared by two notes belongs to neither.
     On an index without the typed-link schema, falls back to wiki-link key matching.
     """
-    db = reader_connect()
+    db = index_db.reader_connect()
     built = _links_sql(
         links_ready(db),
         source=source,
@@ -414,7 +424,7 @@ def list_links_many(queries: list[dict[str, Any]]) -> list[list[dict[str, Any]]]
     Returns one row list per query, in order, each identical to what ``list_links`` would
     return for it (every query keeps its own ORDER BY / LIMIT inside a subselect).
     """
-    db = reader_connect()
+    db = index_db.reader_connect()
     typed = links_ready(db)
     parts: list[str] = []
     params: list[Any] = []
@@ -439,7 +449,7 @@ def graph_snapshot(kinds: Iterable[str] | None = None) -> tuple[list[tuple], lis
     Notes: (path, frontmatter JSON). Edges, aggregated per (source, target, kind):
     (source, target_path, target_key, kind, status, target_vault, count).
     """
-    db = reader_connect()
+    db = index_db.reader_connect()
     notes = db.execute("SELECT path, frontmatter FROM files ORDER BY path").fetchall()
     if not links_ready(db):
         return notes, []
@@ -497,7 +507,7 @@ def resolve_target_paths(target_keys: set[str], *, limit: int = 5) -> list[str]:
     keys = sorted(k for k in target_keys if k)
     if not keys:
         return []
-    db = reader_connect()
+    db = index_db.reader_connect()
     if not links_ready(db):
         return []
     kq = ",".join("?" * len(keys))
@@ -516,5 +526,3 @@ def resolve_target_paths(target_keys: set[str], *, limit: int = 5) -> list[str]:
         [*keys, limit],
     ).fetchall()
     return [r[0] for r in rows]
-
-__owned__ = ['links_ready', 'resolve_target_paths', 'list_links', 'list_backlinks', '_note_links', '_links_contract', '_link_fields_for', 'links_state', '_insert_links', '_link_keys_for_paths', '_RESOLVE_SCOPED_MAX_PARAMS', 'resolve_links', 'links_backfill_needed', '_mark_links_current', 'backfill_links', '_FILES_LINK_KEY_SQL', '_FILES_LINK_COLUMNS', '_BACKLINKS_LINK_COLUMNS', '_ensure_link_columns', '_LINK_COLS', '_link_row', '_kinds_sql', '_links_sql', 'list_links_many', 'graph_snapshot', 'list_outlinks']

@@ -2,67 +2,41 @@
 
 from __future__ import annotations
 
-import fnmatch
-import hashlib
-import heapq
 import json
-import logging
-import os
-import re
 import sqlite3
-import struct
-import threading
 import time
-import urllib.error
-import urllib.request
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar
 from dataclasses import dataclass, field
-from functools import cmp_to_key
 from itertools import islice
 from pathlib import Path
-from typing import Any, Iterable, Iterator
 
-import sqlite_vec
-import yaml
 
 try:
     import numpy as _np
 except ImportError:
     _np = None
 
-from . import config, links, oversize, ref_catalog, rerank, table_markdown, vaults
-from .index_models import Hit, IndexStats, QueueStats
+from . import config, links, vaults
+from .index_models import IndexStats, QueueStats
 from .note_format import has_blocked_dot_segment
 
-from . import content, chunking, embeddings, index_db, link_index, retrieval
-from . import ranking
+from . import embeddings, index_db
 from .chunking import _markdown_chunk_rows, _mmd_chunk_rows, compute_chunk_id
 from .content import _known_vault_ids, note_catalog_json
-from .content import compile_ignore as _compile_ignore
 from .content import content_hash as _content_hash
 from .content import file_hash as _file_hash
 from .content import is_ignored as _is_ignored
-from .embeddings import _embed_commit_batch, embed
+from .embeddings import _embed_commit_batch
 from .index_db import (
+    PendingChunk,
     _deserialize_vec,
     delete_vec_rows,
-    _embed_and_store_pending,
     _embed_retry_backoff_active,
     _finalize_index_writes,
     _hash_algo_ready,
-    _index_key,
-    _insert_pending_chunks,
     _is_embed_quarantined,
     _iter_notes,
-    _load_ignore,
     _record_embed_drops,
     _schema_ready,
-    _vectors_by_content_hash,
-    writer_close,
-    writer_connect,
-    writer_reset,
 )
 from .retrieval import _pending_index_text
 from .link_index import (
@@ -74,7 +48,6 @@ from .link_index import (
     resolve_links,
 )
 
-_OWNED_MODULES = (content, chunking, embeddings, index_db, link_index, retrieval)
 # Full-vault scans embed + stamp in groups of about this many chunks (bounds peak memory).
 _VAULT_FLUSH_CHUNKS = 2000
 
@@ -90,7 +63,7 @@ def index_vault(rebuild: bool = False, limit: int | None = None, verbose: bool =
             rebuild=rebuild, limit=limit, verbose=verbose, root=root, t0=t0
         )
     except sqlite3.Error:
-        writer_reset()
+        index_db.writer_reset()
         raise
 
 
@@ -103,11 +76,11 @@ def _index_vault_impl(
     t0: float,
 ) -> IndexStats:
     if rebuild:
-        writer_close()
-        _schema_ready.discard(_index_key())
-        _hash_algo_ready.discard(_index_key())
+        index_db.writer_close()
+        _schema_ready.discard(index_db._index_key())
+        _hash_algo_ready.discard(index_db._index_key())
         # Skip hash migrate — we're about to wipe tables anyway.
-        db = writer_connect(ensure_hash=False)
+        db = index_db.writer_connect(ensure_hash=False)
         db.executescript(
             """
             DROP TABLE IF EXISTS chunks;
@@ -119,12 +92,12 @@ def _index_vault_impl(
         db.execute("DELETE FROM files")
         db.execute("DELETE FROM meta")
         db.commit()
-        writer_close()
-        _schema_ready.discard(_index_key())
-        _hash_algo_ready.discard(_index_key())
+        index_db.writer_close()
+        _schema_ready.discard(index_db._index_key())
+        _hash_algo_ready.discard(index_db._index_key())
 
-    db = writer_connect(migrate_verbose=verbose)
-    ignore = _load_ignore()
+    db = index_db.writer_connect(migrate_verbose=verbose)
+    ignore = index_db._load_ignore()
     known = {row[0]: (row[1], row[2]) for row in db.execute("SELECT path, mtime, hash FROM files")}
     on_disk: set[str] = set()
 
@@ -136,7 +109,7 @@ def _index_vault_impl(
     mtime_refreshed = False
     if not rebuild and links_backfill_needed(db):
         backfill_links(verbose=verbose)
-        db = writer_connect()
+        db = index_db.writer_connect()
     known_vaults = _known_vault_ids()
     link_sources: list[str] = []
     removed_paths: list[str] = []
@@ -151,7 +124,7 @@ def _index_vault_impl(
         db.commit()
         group_dropped: set[str] = set()
         if pending:
-            chunks, group_dropped = _embed_and_store_pending(db, pending, verbose=verbose)
+            chunks, group_dropped = index_db._embed_and_store_pending(db, pending, verbose=verbose)
             stats.chunks += chunks
             dropped.update(group_dropped)
         plans_by_rel = {
@@ -521,18 +494,18 @@ def index_files(paths: list[Path] | set[Path], *, verbose: bool = False) -> int:
     try:
         return _index_files_impl(paths, verbose=verbose)
     except sqlite3.Error:
-        writer_reset()
+        index_db.writer_reset()
         raise
 
 
 def _index_files_impl(paths: list[Path] | set[Path], *, verbose: bool = False) -> int:
     """Index many notes with partial chunk reuse and one batched Ollama embed."""
     root = vaults.notes_root()
-    db = writer_connect()
+    db = index_db.writer_connect()
     candidates: list[tuple[str, Path, float]] = []  # rel, path, mtime
     purge_rels: list[str] = []
     mtime_updates: list[tuple[float, str]] = []
-    ignore_res = _compile_ignore(_load_ignore())
+    ignore_res = index_db._compile_ignore(index_db._load_ignore())
     known_vaults = _known_vault_ids()
     seen_rels: set[str] = set()
 
@@ -700,7 +673,7 @@ def _index_files_impl(paths: list[Path] | set[Path], *, verbose: bool = False) -
                 f"across {len(active)} file(s) ...",
                 flush=True,
             )
-        embs = embed(texts_to_embed, verbose=verbose)
+        embs = embeddings.embed(texts_to_embed, verbose=verbose)  # call-time lookup: tests patch embeddings.embed
         for slot, vec in zip(embed_slots, embs):
             all_vectors[slot] = vec
     elif verbose and active:
@@ -742,16 +715,15 @@ def _index_files_impl(paths: list[Path] | set[Path], *, verbose: bool = False) -
                 keep_p.append(row)
                 keep_v.append(vec)
             if keep_p:
-                _insert_pending_chunks(db, keep_p, keep_v)
+                index_db._insert_pending_chunks(db, keep_p, keep_v)
             if verbose and texts_to_embed:
                 print(
                     f"  … stored {min(i + batch, len(all_pending))}/{len(all_pending)} chunks",
                     flush=True,
                 )
-    quarantined: set[str] = set()
     if dropped:
         plans_by_rel = {plan.rel: plan for plan in active}
-        quarantined = _record_embed_drops(db, dropped, plans_by_rel, verbose=verbose)
+        _record_embed_drops(db, dropped, plans_by_rel, verbose=verbose)
     stamped = 0
     for plan in active:
         if plan.rel in dropped:
@@ -803,7 +775,7 @@ def purge_source(full_path: Path) -> bool:
         rel = full_path.resolve().relative_to(vaults.notes_root()).as_posix()
     except ValueError:
         return False
-    db = writer_connect()
+    db = index_db.writer_connect()
     _delete_path_by_rel(db, rel)
     resolve_links(db, paths=[rel])
     db.commit()
@@ -857,23 +829,3 @@ def process_queues(
         out.vault_stats = index_vault(verbose=verbose)
 
     return out
-
-
-def _set_compat_attr(name: str, value: object) -> None:
-    globals()[name] = value
-    for module in _OWNED_MODULES:
-        if name in module.__dict__:
-            setattr(module, name, value)
-
-
-# Compatibility surface for the ``core`` facade: re-export every name the domain
-# modules own, plus the private aliases older callers reach through ``core``.
-_body_start_line = content.body_start_line
-_has_nan = embeddings.has_nan
-_normalize_query = embeddings.normalize_query
-_escape_like = retrieval.escape_like
-_fts_query = retrieval.fts_query
-for _module in _OWNED_MODULES:
-    for _name in _module.__owned__:
-        globals()[_name] = getattr(_module, _name)
-del _module, _name

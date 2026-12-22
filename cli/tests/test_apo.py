@@ -28,6 +28,35 @@ except ImportError as e:  # pragma: no cover
 needs_engine = unittest.skipIf(ENGINE, ENGINE or "")
 
 
+_LIST_ITEM = __import__("re").compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\|)")
+
+
+def edit_note_ops(args: dict) -> tuple[list[dict], str | None]:
+    """edit_note args -> engine patch ops (as ops_edit translates them) + any plain append text."""
+    ops: list[dict] = []
+    for k, v in (args.get("frontmatter_patch") or {}).items():
+        ops.append({"op": "delete_field", "field": k} if v is None else {"op": "set_field", "field": k, "value": v})
+    h = args.get("heading")
+    for e in args.get("edits") or []:
+        if "after" in e:
+            ops.append({"op": "insert_after", "after": e["after"], "text": e["new"]})
+            continue
+        op = {"op": "replace_text", "find": e["old"], "replace": e["new"], "count": "all" if e.get("all") else 1}
+        if h:
+            op["scope"] = {"heading": h}
+        ops.append(op)
+    text = (args.get("append") or "").strip("\n")
+    if text and h and _LIST_ITEM.match(text) and "\n" not in text:
+        pos = {"start": "first", "end": "last"}.get(args.get("position") or "", "auto")
+        ops.append({"op": "add_item", "heading": h, "item": text, "position": pos})
+        text = ""
+    return ops, (text or None)
+
+
+def _etag_ok(args: dict, mtime: float) -> bool:
+    return args.get("if_match") in (None, repr(float(mtime)))
+
+
 class FakeEngine:
     """One in-memory note behind A.apo_call. patch_note runs the real engine
     (prepare_ops, apply_patch, apply_computed) so CLI tests cover the logic the
@@ -52,18 +81,22 @@ class FakeEngine:
             return {"contracts": {"okf-contract": {"data": self.contract}}}
         if tool == "read_note":
             if args.get("raw"):
-                return {"content": self.note, "modified": self.mtime}
+                return {"content": self.note, "etag": repr(self.mtime)}
             return {"frontmatter": self.fields(), "content": A.strip_frontmatter(self.note)}
-        if tool == "filter_notes":
-            return {"notes": self.notes, "has_more": False}
-        if args.get("expected_modified") not in (None, self.mtime):
+        if tool == "query":
+            return {"ok": True, "rows": [[n["path"], json.dumps(n.get("frontmatter") or {})]
+                                         for n in self.notes if n["path"].endswith(".md")]}
+        if not _etag_ok(args, self.mtime):
             raise A.ApoError("stale_write")
         flaws = []
+        results = []
         if tool == "write_note":
             new = args["content"]
-        elif tool == "patch_note":
+        elif tool == "edit_note":
+            ops, plain = edit_note_ops(args)
+            assert plain is None, "FakeEngine has no plain append"
             try:
-                ops = TP.prepare_ops(".", self.note, args["ops"])
+                ops = TP.prepare_ops(".", self.note, ops)
             except ValueError as e:
                 raise A.ApoError(str(e)) from e
             r = MP.apply_patch(self.note, ops, strict=True)
@@ -80,8 +113,11 @@ class FakeEngine:
         if not unchanged:
             self.note = new
             self.mtime += 1
-        out = {"ok": True, "results": results if tool == "patch_note" else [], "flaws": flaws}
-        if unchanged and tool == "patch_note":
+        out = {"ok": True, "flaws": flaws}
+        details = [str(x.get("detail")) for x in results if isinstance(x, dict) and x.get("detail")]
+        if details:
+            out["detail"] = "; ".join(details)
+        if unchanged and tool == "edit_note":
             out["noop"] = True
         return out
 
@@ -182,6 +218,69 @@ class ResolveVaultTest(unittest.TestCase):
         self.assertIn("$APO_VAULT", str(cm.exception))
 
 
+class EngineFileTest(unittest.TestCase):
+    """A vault served by a second engine names it in .apo/engine.json at its root."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.vault = os.path.join(self.tmp.name, "ComfyUI", "models")
+        self.deep = os.path.join(self.vault, "prompts", "ribbon")
+        os.makedirs(self.deep)
+        os.makedirs(os.path.join(self.vault, ".apo"))
+        self.saved = (os.environ.pop("APO_MCP_URL", None), A._MCP_URL)
+
+    def tearDown(self):
+        env, A._MCP_URL = self.saved
+        os.environ.pop("APO_MCP_URL", None)
+        if env is not None:
+            os.environ["APO_MCP_URL"] = env
+        self.tmp.cleanup()
+
+    def write(self, text):
+        with open(os.path.join(self.vault, A.ENGINE_FILE), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_nearest_file_above_cwd_wins(self):
+        self.write('{"mcp_url": "http://127.0.0.1:8890/mcp"}')
+        url, path = A.engine_file_for_dir(self.deep)
+        self.assertEqual(url, "http://127.0.0.1:8890/mcp")
+        self.assertEqual(path, os.path.join(os.path.realpath(self.vault), A.ENGINE_FILE))
+
+    def test_no_file_means_none(self):
+        self.assertIsNone(A.engine_file_for_dir(self.deep))
+
+    def test_bad_file_is_an_apo_error(self):
+        for text in ("{not json", '{"url": "x"}', '{"mcp_url": ""}', "[]"):
+            self.write(text)
+            with self.assertRaises(A.ApoError) as cm:
+                A.engine_file_for_dir(self.deep)
+            self.assertIn("engine.json", str(cm.exception))
+
+    def test_file_sets_url_and_exports_it_for_apo_remote(self):
+        self.write('{"mcp_url": "http://127.0.0.1:8890/mcp"}')
+        source = A.use_engine_for_dir(self.deep)
+        self.assertTrue(source.endswith(A.ENGINE_FILE))
+        self.assertEqual(A._MCP_URL, "http://127.0.0.1:8890/mcp")
+        self.assertEqual(os.environ["APO_MCP_URL"], "http://127.0.0.1:8890/mcp")
+
+    def test_env_beats_file(self):
+        self.write('{"mcp_url": "http://127.0.0.1:8890/mcp"}')
+        os.environ["APO_MCP_URL"] = "http://127.0.0.1:9999/mcp"
+        self.assertEqual(A.use_engine_for_dir(self.deep), "$APO_MCP_URL")
+        self.assertEqual(A._MCP_URL, "http://127.0.0.1:9999/mcp")
+
+    def test_default_when_nothing_names_an_engine(self):
+        self.assertEqual(A.use_engine_for_dir(self.deep), "default")
+        self.assertEqual(A._MCP_URL, A.DEFAULT_MCP_URL)
+        self.assertNotIn("APO_MCP_URL", os.environ)
+
+    def test_not_inside_a_vault_points_at_the_engine_file(self):
+        with self.assertRaises(A.ApoError) as cm:
+            A.resolve_vault(None, None, self.deep, {"grid": os.path.join(self.tmp.name, "Grid")})
+        self.assertIn(A.ENGINE_FILE, str(cm.exception))
+        self.assertIn("APO_MCP_URL", str(cm.exception))
+
+
 class ForwardRemoteTest(unittest.TestCase):
     def test_call_is_forwarded_with_deprecation(self):
         import contextlib
@@ -217,7 +316,7 @@ class DiffTest(unittest.TestCase):
 
 
 class InsertTest(unittest.TestCase):
-    """insert picks write_note for a missing note and append_note otherwise."""
+    """insert picks write_note for a missing note and edit_note(append=) otherwise."""
 
     def setUp(self):
         self.notes: dict[str, str] = {}
@@ -229,11 +328,11 @@ class InsertTest(unittest.TestCase):
             if tool == "read_note":
                 if p not in self.notes:
                     raise A.ApoError("note not found")
-                return {"content": self.notes[p], "modified": 1.0}
+                return {"content": self.notes[p], "etag": "1.0"}
             if tool == "write_note":
                 self.notes[p] = args["content"]
-            elif tool == "append_note":
-                self.notes[p] = self.notes[p] + args["text"] + "\n"
+            elif tool == "edit_note":
+                self.notes[p] = self.notes[p] + args["append"] + "\n"
             return {"ok": True}
 
         self._orig = A.apo_call
@@ -246,13 +345,13 @@ class InsertTest(unittest.TestCase):
     def test_new_note_is_written_clean(self):
         self.ops.insert("n.md", "\n# T\n\nbody\n")
         self.assertIn("write_note", self.calls)
-        self.assertNotIn("append_note", self.calls)
+        self.assertNotIn("edit_note", self.calls)
         self.assertEqual(self.notes["n.md"], "# T\n\nbody\n")
 
     def test_existing_note_is_appended(self):
         self.notes["n.md"] = "# T\n"
         self.ops.insert("n.md", "more")
-        self.assertIn("append_note", self.calls)
+        self.assertIn("edit_note", self.calls)
         self.assertNotIn("write_note", self.calls)
 
     def test_missing_note_with_heading_refuses(self):
@@ -274,12 +373,12 @@ class ReplaceFrontmatterTest(unittest.TestCase):
             self.calls.append((tool, args))
             if tool == "read_note":
                 if args.get("raw"):
-                    return {"content": self.note, "modified": 1.0}
+                    return {"content": self.note, "etag": "1.0"}
                 return {"content": A.strip_frontmatter(self.note)}
             if tool == "write_note":
                 self.note = args["content"]
-            elif tool == "patch_note":  # the real engine patch logic (body_only, count "all")
-                r = MP.apply_patch(self.note, args["ops"], strict=bool(args.get("strict")))
+            elif tool == "edit_note":  # the real engine patch logic (body only, count "all")
+                r = MP.apply_patch(self.note, edit_note_ops(args)[0], strict=True)
                 if not r.ok:
                     raise A.ApoError(r.error["message"])
                 self.note = r.content
@@ -298,15 +397,13 @@ class ReplaceFrontmatterTest(unittest.TestCase):
         self.assertIn('activation: "<x:1.0>"', self.note)
         self.assertIn("\n<x:0.8>\n", self.note)
         tool, args = self.calls[-2]
-        self.assertEqual(tool, "patch_note")  # one guarded engine call, no whole-note rewrite
-        self.assertTrue(args["ops"][0]["body_only"])
-        self.assertEqual(args["ops"][0]["count"], "all")
-        self.assertTrue(args["strict"])
-        self.assertEqual(args["expected_modified"], 1.0)
+        self.assertEqual(tool, "edit_note")  # one guarded engine call, no whole-note rewrite
+        self.assertEqual(args["edits"], [{"old": "<x:1.0>", "new": "<x:0.8>", "all": True}])
+        self.assertEqual(args["if_match"], "1.0")
 
     def test_text_only_in_body_uses_engine_replace(self):
         self.ops.replace_text("n.md", "# Rain", "# Storm")
-        self.assertIn("patch_note", [c[0] for c in self.calls])
+        self.assertIn("edit_note", [c[0] for c in self.calls])
         self.assertIn("title: Rain", self.note)
 
 
@@ -359,6 +456,22 @@ class LineAndFieldOpsTest(unittest.TestCase):
             self.ops.edit_lines("n.md", 3, None, "line a (mine)")
         self.assertIn("changed since it was read", str(e.exception))
         self.assertIn("(theirs)", self.note)
+        self.assertNotIn("(mine)", self.note)
+
+    def test_old_engine_reply_without_modified_refuses_to_write(self):
+        """A 0.45 engine replies `mtime`, not `modified`: refuse rather than write unguarded."""
+        real = self.eng.__call__
+
+        def old_engine(tool, args):
+            out = real(tool, args)
+            if tool == "read_note" and args.get("raw"):
+                out = {"content": out["content"], "mtime": float(out.pop("etag"))}
+            return out
+
+        A.apo_call = old_engine
+        with self.assertRaises(A.ApoError) as e:
+            self.ops.edit_lines("n.md", 3, None, "line a (mine)")
+        self.assertIn("different major versions", str(e.exception))
         self.assertNotIn("(mine)", self.note)
 
     def test_read_numbers_body_lines_and_shows_fields(self):

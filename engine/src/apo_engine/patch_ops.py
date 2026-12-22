@@ -24,7 +24,7 @@ class _OpBase(BaseModel):
 class SetFieldOp(_OpBase):
     op: Literal["set_field"]
     field: str
-    value: Any = ""
+    value: Any
 
     @model_validator(mode="before")
     @classmethod

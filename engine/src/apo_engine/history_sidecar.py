@@ -18,13 +18,19 @@ from typing import Any, Iterable
 import yaml
 
 SIDECAR_SUFFIX = ".history.yaml"
-HISTORY_VERSION = "0.1"
+HISTORY_VERSION = "0.2"
+# Readers accept every format a 1.x engine wrote. "0.2" (D8/S4c) only adds the
+# optional milestone keys ``cause`` and ``as_of``; the first stamp rewrites the header.
+READ_VERSIONS = ("0.1", "0.2")
 # ``apo`` = engine stamp; the rest are imported history (same enum as the format reference).
 SOURCES = frozenset({"apo", "git", "confluence", "catalog"})
 
 
 def is_sidecar(rel: str) -> bool:
-    return (rel or "").replace("\\", "/").endswith(SIDECAR_SUFFIX)
+    # Case-insensitive: on a case-insensitive filesystem (macOS APFS default)
+    # ``a.HISTORY.yaml`` *is* ``a.history.yaml``, and the gate must not depend on
+    # the caller's spelling.
+    return (rel or "").replace("\\", "/").casefold().endswith(SIDECAR_SUFFIX)
 
 
 def has_sidecar(note_rel: str) -> bool:
@@ -60,8 +66,9 @@ def check_sidecar(text: str, *, rel: str, vault_root: Path | None) -> list[tuple
     if not isinstance(data, dict):
         return [(bad, "sidecar must be a mapping with history_version, document and milestones")]
 
-    if str(data.get("history_version") or "") != HISTORY_VERSION:
-        errs.append((bad, f"history_version must be {HISTORY_VERSION!r}, got {data.get('history_version')!r}"))
+    if str(data.get("history_version") or "") not in READ_VERSIONS:
+        want = " or ".join(repr(v) for v in READ_VERSIONS)
+        errs.append((bad, f"history_version must be {want}, got {data.get('history_version')!r}"))
     want_doc = note_for(rel)
     doc = str(data.get("document") or "").replace("\\", "/").lstrip("/")
     if doc != want_doc:
@@ -94,6 +101,9 @@ def check_sidecar(text: str, *, rel: str, vault_root: Path | None) -> list[tuple
             errs.append((bad, f"{where} version {v!r} must be an integer above {last_version}"))
         else:
             last_version = v
+        for key in ("cause", "as_of"):
+            if key in m and m[key] is not None and not (isinstance(m[key], str) and m[key].strip()):
+                errs.append((bad, f"{where} {key} must be a non-empty string when set"))
     return errs
 
 
@@ -216,7 +226,7 @@ def load(text: str, *, document: str) -> dict[str, Any]:
     }
 
 
-_KEY_ORDER = ("id", "source", "version", "date", "author", "reviewer", "summary", "git_anchor")
+_KEY_ORDER = ("id", "source", "version", "date", "author", "reviewer", "summary", "git_anchor", "cause", "as_of")
 
 
 def _scalar(v: Any) -> str:
@@ -308,30 +318,37 @@ def stamp(
     parts: list[str],
     now: datetime | None = None,
     new_id_fn=new_id,
+    cause: str | None = None,
+    every: bool = False,
 ) -> tuple[dict[str, Any], str]:
     """Add the change to ``doc``. Returns (doc, "coalesced" | "appended" | "noop").
 
     Coalesce into the newest milestone when it is ``source: apo``, has the same
-    author and falls on the same local date as ``now``: merge the summary, move
-    ``date`` to now, keep ``id`` and ``version``. Otherwise append a milestone with
-    ``version`` one above the highest so far. A merge that folds every part away
-    (a value set back to where the day started) leaves the summary empty; the
-    milestone stays, since the note still changed that day.
+    author and the same ``cause`` (both absent counts as the same) and falls on
+    the same local date as ``now``: merge the summary, move ``date`` to now, keep
+    ``id`` and ``version``. Otherwise, or when ``every`` (the change touches a
+    ``history_every`` field), append a milestone with ``version`` one above the
+    highest so far. A merge that folds every part away (a value set back to where
+    the day started) leaves the summary empty; the milestone stays, since the note
+    still changed that day. A stamp moves the header to ``HISTORY_VERSION``.
     """
     parts = [p for p in (x.strip() for x in parts) if p]
     if not parts:
         return doc, "noop"
+    cause = (cause or "").strip() or None
+    doc["history_version"] = HISTORY_VERSION
     now = (now or datetime.now().astimezone()).replace(microsecond=0)
     ms: list[dict[str, Any]] = doc.setdefault("milestones", [])
     last = ms[-1] if ms else None
-    if last is not None and last.get("source") == "apo" and str(last.get("author") or "") == author:
+    if (not every and last is not None and last.get("source") == "apo"
+            and str(last.get("author") or "") == author and ((last.get("cause") or None) == cause)):
         d = _parse_date(last.get("date"))
         if d is not None and d.astimezone(now.tzinfo).date() == now.date():
             last["summary"] = merge_summary(str(last.get("summary") or ""), parts)
             last["date"] = now.isoformat()
             return doc, "coalesced"
     top = max((m.get("version") for m in ms if isinstance(m.get("version"), int)), default=0)
-    ms.append({
+    m: dict[str, Any] = {
         "id": new_id_fn(),
         "source": "apo",
         "version": top + 1,
@@ -340,8 +357,57 @@ def stamp(
         "reviewer": "",
         "summary": merge_summary("", parts),
         "git_anchor": None,
-    })
+    }
+    if cause:
+        m["cause"] = cause
+    ms.append(m)
     return doc, "appended"
+
+
+def merge_into(
+    dst_doc: dict[str, Any],
+    src_doc: dict[str, Any] | None,
+    *,
+    document: str,
+    src: str,
+    author: str,
+    now: datetime | None = None,
+    new_id_fn=new_id,
+) -> dict[str, Any]:
+    """History for ``document`` after ``move_note(src, document, overwrite=true)``.
+
+    The destination's milestones come first, unchanged; the source's follow,
+    renumbered to continue above the destination's highest ``version`` (an id
+    already present gets a fresh one). A last ``source: apo`` milestone records
+    the merge. ``src_doc`` None: the source had no history; the merge is still recorded.
+    """
+    now = (now or datetime.now().astimezone()).replace(microsecond=0)
+    ms = [dict(m) for m in dst_doc.get("milestones") or []]
+    seen = {str(m.get("id") or "") for m in ms}
+    top = max((m.get("version") for m in ms
+               if isinstance(m.get("version"), int) and not isinstance(m.get("version"), bool)), default=0)
+    first = top + 1
+    for m in (src_doc or {}).get("milestones") or []:
+        m = dict(m)
+        top += 1
+        m["version"] = top
+        if not str(m.get("id") or "").strip() or str(m["id"]) in seen:
+            m["id"] = new_id_fn()
+        seen.add(str(m["id"]))
+        ms.append(m)
+    carried = f"versions {first}-{top} came from {src}" if top >= first else f"{src} had no history"
+    ms.append({
+        "id": new_id_fn(),
+        "source": "apo",
+        "version": top + 1,
+        "date": now.isoformat(),
+        "author": author,
+        "reviewer": "",
+        "summary": merge_summary("", [f"replaced by {src} via move_note overwrite ({carried})"]),
+        "git_anchor": None,
+    })
+    return {"history_version": str(dst_doc.get("history_version") or HISTORY_VERSION),
+            "document": document, "milestones": ms}
 
 
 # --- summary builders ------------------------------------------------------------- #

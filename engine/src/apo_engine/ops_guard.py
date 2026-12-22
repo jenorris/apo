@@ -3,6 +3,8 @@ touch tracking, index enqueue, and the shared write-finalization step."""
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 import threading
 import time
 from pathlib import Path
@@ -16,6 +18,7 @@ from apo_engine.write_guard import (
     WriteRegions,
 )
 from apo_engine.ops_common import (
+    _enqueue_state,
     _attach_flaws,
     _attach_tip,
     _binding,
@@ -85,11 +88,22 @@ def _guard_write(
     return err
 
 
-def _enqueue_index(b: vaults.VaultBinding, full: Path) -> None:
+_ENQUEUE_FAILED_WARNING = (
+    "index enqueue failed: the write is on disk; search catches up on the watcher's "
+    "next reconcile scan (APO_WATCH_RECONCILE_INTERVAL)"
+)
+
+
+def _enqueue_index(b: vaults.VaultBinding, full: Path) -> bool:
+    """Queue ``full`` for the watcher. A failure never fails the write (the file is
+    already on disk and the reconcile scan finds it), but :func:`_finalize_write`
+    says so in the reply instead of reporting a plain success."""
     try:
         index_deferred.enqueue_index(b.collection, str(full.resolve()))
+        return True
     except Exception:
-        pass
+        _enqueue_state.failed = True
+        return False
 
 
 def _enqueue_purge(b: vaults.VaultBinding, full: Path) -> bool:
@@ -222,7 +236,7 @@ def _attach_mtime_tip(
         ):
             # On a successful write the stored mtime is the one this write just made
             # stale: hand back the new one, the value the next write must send.
-            new_mtime = out.get("modified") if out.get("ok") else None
+            new_mtime = out.get(rk.MODIFIED) if out.get("ok") else None
             if isinstance(new_mtime, (int, float)):
                 tip = f"next write to this path: expected_modified={new_mtime}"
             elif prior.mtime is not None:
@@ -231,7 +245,7 @@ def _attach_mtime_tip(
                 tip = _MTIME_TIP
             out = _attach_tip(out, tip)
         if out.get("ok"):
-            new_mtime = out.get("modified")
+            new_mtime = out.get(rk.MODIFIED)
             file_mtime = float(new_mtime) if isinstance(new_mtime, (int, float)) else (
                 prior.mtime if prior else None
             )
@@ -271,6 +285,17 @@ def _prepare_write_content(
         flaws.extend(
             note_lint.flaws_from_okf(okf_result, path=path, vault=vault)
         )
+        if getattr(okf_result, "okf_type", None) and vault:
+            from apo_engine import okf as _okf
+
+            try:
+                contract = _okf.get_contract(_binding(vault).resolved().root)
+            except Exception:  # noqa: BLE001 - no contract or binding: nothing to compare against
+                contract = None
+            from apo_engine.type_registry import flaw_unregistered_type
+
+            if (unreg := flaw_unregistered_type(okf_result.okf_type, contract, path=path, vault=vault)):
+                flaws.append(unreg)
     text, fmt_flaws = note_lint.apply_auto_fixes(
         content, path=path, vault=vault, enabled=True
     )
@@ -339,4 +364,8 @@ def _finalize_write(
         out, vault=vault, path=path, content=content
     )
     out = _stamp_qualified(out, vault=vault, path=path)
+    if getattr(_enqueue_state, "failed", False):
+        _enqueue_state.failed = False
+        prior = out.get("warning")
+        out["warning"] = f"{prior} | {_ENQUEUE_FAILED_WARNING}" if prior else _ENQUEUE_FAILED_WARNING
     return _drop_defaults(_attach_watcher_tip(out))

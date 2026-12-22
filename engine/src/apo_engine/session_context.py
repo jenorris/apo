@@ -148,6 +148,20 @@ def process_session_id() -> str:
     return _PROCESS_SESSION_ID
 
 
+def explicit_conversation_id() -> str | None:
+    """The conversation id the client (or the env/file fallback) supplied, else None.
+
+    Unlike :func:`request_conversation_id` this never falls back to the process id,
+    so callers can tell "no id given" apart from a real one.
+    """
+    cid = (_conversation_id.get() or "").strip()
+    if cid:
+        return cid
+    from apo_engine import telemetry_contract as tc
+
+    return tc.conversation_id_from_env() or None
+
+
 def request_conversation_id() -> str | None:
     """Active request conversation id (MCP layer), else legacy fallbacks.
 

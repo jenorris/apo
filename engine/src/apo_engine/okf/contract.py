@@ -125,6 +125,8 @@ class PathRule:
     # A rule with only match/class/types/notes sets a class and nothing else, so
     # match_rule skips it: it must not shadow enforcement rules for the same paths.
     class_only: bool = False
+    # key → (under, folder_note) for this rule's folder-scoped link fields.
+    link_scopes: dict[str, tuple[str, str | None]] = field(default_factory=dict)
 
 
 @dataclass
@@ -167,6 +169,15 @@ class OkfContract:
     #: Frontmatter fields that are links, as (fm_path key, edge kind). None = the
     #: engine defaults (links.DEFAULT_LINK_FIELDS); [] = no frontmatter links.
     link_fields: list[tuple[str, str]] | None = None
+    #: Extra edge kinds ``query``'s ``within`` view treats as containment: kinds of
+    #: ``link_fields`` entries marked ``contains: true`` plus ``containment_kinds:``.
+    containment_kinds: list[str] = field(default_factory=list)
+    #: (from kind, to kind) pairs ``query``'s ``edges`` view joins; [] = route_from/route_to.
+    edge_kinds: list[tuple[str, str]] = field(default_factory=list)
+    #: Folder-scoped link fields: key → (``under`` prefix, optional ``folder_note``
+    #: stem). A plain id resolves only to a note under ``under`` whose stem is the
+    #: id, or to ``<id>/<folder_note>``.
+    link_scopes: dict[str, tuple[str, str | None]] = field(default_factory=dict)
 
 
 def utc_now() -> str:
@@ -182,7 +193,13 @@ def resolve_contract_path(vault_root: Path, explicit: str | None = None) -> Path
         p = Path(explicit).expanduser()
         return p if p.is_file() else None
     names = ("okf-contract.yaml", "okf-contract.schema.yaml", "okf-profile.schema.yaml")
-    for base in (vault_root / "system" / "contracts", vault_root / "system" / "config"):
+    from apo_engine.vault_contracts import _overlay_dir
+
+    overlay = _overlay_dir(vault_root)
+    bases = [vault_root / "system" / "contracts", vault_root / "system" / "config"]
+    if overlay is not None:
+        bases.insert(0, overlay)  # overlay wins per file
+    for base in bases:
         for name in names:
             candidate = base / name
             if candidate.is_file():
@@ -317,6 +334,7 @@ def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
                 class_types=[str(x) for x in (raw.get("types") or []) if isinstance(x, str) and x.strip()]
                 if isinstance(raw.get("types"), list) else [],
                 class_only="class" in raw and set(raw) <= _CLASS_ONLY_KEYS,
+                link_scopes=parse_link_scopes(raw.get("link_fields")),
             )
         )
 
@@ -355,6 +373,9 @@ def _contract_from_data(path: Path, data: dict[str, Any]) -> OkfContract:
         path_rules=rules,
         legacy_type_map={str(k): str(v) for k, v in legacy.items()},
         link_fields=parse_link_fields(data.get("link_fields")),
+        containment_kinds=_containment_kinds(data),
+        edge_kinds=parse_edge_kinds(data.get("edge_kinds")),
+        link_scopes=parse_link_scopes(data.get("link_fields")),
         type_profiles=tp,
         dated_lists=dl,
     )
@@ -381,6 +402,45 @@ def _link_field_entry(raw: Any) -> tuple[str, str] | None:
     return (key, kind) if links.is_kind_slug(kind) else None
 
 
+def _kind_slug(raw: Any) -> str | None:
+    from apo_engine import links
+
+    kind = str(raw or "").strip().lower().replace(" ", "_")
+    return kind if links.is_kind_slug(kind) else None
+
+
+def _containment_kinds(data: dict[str, Any]) -> list[str]:
+    """Kinds marked ``contains: true`` in any link_fields entry, plus ``containment_kinds:``."""
+    out: list[str] = []
+    raw_lists = [data.get("link_fields")] + [
+        r.get("link_fields") for r in (data.get("path_rules") or []) if isinstance(r, dict)
+    ]
+    for raw in raw_lists:
+        for item in raw if isinstance(raw, list) else []:
+            if isinstance(item, dict) and item.get("contains") is True:
+                entry = _link_field_entry(item)
+                if entry and entry[1] not in out:
+                    out.append(entry[1])
+    extra = data.get("containment_kinds")
+    for item in extra if isinstance(extra, list) else []:
+        kind = _kind_slug(item)
+        if kind and kind not in out:
+            out.append(kind)
+    return out
+
+
+def parse_edge_kinds(raw: Any) -> list[tuple[str, str]]:
+    """Contract ``edge_kinds: [{from, to}]`` → [(from_kind, to_kind)]; bad entries dropped."""
+    out: list[tuple[str, str]] = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        a, b = _kind_slug(item.get("from")), _kind_slug(item.get("to"))
+        if a and b and (a, b) not in out:
+            out.append((a, b))
+    return out
+
+
 def parse_link_fields(raw: Any) -> list[tuple[str, str]] | None:
     """Contract ``link_fields`` → [(key, kind)]; None when absent (engine defaults apply)."""
     if raw is None or not isinstance(raw, list):
@@ -390,6 +450,60 @@ def parse_link_fields(raw: Any) -> list[tuple[str, str]] | None:
         entry = _link_field_entry(item)
         if entry and entry not in out:
             out.append(entry)
+    return out
+
+
+def _scope_under(raw: Any) -> str | None:
+    """``under`` → normalized ``dir/`` prefix (lowercase), or None when invalid."""
+    if not isinstance(raw, str):
+        return None
+    v = raw.strip().replace("\\", "/").strip("/")
+    if not v or v.startswith(".") or "/../" in f"/{v}/" or "*" in v:
+        return None
+    return v.translate(_ASCII_LOWER) + "/"
+
+
+def _scope_note(raw: Any) -> str | None | bool:
+    """``folder_note`` → lowercase stem, None when absent, False when invalid."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        return False
+    from apo_engine import links
+
+    v = raw.strip()
+    return v.lower() if v and links.is_kind_slug(v.lower()) and v == v.strip() and " " not in v else False
+
+
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def parse_link_scopes(raw: Any) -> dict[str, tuple[str, str | None]]:
+    """Folder-scoped entries of a ``link_fields`` list → {key: (under, folder_note)}."""
+    out: dict[str, tuple[str, str | None]] = {}
+    if not isinstance(raw, list):
+        return out
+    for item in raw:
+        if not isinstance(item, dict) or "under" not in item:
+            continue
+        entry = _link_field_entry(item)
+        under = _scope_under(item.get("under"))
+        note = _scope_note(item.get("folder_note"))
+        if entry is None or under is None or note is False:
+            continue
+        out.setdefault(entry[0], (under, note))
+    return out
+
+
+def link_scopes_for(contract: OkfContract | None, rel_path: str) -> dict[str, tuple[str, str | None]]:
+    """Folder scopes for one note: contract top level plus its path rule's extras."""
+    if contract is None:
+        return {}
+    out = dict(contract.link_scopes)
+    rule = match_rule(contract, rel_path)
+    if rule is not None:
+        for k, v in rule.link_scopes.items():
+            out.setdefault(k, v)
     return out
 
 
@@ -419,6 +533,12 @@ def link_fields_fingerprint(contract: OkfContract | None) -> str:
             contract.link_fields,
             [[r.match, r.link_fields] for r in contract.path_rules if r.link_fields],
         ]
+        scopes = [
+            sorted(contract.link_scopes.items()),
+            [[r.match, sorted(r.link_scopes.items())] for r in contract.path_rules if r.link_scopes],
+        ]
+        if scopes != [[], []]:
+            payload.append(scopes)  # unscoped contracts keep their old fingerprint
     raw = json.dumps(payload, sort_keys=True).encode("utf-8")
     return hashlib.blake2b(raw, digest_size=8).hexdigest()
 
@@ -454,6 +574,8 @@ KNOWN_TOP_KEYS = frozenset(
         "type_profiles",
         "dated_lists",
         "link_fields",
+        "containment_kinds",
+        "edge_kinds",
     }
 )
 KNOWN_RULE_KEYS = frozenset(
@@ -485,6 +607,29 @@ def _type_profile_findings(value: Any) -> list[dict[str, str]]:
                     "history_fields only applies to class: living; ignored",
                 )
             )
+        every = prof.get("history_every")
+        shape = vc.str_list_findings(every, f"{where}.history_every")
+        out.extend(shape)
+        if every is not None and str(prof.get("class") or "").lower() != "living":
+            out.append(
+                vc.finding(
+                    "contract.invalid_value",
+                    f"{where}.history_every",
+                    "history_every only applies to class: living; ignored",
+                )
+            )
+        tracked = prof.get("history_fields")
+        if not shape and isinstance(every, list) and isinstance(tracked, list):
+            extra = [f for f in every if f not in tracked]
+            if extra:
+                out.append(
+                    vc.finding(
+                        "contract.invalid_value",
+                        f"{where}.history_every",
+                        f"history_every lists {', '.join(map(str, extra))}, not in history_fields; "
+                        "a change there never stamps",
+                    )
+                )
     return out
 
 
@@ -497,6 +642,17 @@ def _link_fields_findings(value: Any, where: str) -> list[dict[str, str]]:
         return [vc.finding("contract.invalid_shape", where, f"{where} must be a list of {{key, kind}}")]
     out: list[dict[str, str]] = []
     for i, item in enumerate(value):
+        if isinstance(item, dict) and "under" in item and _scope_under(item.get("under")) is None:
+            out.append(vc.finding(
+                "contract.invalid_shape", f"{where}[{i}].under",
+                "under must be a folder path relative to the vault root (no .., no globs); "
+                "scope dropped on load",
+            ))
+        if isinstance(item, dict) and _scope_note(item.get("folder_note")) is False:
+            out.append(vc.finding(
+                "contract.invalid_shape", f"{where}[{i}].folder_note",
+                "folder_note must be a file stem slug ([a-z][a-z0-9_-]*); scope dropped on load",
+            ))
         if _link_field_entry(item) is None:
             out.append(
                 vc.finding(
@@ -506,6 +662,26 @@ def _link_fields_findings(value: Any, where: str) -> list[dict[str, str]]:
                     "and a kind slug ([a-z][a-z0-9_-]*); dropped on load",
                 )
             )
+    return out
+
+
+def _query_kind_findings(data: dict[str, Any]) -> list[dict[str, str]]:
+    from apo_engine import vault_contracts as vc
+
+    out = list(vc.str_list_findings(data.get("containment_kinds"), "containment_kinds"))
+    for i, k in enumerate(data.get("containment_kinds") or [] if isinstance(data.get("containment_kinds"), list) else []):
+        if isinstance(k, str) and _kind_slug(k) is None:
+            out.append(vc.finding("contract.invalid_value", f"containment_kinds[{i}]",
+                                  "not a kind slug ([a-z][a-z0-9_-]*); dropped on load"))
+    raw = data.get("edge_kinds")
+    if raw is None:
+        return out
+    if not isinstance(raw, list):
+        return out + [vc.finding("contract.invalid_shape", "edge_kinds", "edge_kinds must be a list of {from, to}")]
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict) or not (_kind_slug(item.get("from")) and _kind_slug(item.get("to"))):
+            out.append(vc.finding("contract.invalid_shape", f"edge_kinds[{i}]",
+                                  "edge kind pair needs from and to kind slugs; dropped on load"))
     return out
 
 
@@ -538,6 +714,7 @@ def check_contract(data: dict[str, Any]) -> list[dict[str, str]]:
         findings.append(f)
     findings.extend(_type_profile_findings(data.get("type_profiles")))
     findings.extend(_link_fields_findings(data.get("link_fields"), "link_fields"))
+    findings.extend(_query_kind_findings(data))
     rules = data.get("path_rules")
     if rules is None:
         return findings
@@ -596,15 +773,16 @@ def get_contract(vault_root: Path) -> OkfContract | None:
     except OSError:
         return None
     with _CONTRACT_LOCK:
+        stamp = (str(contract_path), mtime)  # path too: an overlay can replace the file
         cached = _CONTRACT_CACHE.get(key)
-        if cached and cached[0] == mtime:
+        if cached and cached[0] == stamp:
             return cached[1]
         try:
             contract = load_contract(contract_path)
         except (OSError, ValueError, yaml.YAMLError):
-            _CONTRACT_CACHE[key] = (mtime, None)
+            _CONTRACT_CACHE[key] = (stamp, None)
             return None
-        _CONTRACT_CACHE[key] = (mtime, contract)
+        _CONTRACT_CACHE[key] = (stamp, contract)
         return contract
 
 

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from apo_engine import reply_keys as rk
+
 import contextvars
 import sqlite3
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +42,7 @@ def _attach_search_size_tips(out: dict[str, Any]) -> dict[str, Any]:
     if not results:
         return out
     tips: list[str] = []
-    if any(int(r.get("bytes") or 0) > config.FILE_TIP_BYTES for r in results):
+    if any(int(r.get(rk.BYTES) or 0) > config.FILE_TIP_BYTES for r in results):
         tips.append(
             "large note(s) in results — use read_note(chunk_hash=), not full read_note"
         )
@@ -197,6 +198,8 @@ def _search_folder_pairs(
     folder_list: list[str],
     targets: list[vaults.VaultBinding],
     vault_arg: str,
+    *,
+    explicit_targets: bool = False,
 ) -> list[tuple[vaults.VaultBinding, str]]:
     """Expand folders with optional ``vault_id:rel`` prefixes into (binding, folder) pairs."""
     default, bindings = vaults.load_bindings()
@@ -219,16 +222,15 @@ def _search_folder_pairs(
             raise OpsError("bad_vault", f"unknown vault {key!r}; available: {sorted(bindings)}")
         # Prefixed folder must be allowed for this search (target list or vault=)
         target_names = {b.name for b in targets}
-        if key not in target_names and vault_s and vault_s != key:
+        if key not in target_names and (explicit_targets or (vault_s and vault_s != key)):
+            # vault= / vaults= bound this search: a prefix outside them is refused,
+            # never silently added (defence in depth behind the scope middleware).
             raise OpsError(
                 "bad_request",
                 f"folder prefix vault {key!r} is not in search targets {sorted(target_names)}",
             )
-        if key not in target_names:
-            # Single prefixed folder without vault=/vaults= covering it — allow if in registry
-            pairs.append((bindings[key], rel.replace("\\", "/").strip("/")))
-        else:
-            pairs.append((bindings[key], rel.replace("\\", "/").strip("/")))
+        # No vault=/vaults=: a prefixed folder picks its own registered vault.
+        pairs.append((bindings[key], rel.replace("\\", "/").strip("/")))
     return pairs
 
 
@@ -300,7 +302,7 @@ def _search_at_ref(
             "path": path,
             "content": hit.get("content") or "",
             "score": round(float(hit.get("score") or 0.0), 4),
-            "modified": mtime,
+            rk.MODIFIED: mtime,
             "qualified_path": _qualified_path(b.name, path),
         }
         results.append(row)
@@ -308,7 +310,6 @@ def _search_at_ref(
         "ok": True,
         "results": results,
         "vault": b.name,
-        "source": "git_ref",
         "ref": resolved.ref,
         "tree_oid": resolved.tree_oid,
         "has_more": offset + len(results) < total,
@@ -436,7 +437,9 @@ def search(
     if not folder_list:
         folder_list = [""]
     try:
-        pairs = _search_folder_pairs(folder_list, targets, vault)
+        pairs = _search_folder_pairs(
+            folder_list, targets, vault, explicit_targets=bool((vault or "").strip()) or vaults is not None
+        )
     except OpsError as e:
         return _err(error=e.code, message=e.message)
     for b, folder_clean in pairs:
@@ -614,7 +617,7 @@ def filter_notes(
             {
                 "path": path,
                 "qualified_path": _qualified_path(b.name, path),
-                "modified": float(mt),
+                rk.MODIFIED: float(mt),
                 "frontmatter": project_frontmatter(fm, fields),
             }
             for mt, path, fm in matches
@@ -627,7 +630,6 @@ def filter_notes(
             "has_more": offset + len(notes) < total,
             "notes": notes,
             "vault": b.name,
-            "source": "git_ref",
             "ref": resolved.ref,
             "tree_oid": resolved.tree_oid,
         }
@@ -652,7 +654,7 @@ def filter_notes(
         {
             "path": path,
             "qualified_path": _qualified_path(b.name, path),
-            "modified": float(mt),
+            rk.MODIFIED: float(mt),
             "frontmatter": project_frontmatter(fm, fields),
         }
         for mt, path, fm in matches

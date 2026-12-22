@@ -16,7 +16,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from apo_engine import telemetry_contract as tc
 

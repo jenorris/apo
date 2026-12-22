@@ -71,7 +71,7 @@ def _digest(token: str) -> str:
 def _public(name: str, entry: dict) -> dict:
     """An entry without its digest: what the API may show."""
     out = {"name": name}
-    for key in ("vaults", "default_vault", "issued", "issued_by", "rotated"):
+    for key in ("vaults", "default_vault", "read_only_vaults", "issued", "issued_by", "rotated"):
         if key in entry:
             out[key] = entry[key]
     return out
@@ -120,11 +120,27 @@ class TokenRegistry:
     def rescope(self, admin: AdminPolicy, actor: str, name: str, vaults: list[str], default_vault: str | None = None) -> dict:
         self._check_name(admin, name)
         vaults, default_vault = self._check_scope(admin, vaults, default_vault)
+        dropped: list[str] = []
         with self._editing() as data:
             entry = self._managed(admin, data, name)
             entry["vaults"], entry["default_vault"] = vaults, default_vault
+            # read_only_vaults must stay a subset of vaults, or the whole tokens
+            # file stops parsing (and the previous clients stay in force). Entries
+            # still in the new vaults stay read-only; the ones that left the scope
+            # are dropped and reported, never silently.
+            if "read_only_vaults" in entry:
+                old = list(entry["read_only_vaults"] or [])
+                kept = [v for v in old if v in vaults]
+                dropped = [v for v in old if v not in vaults]
+                if kept:
+                    entry["read_only_vaults"] = kept
+                else:
+                    del entry["read_only_vaults"]
             entry["issued_by"] = actor
-        return _public(name, entry)
+        out = _public(name, entry)
+        if dropped:
+            out["read_only_vaults_dropped"] = dropped
+        return out
 
     def rotate(self, admin: AdminPolicy, actor: str, name: str) -> dict:
         self._check_name(admin, name)

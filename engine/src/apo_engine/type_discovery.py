@@ -406,6 +406,8 @@ def discover_types(vault_root: Path, vault_name: str = "", *, dry_run: bool = Tr
                                       "reads better. Renaming changes filters and scripts that match the "
                                       "value, so decide it once (contract legacy_type_map), not note by note"))
         vals = Counter(_s(n.fm[fld]).strip() for n in notes if _scalar(n.fm.get(fld)))
+        if fld != tf and vals == Counter(_s(n.fm[tf]).strip() for n in notes if _scalar(n.fm.get(tf))):
+            continue  # the spec `type` mirrors okf_type: report its drift once, on okf_type
         groups: dict[str, Counter] = defaultdict(Counter)
         for v, c in vals.items():
             groups[v.casefold()][v] = c
@@ -614,4 +616,8 @@ def page_types_report(out: dict[str, Any], *, limit: int | None, offset: int, fu
                 out.setdefault("omitted", []).append(key)
         if out.get("omitted"):
             out["tip"] = "pass full=true for the draft contract and inferred type profiles"
+    # Every report: this is how a finding becomes a registry change.
+    route = ("to register or rename a type: apo_admin invoke okf_types (op=add_type | rename_type | "
+             "add_rule, dry_run=true first; the host confirms)")
+    out["tip"] = f"{out['tip']} | {route}" if out.get("tip") else route
     return out
