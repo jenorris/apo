@@ -766,7 +766,7 @@ def query(
             "rows": out_rows,
             "row_count": len(out_rows),
             "vaults": names,
-            "index_lag": lag,
+            "index_lag": {k: v for k, v in lag.items() if v.get("stale") or v.get("unindexed") or v.get("deleted")},
             "ms": round((time.perf_counter() - t0) * 1000, 1),
         }
         if truncated:
@@ -782,6 +782,11 @@ def query(
             # index_lag stays in every reply either way.
             hit = sorted({str(c) for r in out_rows for c in r if isinstance(c, str) and c in lagging})
             has_paths = any(isinstance(c, str) and c.endswith(".md") for r in out_rows for c in r)
+            if out_rows and not has_paths:  # names only: warn when a lagging note is named in the rows or the SQL
+                stems = {Path(x).stem.lower() for x in lagging}
+                low_sql = text.lower()
+                has_paths = not (any(isinstance(c, str) and c.lower() in stems for r in out_rows for c in r)
+                                 or any(st in low_sql for st in stems))
             total = sum((v.get("stale") or 0) + (v.get("unindexed") or 0) + (v.get("deleted") or 0) for v in lag.values())
             if hit or (out_rows and not has_paths) or total > len(lagging):  # examples cap at 5 per vault
                 reply["warning"] = (

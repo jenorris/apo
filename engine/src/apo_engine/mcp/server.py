@@ -539,6 +539,8 @@ _READ_NOTE_REF_DESC = (
 
 
 _IF_MATCH_DESC = "etag from read_note or the last write (If-Match). Required to change an existing note."
+_HIT_DROP = ("modified", "content_hash", "bytes", "section_bytes")  # search hits: read_note gives the etag
+
 _CAUSE_DESC = "Record note that caused this."
 
 
@@ -840,7 +842,7 @@ async def search_notes(
 
     With ref=, FTS-only over a git tip (no embeddings); follow up with read_note(path, ref=).
     """
-    return await asyncio.to_thread(
+    out = await asyncio.to_thread(
         apo_ops.search,
         query,
         folder=folder,
@@ -856,6 +858,10 @@ async def search_notes(
         intent=intent,
         explain=explain,
     )
+    if isinstance(out, dict) and isinstance(out.get("results"), list) and not explain:
+        out["results"] = [{k: v for k, v in h.items() if k not in _HIT_DROP} if isinstance(h, dict) else h
+                          for h in out["results"]]
+    return out
 
 
 
