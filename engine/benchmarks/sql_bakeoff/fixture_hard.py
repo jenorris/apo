@@ -42,6 +42,7 @@ CAMPAIGN_OKF = textwrap.dedent("""\
       Place:
         class: living
         history_fields: [part_of]
+        history_every: [part_of]
       Faction: { class: living }
       Route:
         class: living
@@ -59,7 +60,13 @@ EXTRA_PLACES = {
     "Harrow Barracks": ("Harrow", "The Red Hand garrison."),
     "Lantern Room 2": ("The Drowned Lantern", "A rented room above the inn."),
     "Saltmarsh Coast": ("Duchy of Vel", "Mudflats and a fishing quay south of Harrow."),
+    # Answerable twin of The Gull (h_twin_*): its move is recorded in history (two milestones) and in Session 2,
+    # which does not mention The Gull.
+    "The Heron": ("Harrow", "A cargo ship."),
 }
+
+HERON_SESSION = ("sessions/2026-11-16 Session 2.md",
+                 " That day [[The Heron]] sailed from the [[Duchy of Vel]] to [[Saltmarsh Coast]].")
 
 # name: (from, to, hours, status, mode, conditions)
 EXTRA_ROUTES = {
@@ -159,6 +166,9 @@ def build(campaign: Path, rules: Path) -> None:
        _fm({"okf_type": "Event", "title": "The Moonless Weeks", "date": "2026-12-03"})
        + "\n# The Moonless Weeks\n\nUntil the moon returns, every magic item in the duchy loses its enchantment. "
          "Items touched by the spell:\n\n| Item | Enchanted before |\n|---|---|\n" + rows + "\n")
+    rel, line = HERON_SESSION
+    text = (campaign / rel).read_text(encoding="utf-8").rstrip("\n")
+    (campaign / rel).write_text(text + line + "\n", encoding="utf-8")
     for date, (place, who) in SIGHTINGS.items():
         fm = {"okf_type": "Sighting", "title": f"Sighting {date}", "date": date, "place": f"[[{place}]]",
               "seen": [f"[[{w}]]" for w in who]}
@@ -179,6 +189,8 @@ def after_index_patches(ops) -> None:
     edits += [
         ("npcs/Doppelganger.md", [{"op": "set_field", "field": "fooled", "value": ["[[Aria]]", "[[Captain Rook]]"]}]),
         ("places/The Gull.md", [{"op": "set_field", "field": "part_of", "value": "[[Saltmarsh Coast]]"}]),
+        ("places/The Heron.md", [{"op": "set_field", "field": "part_of", "value": "[[Duchy of Vel]]"}]),
+        ("places/The Heron.md", [{"op": "set_field", "field": "part_of", "value": "[[Saltmarsh Coast]]"}]),
         ("routes/Harrow to Greyspire.md", [{"op": "set_field", "field": "status", "value": "collapsed"}]),
         ("characters/Sefa.md", [{"op": "replace_text", "find": "sails between", "replace": "sails back and forth between"}]),
     ]

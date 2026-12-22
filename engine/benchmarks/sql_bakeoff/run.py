@@ -276,8 +276,10 @@ async def _loop(mod, arm: str, task, url: str, model: str) -> dict:
                     if fn == "query":
                         req = {"action": "query", "sql": (model_sql if isinstance(model_sql, str) else args.get("sql")) or ""}
                     calls.append({"tool": fn, "action": req.get("action"), "ms": round(ms, 1), "chars": len(out),
-                                  "error": bad, **({"msg": out[:300], "args": json.dumps(args)[:300]} if bad else {}),
-                                  **({"sql": req.get("sql")[:400]} if req.get("sql") else {})})
+                                  "error": bad, **({"msg": out[:300]} if bad else {}),
+                                  # every call's arguments (query: its SQL), so a run's path can be read back
+                                  **({"sql": req.get("sql")[:400]} if req.get("sql")
+                                     else {"args": json.dumps(args, ensure_ascii=False)[:300]})})
                     messages.append({"role": "tool", "tool_call_id": tc.get("id", ""), "content": out[:TOOL_RESULT_CAP]})
             answers.append(answer)
     return {"answer": answer, "calls": calls, "usage": usage, "reply_chars": reply_chars, "empty": answer_meta,
