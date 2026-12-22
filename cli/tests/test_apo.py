@@ -218,6 +218,69 @@ class ResolveVaultTest(unittest.TestCase):
         self.assertIn("$APO_VAULT", str(cm.exception))
 
 
+class EngineFileTest(unittest.TestCase):
+    """A vault served by a second engine names it in .apo/engine.json at its root."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.vault = os.path.join(self.tmp.name, "ComfyUI", "models")
+        self.deep = os.path.join(self.vault, "prompts", "ribbon")
+        os.makedirs(self.deep)
+        os.makedirs(os.path.join(self.vault, ".apo"))
+        self.saved = (os.environ.pop("APO_MCP_URL", None), A._MCP_URL)
+
+    def tearDown(self):
+        env, A._MCP_URL = self.saved
+        os.environ.pop("APO_MCP_URL", None)
+        if env is not None:
+            os.environ["APO_MCP_URL"] = env
+        self.tmp.cleanup()
+
+    def write(self, text):
+        with open(os.path.join(self.vault, A.ENGINE_FILE), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_nearest_file_above_cwd_wins(self):
+        self.write('{"mcp_url": "http://127.0.0.1:8890/mcp"}')
+        url, path = A.engine_file_for_dir(self.deep)
+        self.assertEqual(url, "http://127.0.0.1:8890/mcp")
+        self.assertEqual(path, os.path.join(os.path.realpath(self.vault), A.ENGINE_FILE))
+
+    def test_no_file_means_none(self):
+        self.assertIsNone(A.engine_file_for_dir(self.deep))
+
+    def test_bad_file_is_an_apo_error(self):
+        for text in ("{not json", '{"url": "x"}', '{"mcp_url": ""}', "[]"):
+            self.write(text)
+            with self.assertRaises(A.ApoError) as cm:
+                A.engine_file_for_dir(self.deep)
+            self.assertIn("engine.json", str(cm.exception))
+
+    def test_file_sets_url_and_exports_it_for_apo_remote(self):
+        self.write('{"mcp_url": "http://127.0.0.1:8890/mcp"}')
+        source = A.use_engine_for_dir(self.deep)
+        self.assertTrue(source.endswith(A.ENGINE_FILE))
+        self.assertEqual(A._MCP_URL, "http://127.0.0.1:8890/mcp")
+        self.assertEqual(os.environ["APO_MCP_URL"], "http://127.0.0.1:8890/mcp")
+
+    def test_env_beats_file(self):
+        self.write('{"mcp_url": "http://127.0.0.1:8890/mcp"}')
+        os.environ["APO_MCP_URL"] = "http://127.0.0.1:9999/mcp"
+        self.assertEqual(A.use_engine_for_dir(self.deep), "$APO_MCP_URL")
+        self.assertEqual(A._MCP_URL, "http://127.0.0.1:9999/mcp")
+
+    def test_default_when_nothing_names_an_engine(self):
+        self.assertEqual(A.use_engine_for_dir(self.deep), "default")
+        self.assertEqual(A._MCP_URL, A.DEFAULT_MCP_URL)
+        self.assertNotIn("APO_MCP_URL", os.environ)
+
+    def test_not_inside_a_vault_points_at_the_engine_file(self):
+        with self.assertRaises(A.ApoError) as cm:
+            A.resolve_vault(None, None, self.deep, {"grid": os.path.join(self.tmp.name, "Grid")})
+        self.assertIn(A.ENGINE_FILE, str(cm.exception))
+        self.assertIn("APO_MCP_URL", str(cm.exception))
+
+
 class ForwardRemoteTest(unittest.TestCase):
     def test_call_is_forwarded_with_deprecation(self):
         import contextlib

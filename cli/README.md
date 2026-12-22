@@ -42,12 +42,34 @@ from the vault root when `--vault`/`$APO_VAULT` names a vault you are not in.
 
 ```sh
 cd ~/Documents/Vaults/Grid/changelog
-apo vault                      # grid  /home/…/Grid  (from current directory)
+apo vault                      # grid  /home/…/Grid  (from current directory)  engine …
 apo read 2026-11-14-ollama-replacement-eval.md --outline
 apo replace notes.md "northwest bed" "Cedar bed" -i
 echo "New body." | apo rewrite notes.md "Watering"
 APO_VAULT=atlas apo search "quarterly planning"   # from anywhere
 ```
+
+## Which engine
+
+`apo` talks to one apo-engine, picked once per run:
+
+1. `$APO_MCP_URL`
+2. the `mcp_url` in `.apo/engine.json` at or above the current directory
+   (nearest first; your home directory's `~/.apo` is engine state and is skipped)
+3. `http://127.0.0.1:8878/mcp`
+
+A vault served by a second engine, say a develop-branch engine on its own
+port with its own registry, says so in that host-local file at its root, so
+`apo` works there with no environment set:
+
+```sh
+echo '{"mcp_url": "http://127.0.0.1:8890/mcp"}' > ~/ComfyUI/models/.apo/engine.json
+cd ~/ComfyUI/models && apo vault
+# comfyui  /home/…/models  (from current directory)  engine http://127.0.0.1:8890/mcp (from …/.apo/engine.json)
+```
+
+The choice is exported as `$APO_MCP_URL`, so `apo-remote` talks to the same
+engine. `apo mcp` does not look for the file: set `$APO_MCP_URL` for it.
 
 ## For agents: `apo mcp`
 
