@@ -116,6 +116,18 @@ Field-by-field state of Apo against the [OKF SPEC](https://github.com/GoogleClou
 emitted · **partial** = present under a different name or shape ·
 **conflict** = spec disagrees with Apo.
 
+### At a glance
+
+| | State |
+|---|---|
+| **Produces** | Conformant **v0.1** bundles. Every stamped concept carries the spec's `type` alongside Apo's native `okf_type`; §11 permits both, so no vault migration is needed. |
+| **Reads** | **v0.1 and v0.2.** Both readers always run, so the §13.1 fallbacks work: `generated.at` else `timestamp`, `sources` else a `# Citations` body list. Plus §7 actors, `verified`, `status` / `stale_after`, `usage_window`. |
+| **Emits from v0.2** | `generated: {by, at}`, opt-in via `generated_policy: forward`. The other v0.2 families are read-only. |
+| **Consumes foreign bundles** | `okf ingest` mounts one as a **read-only** vault — searchable via `vault=`, never writable. |
+| **Not implemented** | Attested Computation (`runtime` / `executor` / `attester`); emitting `sources` / `verified`. |
+
+`--profile okf` checks **only** what the spec requires and will not fail you for missing `description` / `timestamp`; `--profile apo` (default) is the stricter house style. A vault with no contract reports that rather than claiming to be clean.
+
 ### Core
 
 | Apo field | OKF v0.1 | OKF v0.2 | State | Note |

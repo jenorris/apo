@@ -8,7 +8,7 @@ set dotenv-load := true
 # apo-engine/apo-local/apo-mcp by their original names (not the unified `apo`/`apo
 # engine ...` entry point added alongside them) so `just` keeps working immediately
 # after a fresh `just setup`, before any manual re-registration of MCP/launchd/shell
-# config — see README.md's "CLI entry points" table for the equivalent `apo`
+# config — see docs/cli.md for the equivalent `apo`
 # commands to reach for by hand (`just search` == `apo search` [apo-local backend],
 # `just stats` == `apo engine stats`, etc).
 eng := env_var_or_default("APO_ENGINE_BIN", "apo-engine")
