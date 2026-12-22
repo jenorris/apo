@@ -884,7 +884,8 @@ def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_M
              " Rows are current unless a warning names a path: read_note only those; do not re-read notes to confirm a query."
              # Stop rule, 2026-12-16 A/B (n=2-4): Inkling hard 15/20 -> 19/20; Qwen4 median calls 15 -> 8.
              " Answer once each claim is backed by a returned row;"
-             " if two different lookups return nothing, say it is not recorded.")
+             " if two different lookups return nothing, or rows find the subject but none states the fact,"
+             " say it is not recorded.")
 
     def build(shown: list[str], cut: bool) -> str:
         more = " Every frontmatter key is a notes column." if (cut or not keys) else ""
