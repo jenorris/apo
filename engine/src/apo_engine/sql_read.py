@@ -661,6 +661,29 @@ def _zero_row_hint(db: sqlite3.Connection, sql: str, names: list[str], alias: st
     return ("0 rows. Values in use: " + "; ".join(parts)) if parts else None
 
 
+def _containment_hint(sql: str, bindings: dict[str, vaults_mod.VaultBinding]) -> str | None:
+    """A query that compares a containment link field (location, part_of) by hand sees one hop only."""
+    if re.search(r"\bwithin\b", sql, re.I):
+        return None
+    from apo_engine import links as links_mod
+    from apo_engine import okf
+
+    kinds = set(_contract_kinds(bindings)[0])
+    keys: set[str] = set()
+    for b in bindings.values():
+        try:
+            c = okf.get_contract(Path(b.root))
+        except Exception:  # noqa: BLE001
+            c = None
+        lf = links_mod.DEFAULT_LINK_FIELDS if c is None or c.link_fields is None else c.link_fields
+        keys |= {k.lower() for k, kind in lf if kind in kinds}
+    used = [m.group(1) for m in _CMP.finditer(sql) if m.group(1).lower() in keys]
+    if not used:
+        return None
+    return (f"{', '.join(dict.fromkeys(used))} is one hop only; for containment at any depth use"
+            " within: SELECT name FROM within WHERE ancestor_name='<place>'")
+
+
 _FTS_Q = re.compile(r"\bq\s*=\s*'((?:[^']|'')*)'", re.I)
 
 
@@ -776,6 +799,8 @@ def query(
                                   "read_note for full text, json_extract(fm, '$.key') for one field")
         if not out_rows and (hint := _zero_row_hint(db, text, names, alias)):
             reply["hint"] = hint
+        if ch := _containment_hint(text, bindings):
+            reply["hint"] = (reply["hint"] + ". " + ch) if reply.get("hint") else ch
         lagging = sorted({p for v in lag.values() for p in v.get("examples", [])})
         if lagging:
             # Warn only when it can matter: a returned path lags, or the rows carry no paths to check.

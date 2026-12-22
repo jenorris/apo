@@ -211,3 +211,15 @@ def test_blobs_and_oversized_values_refuse_cleanly(bakeoff):
     assert r["ok"] and r["rows"] == [["<blob 16 bytes>"]], r
     big = _q("SELECT length(randomblob(1000000000))")
     assert big["ok"] is False and big["error"] == "sql_error" and "too big" in big["message"], big
+
+
+def test_containment_hint_on_hand_joined_location(_family, monkeypatch):
+    """f_maple: location IN (...) sees one hop; the reply points at within."""
+    from apo_engine import vaults
+
+    monkeypatch.setenv("APO_VAULTS", _family)
+    vaults.invalidate_bindings_cache()
+    r = _q("SELECT title FROM notes WHERE location IN ('Home', 'Birch Elementary')")
+    assert r["rows"] and "within" in r.get("hint", ""), r
+    assert "hint" not in _q("SELECT name FROM within WHERE ancestor_name = 'Maple Street'")
+    assert "hint" not in _q("SELECT title FROM notes WHERE role = 'child'")
