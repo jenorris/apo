@@ -363,6 +363,7 @@ def test_cause_may_name_a_record_in_another_vault(v, tmp_path, monkeypatch):
         "inbox:requests/2026-12-15 cleats.md")
     _, bad = cause_gate("Jo's request inbox:requests/2026-12-15 cleats.md", "chars/vex.md")
     assert bad["error"] == "bad_cause" and "Did you mean 'inbox:requests/2026-12-15 cleats.md'" in bad["message"]
+    assert cause_gate(f"{default}:events/raid.md", "chars/vex.md") == ("events/raid.md", None)  # this vault, prefixed
     _, bad = cause_gate("inbox:requests/nope.md", "chars/vex.md")
     assert bad["error"] == "bad_cause" and "leave cause out" in bad["message"]
     assert (v / "chars/vex.md").read_text(encoding="utf-8") == CHAR  # nothing written

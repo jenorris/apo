@@ -290,10 +290,11 @@ def cause_gate(cause: str | None, path: str, vault: str = "") -> tuple[str | Non
 
     _, bindings = vaults_mod.load_bindings()
     try:
-        other = _other_vault(str(cause), b.name, bindings)
-        if other is not None:  # vault:path: a record note in another registered vault
-            vid, rel = other
-            return f"{vid}:{resolve_cause(bindings[vid].resolved().root, rel)}", None
+        qualified = _vault_prefixed(str(cause), bindings)
+        if qualified is not None:  # vault:path; a prefix naming this vault is plain path
+            vid, rel = qualified
+            found = resolve_cause(bindings[vid].resolved().root, rel)
+            return (found if vid == b.name else f"{vid}:{found}"), None
         return resolve_cause(b.resolved().root, str(cause)), None
     except CauseError as e:
         hint = _suggest_other_vault(str(cause), b.name, bindings)
@@ -301,8 +302,8 @@ def cause_gate(cause: str | None, path: str, vault: str = "") -> tuple[str | Non
         return None, {"ok": False, "path": path, "error": "bad_cause", "message": msg}
 
 
-def _other_vault(cause: str, here: str, bindings: dict[str, Any]) -> tuple[str, str] | None:
-    """(vault_id, rel) when ``cause`` is ``vault_id:rel`` (or ``[[vault_id:rel]]``) for another registered vault."""
+def _vault_prefixed(cause: str, bindings: dict[str, Any]) -> tuple[str, str] | None:
+    """(vault_id, rel) when ``cause`` is ``vault_id:rel`` (or ``[[vault_id:rel]]``) for a registered vault."""
     from .path_ref import PathRefError, peel_path_ref
 
     raw = cause.strip()
@@ -312,7 +313,7 @@ def _other_vault(cause: str, here: str, bindings: dict[str, Any]) -> tuple[str, 
         vid, rel = peel_path_ref(raw, known=set(bindings))
     except PathRefError:
         return None
-    return (vid, rel) if vid and vid != here else None
+    return (vid, rel) if vid else None
 
 
 def _suggest_other_vault(cause: str, here: str, bindings: dict[str, Any]) -> str | None:
