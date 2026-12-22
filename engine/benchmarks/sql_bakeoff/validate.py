@@ -283,6 +283,44 @@ def write_probes(root: Path, rep: Report, W) -> None:
 
 
 # ------------------------------------------------------------------ loop plumbing against a scripted stand-in
+    if "wh_log_gate" in W.WBY_ID:  # long note, duplicate lines
+        log = "campaign/ledgers/Watch Log.md"
+
+        def day_edit(day: int, old: str, new: str, nth: int = 1):
+            """Replace the nth occurrence of ``old`` inside Day ``day``'s section only."""
+            def solve(d):
+                p = d / log
+                t = p.read_text(encoding="utf-8")
+                start = t.index(f"## Day {day}\n")
+                end = t.find("\n## Day ", start + 1)
+                k = start
+                for _ in range(nth):
+                    k = t.index(old, k + (1 if k > start else 0))
+                assert k < end, (day, old, nth)
+                p.write_text(t[:k] + new + t[k + len(old):], encoding="utf-8")
+            return solve
+
+        def everywhere(old: str, new: str):
+            def solve(d):
+                p = d / log
+                p.write_text(p.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+            return solve
+
+        gate = ("- Gate: closed at dusk.", "- Gate: left open.")
+        west = ("- Patrol: west wall.", "- Patrol: west wall.\n- Visitor: a courier from Vel.")
+        east = ("- Patrol: east wall.", "- Patrol: east wall (skipped).")
+        cases = {
+            "wh_log_gate": (day_edit(37, *gate), [everywhere(*gate), day_edit(38, *gate)]),
+            "wh_log_insert": (day_edit(152, *west), [day_edit(151, *west)]),
+            "wh_log_patrol": (day_edit(241, *east, nth=2), [day_edit(241, *east, nth=1), everywhere(*east)]),
+        }
+        for tid, (good, bads) in cases.items():
+            t = W.WBY_ID[tid]
+            rep.ok(judge(t, variant(good)) == [], f"{tid}: the one intended edit passes")
+            for n, b in enumerate(bads):
+                rep.ok(bool(judge(t, variant(b))), f"{tid}: wrong or too-wide edit #{n + 1} fails")
+
+
 def loop_probes(mod, rep: Report, suite: str) -> None:
     import run as R
 

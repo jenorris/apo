@@ -136,7 +136,35 @@ def _wtasks():
                 p.append(f"{n} location changed: {cfm.get('location')}")
         return p
 
+    from fixture_hard import WATCH_LINES, watch_log_body
+
+    def v_log(days: dict[int, list[str]]):
+        def check(r):
+            _, body = _note(r, "ledgers/Watch Log.md")
+            got = [ln.rstrip() for ln in body.strip("\n").split("\n")]
+            want = [ln.rstrip() for ln in watch_log_body(days).strip("\n").split("\n")]
+            if got == want:
+                return []
+            diff = [(i, g, w) for i, (g, w) in enumerate(zip(got, want)) if g != w][:3]
+            return [f"lines {len(got)} vs {len(want)}; first diffs {diff}"]
+        return check
+
+    gate, east2 = list(WATCH_LINES), list(WATCH_LINES)
+    gate[0] = "- Gate: left open."
+    east2[3] = "- Patrol: east wall (skipped)."
+    visitor = [*WATCH_LINES[:3], "- Visitor: a courier from Vel.", *WATCH_LINES[3:]]
+    LOG = ("campaign/ledgers/Watch Log.md",)
     return [
+        # long note, duplicate lines: edits must land on one occurrence (Apo: heading= scopes edits)
+        WTask("wh_log_gate", "long_note", C + "in ledgers/Watch Log.md, the Day 37 entry '- Gate: closed at dusk.' is "
+              "wrong: that night the gate was left open. Change that one line to '- Gate: left open.' and change "
+              "nothing else.", v_log({37: gate}), LOG),
+        WTask("wh_log_insert", "long_note", C + "in ledgers/Watch Log.md, under Day 152, insert the line "
+              "'- Visitor: a courier from Vel.' directly after that day's '- Patrol: west wall.' line. Change nothing "
+              "else.", v_log({152: visitor}), LOG),
+        WTask("wh_log_patrol", "long_note", C + "in ledgers/Watch Log.md, Day 241 lists '- Patrol: east wall.' twice; "
+              "the second one was skipped. Change only that second line to '- Patrol: east wall (skipped).'",
+              v_log({241: east2}), LOG),
         WTask("wh_basilisk", "wide", C + "a basilisk turned every living Silver Wake member to stone. For each living "
               "Silver Wake character, set status to stone and add [[The Basilisk Attack]] to their conditions list. "
               "Then create events/The Basilisk Attack.md with okf_type Event that lists the affected characters.", v_basilisk,

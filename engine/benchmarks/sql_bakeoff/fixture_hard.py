@@ -116,6 +116,22 @@ def ledger_lines() -> list[tuple[int, str, int]]:
     return rows + [(70, "cobalt salt", 12)]
 
 
+# Long note with duplicate lines (write tasks wh_log_*): one section per day, the same five lines in each,
+# and "- Patrol: east wall." twice inside every section. Over FILE_PREVIEW_BYTES (32 KB), so a plain
+# read_note returns a preview and the late days need heading= or max_chars.
+WATCH_DAYS = 280
+WATCH_LINES = ("- Gate: closed at dusk.", "- Patrol: east wall.", "- Patrol: west wall.", "- Patrol: east wall.",
+               "- Night watch: all quiet.")
+
+
+def watch_log_body(days: dict[int, list[str]] | None = None) -> str:
+    """The Watch Log body; ``days`` overrides the lines of the given days (for expected results)."""
+    out = ["# Watch Log", "", "The harbour watch's nightly log, one section per day.", ""]
+    for d in range(1, WATCH_DAYS + 1):
+        out += [f"## Day {d}", "", *((days or {}).get(d) or WATCH_LINES), ""]
+    return "\n".join(out)
+
+
 def build(campaign: Path, rules: Path) -> None:
     F.build(campaign, rules)
     names = census_names()
@@ -126,6 +142,7 @@ def build(campaign: Path, rules: Path) -> None:
     _w(campaign / "ledgers/Quartermaster Ledger.md",
        _fm({"okf_type": "Note", "title": "Quartermaster Ledger"})
        + "\n# Quartermaster Ledger\n\n" + log + "\n")
+    _w(campaign / "ledgers/Watch Log.md", _fm({"okf_type": "Note", "title": "Watch Log"}) + "\n" + watch_log_body())
     _w(campaign / "system/contracts/okf-contract.schema.yaml", CAMPAIGN_OKF)
     for name in SOLDIERS:
         fm = {"okf_type": "NPC", "title": name, "faction": "[[Red Hand]]", "status": "alive",
