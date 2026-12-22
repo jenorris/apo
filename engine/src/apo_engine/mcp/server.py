@@ -541,7 +541,7 @@ _READ_NOTE_REF_DESC = (
 _IF_MATCH_DESC = "etag from read_note or the last write (If-Match). Required to change an existing note."
 _HIT_DROP = ("modified", "content_hash", "bytes", "section_bytes")  # search hits: read_note gives the etag
 
-_CAUSE_DESC = "Record note that caused this."
+_CAUSE_DESC = "Path of the note this change comes from (request, event); vault:path if elsewhere."
 
 
 async def _with_cause(cause: str | None, fn, *args, **kwargs):
