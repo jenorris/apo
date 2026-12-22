@@ -393,9 +393,9 @@ def format_tool_validation_error(
         import difflib
         import re as _re
 
-        from apo_engine.mcp_action_schemas import VAULT_ACTION_FIELD_DESC
+        from apo_engine.mcp_action_schemas import VAULT_ACTIONS
 
-        valid = [a.strip() for a in VAULT_ACTION_FIELD_DESC.split("—")[0].split("|")]
+        valid = list(VAULT_ACTIONS)
         m = _re.search(r"Input tag '([^']*)'", raw)
         if not m:
             return f'vault: request needs "action"; valid: {", ".join(valid)}.'

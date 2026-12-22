@@ -138,7 +138,9 @@ VaultAction = Annotated[
     Field(discriminator="action"),
 ]
 
-VAULT_ACTION_FIELD_DESC = (
-    "list | contracts | describe | merge | project | stats | lint | okf_dry_run | types | export | grammar | schema — "
-    "each variant lists only its own params."
+VAULT_ACTIONS = (
+    "list", "contracts", "describe", "merge", "project", "stats", "lint", "okf_dry_run", "types", "export",
+    "grammar", "schema",
 )
+# The oneOf variants already name each action (``const``); the description does not repeat them.
+VAULT_ACTION_FIELD_DESC = "One action; each variant lists only its own params."

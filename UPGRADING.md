@@ -289,9 +289,12 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
     field always starts a new milestone, so A → B → C keeps B.
   - `write_note`, `edit_note`, `edit_table` and `move_note` take an optional
     `cause` (vault-relative path of a record note, such as an event, or its bare
-    title when exactly one note has that name). The write
-    is refused with `bad_cause` before anything changes when it does not
-    resolve or names a living note. `query` has `milestones.cause`.
+    title when exactly one note has that name, or `vault:path` for a record in
+    another registered vault). The write is refused with `bad_cause` before
+    anything changes when it does not resolve or names a living note.
+    `query` has `milestones.cause`: a path in the written vault, or
+    `vault:path` for another vault. Readers that join `milestones.cause` to
+    `notes.path` must split a `vault:` prefix.
   - Sidecar format `"0.2"`: optional milestone keys `cause` and `as_of`
     (reserved; never written in 1.0). 1.0 reads `"0.1"` files and rewrites the
     header on the next stamp, so nothing needs migrating. A 0.45 engine's lint

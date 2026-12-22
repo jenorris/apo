@@ -259,7 +259,10 @@ def test_two_notes_one_cause_both_carry_it_and_query_finds_them(v):
 
 
 @pytest.mark.parametrize("cause, needle", [
-    ("events/nope.md", "does not resolve"),
+    ("events/nope.md", "leave cause out"),
+    ("Raid hit the camp", "not a description of the change"),
+    ("the raid (events/raid.md)", "did you mean 'events/raid.md'"),
+    ("billing per resources/billing.md", "leave cause out"),
     ("resources/billing.md", "living note"),
     ("../outside.md", "outside the vault"),
     ("chars/vex.history.yaml", "sidecar"),
@@ -319,7 +322,7 @@ def test_cause_accepts_a_unique_title(tmp_path):
     assert resolve_cause(tmp_path, "snow day") == "events/Snow Day.md"
     (tmp_path / "old").mkdir()
     (tmp_path / "old" / "Snow Day.md").write_text("x")
-    with pytest.raises(CauseError, match="give its path"):  # two notes share the title: no guess
+    with pytest.raises(CauseError, match="matches 2 notes"):  # two notes share the title: no guess
         resolve_cause(tmp_path, "Snow Day")
     assert resolve_cause(tmp_path, "old/Snow Day") == "old/Snow Day.md"
     (tmp_path / ".trash").mkdir()
@@ -341,3 +344,26 @@ def test_cause_refuses_hidden_paths(tmp_path):
 
     with pytest.raises(CauseError):
         resolve_cause(tmp_path, ".git/config")
+
+
+def test_cause_may_name_a_record_in_another_vault(v, tmp_path, monkeypatch):
+    from apo_engine import vaults
+
+    default, bindings = vaults.load_bindings()
+    here = bindings[default]
+    inbox = tmp_path / "inbox"
+    (inbox / "requests").mkdir(parents=True)
+    (inbox / "requests/2026-12-15 cleats.md").write_text("---\ntitle: cleats\n---\nJo asks.\n", encoding="utf-8")
+    extra = vaults.VaultBinding(name="inbox", root=inbox, index=tmp_path / "inbox.db", collection="inbox")
+    monkeypatch.setattr(vaults, "load_bindings", lambda *a, **k: (default, {default: here, "inbox": extra}))
+
+    assert cause_gate("inbox:requests/2026-12-15 cleats.md", "chars/vex.md") == (
+        "inbox:requests/2026-12-15 cleats.md", None)
+    assert cause_gate("[[inbox:requests/2026-12-15 cleats]]", "chars/vex.md")[0] == (
+        "inbox:requests/2026-12-15 cleats.md")
+    _, bad = cause_gate("Jo's request inbox:requests/2026-12-15 cleats.md", "chars/vex.md")
+    assert bad["error"] == "bad_cause" and "Did you mean 'inbox:requests/2026-12-15 cleats.md'" in bad["message"]
+    assert cause_gate(f"{default}:events/raid.md", "chars/vex.md") == ("events/raid.md", None)  # this vault, prefixed
+    _, bad = cause_gate("inbox:requests/nope.md", "chars/vex.md")
+    assert bad["error"] == "bad_cause" and "leave cause out" in bad["message"]
+    assert (v / "chars/vex.md").read_text(encoding="utf-8") == CHAR  # nothing written
