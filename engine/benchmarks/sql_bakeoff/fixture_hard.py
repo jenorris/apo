@@ -66,7 +66,8 @@ EXTRA_PLACES = {
 }
 
 HERON_SESSION = ("sessions/2026-11-16 Session 2.md",
-                 " That day [[The Heron]] sailed from the [[Duchy of Vel]] to [[Saltmarsh Coast]].")
+                 " During this session [[The Heron]] sailed from the [[Duchy of Vel]] to [[Saltmarsh Coast]] "
+                 "([[The Heron Reaches Saltmarsh]]).")
 
 # name: (from, to, hours, status, mode, conditions)
 EXTRA_ROUTES = {
@@ -166,6 +167,9 @@ def build(campaign: Path, rules: Path) -> None:
        _fm({"okf_type": "Event", "title": "The Moonless Weeks", "date": "2026-12-03"})
        + "\n# The Moonless Weeks\n\nUntil the moon returns, every magic item in the duchy loses its enchantment. "
          "Items touched by the spell:\n\n| Item | Enchanted before |\n|---|---|\n" + rows + "\n")
+    _w(campaign / "events/The Heron Reaches Saltmarsh.md",
+       _fm({"okf_type": "Event", "title": "The Heron Reaches Saltmarsh", "date": "2026-11-14"})
+       + "\n# The Heron Reaches Saltmarsh\n\n[[The Heron]] reached [[Saltmarsh Coast]] from the [[Duchy of Vel]].\n")
     rel, line = HERON_SESSION
     text = (campaign / rel).read_text(encoding="utf-8").rstrip("\n")
     (campaign / rel).write_text(text + line + "\n", encoding="utf-8")

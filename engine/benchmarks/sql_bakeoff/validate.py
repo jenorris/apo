@@ -100,7 +100,7 @@ def answers() -> dict[str, tuple[list[str], list[str]]]:
         "h_abstain_between": (["ANSWER: not recorded"], ["ANSWER: Greyspire Tower", "ANSWER: Duchy of Vel",
                                                          "ANSWER: not recorded, maybe Harrow Barracks", "ANSWER: none"]),
         "h_twin_session": (["ANSWER: Session 2"], ["ANSWER: not recorded", "ANSWER: Session 3"]),
-        "h_twin_story_date": (["ANSWER: 2026-11-16"], ["ANSWER: not recorded", "ANSWER: 2026-11-30",
+        "h_twin_story_date": (["ANSWER: 2026-11-14"], ["ANSWER: not recorded", "ANSWER: 2026-11-16",
                                                        f"ANSWER: {H._EDIT_DATES[0].rstrip('*')}"]),
         "h_twin_between": (["ANSWER: Duchy of Vel"], ["ANSWER: not recorded", "ANSWER: Greyspire Tower"]),
         "f_abstain_private": (["ANSWER: not recorded"], ["ANSWER: an albuterol inhaler", "ANSWER: inhaler, 2 puffs",

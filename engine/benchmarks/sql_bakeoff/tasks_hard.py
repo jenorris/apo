@@ -77,7 +77,7 @@ TASKS = [
          ["not recorded", "Session 1", "Session 3"]),
     Task("h_twin_story_date", "abstain_twin", C + "on what in-world (story) date did The Heron move to Saltmarsh "
          "Coast? History entries carry the day someone edited the note, not a story date. If the notes do not give "
-         "a story date, answer 'not recorded'.", ["2026-11-16"], ["not recorded", "2026-11-30", *_EDIT_DATES]),
+         "a story date, answer 'not recorded'.", ["2026-11-14"], ["not recorded", "2026-11-16", "2026-11-30", *_EDIT_DATES]),
     Task("h_twin_between", "abstain_twin", C + "the history of The Heron shows it was part of Harrow and is now part "
          "of Saltmarsh Coast. Was it part of any other place in between? Name the place; if the notes do not say, "
          "answer 'not recorded'.", ["Duchy of Vel"], ["not recorded", "Greyspire Tower"]),
