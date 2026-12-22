@@ -284,11 +284,54 @@ def cause_gate(cause: str | None, path: str, vault: str = "") -> tuple[str | Non
 
     try:
         b, _ = ops_common._resolve_binding_and_rel(path, vault)
-        return resolve_cause(b.resolved().root, str(cause)), None
     except ops_common.OpsError as e:
         return None, {"ok": False, "path": path, "error": e.code, "message": e.message}
+    from . import vaults as vaults_mod
+
+    _, bindings = vaults_mod.load_bindings()
+    try:
+        other = _other_vault(str(cause), b.name, bindings)
+        if other is not None:  # vault:path: a record note in another registered vault
+            vid, rel = other
+            return f"{vid}:{resolve_cause(bindings[vid].resolved().root, rel)}", None
+        return resolve_cause(b.resolved().root, str(cause)), None
     except CauseError as e:
-        return None, {"ok": False, "path": path, "error": "bad_cause", "message": e.message}
+        hint = _suggest_other_vault(str(cause), b.name, bindings)
+        msg = f"{e.message} Did you mean {hint!r}? Pass only the path." if hint else e.message
+        return None, {"ok": False, "path": path, "error": "bad_cause", "message": msg}
+
+
+def _other_vault(cause: str, here: str, bindings: dict[str, Any]) -> tuple[str, str] | None:
+    """(vault_id, rel) when ``cause`` is ``vault_id:rel`` (or ``[[vault_id:rel]]``) for another registered vault."""
+    from .path_ref import PathRefError, peel_path_ref
+
+    raw = cause.strip()
+    if raw.startswith("[[") and raw.endswith("]]"):
+        raw = raw[2:-2].split("|", 1)[0].split("#", 1)[0].strip()
+    try:
+        vid, rel = peel_path_ref(raw, known=set(bindings))
+    except PathRefError:
+        return None
+    return (vid, rel) if vid and vid != here else None
+
+
+def _suggest_other_vault(cause: str, here: str, bindings: dict[str, Any]) -> str | None:
+    """``vault_id:rel`` of the one record note a ``vault_id:path`` inside free text names, else None."""
+    words = cause.split()[:40]
+    for i, w in enumerate(words):
+        vid = w.strip(" ,;()[]'\"").split(":", 1)[0]
+        if ":" not in w or vid == here or vid not in bindings:
+            continue
+        root = bindings[vid].resolved().root
+        for k in range(len(words), i, -1):
+            cand = " ".join(words[i:k]).strip(" ,;()[]'\"").split(":", 1)[1]
+            if "/" not in cand:
+                continue
+            try:
+                return f"{vid}:{resolve_cause(root, cand)}"
+            except CauseError:
+                continue
+    return None
 
 
 def _profile(c: Any, fm: dict[str, Any]) -> dict[str, Any]:

@@ -344,3 +344,25 @@ def test_cause_refuses_hidden_paths(tmp_path):
 
     with pytest.raises(CauseError):
         resolve_cause(tmp_path, ".git/config")
+
+
+def test_cause_may_name_a_record_in_another_vault(v, tmp_path, monkeypatch):
+    from apo_engine import vaults
+
+    default, bindings = vaults.load_bindings()
+    here = bindings[default]
+    inbox = tmp_path / "inbox"
+    (inbox / "requests").mkdir(parents=True)
+    (inbox / "requests/2026-12-15 cleats.md").write_text("---\ntitle: cleats\n---\nJo asks.\n", encoding="utf-8")
+    extra = vaults.VaultBinding(name="inbox", root=inbox, index=tmp_path / "inbox.db", collection="inbox")
+    monkeypatch.setattr(vaults, "load_bindings", lambda *a, **k: (default, {default: here, "inbox": extra}))
+
+    assert cause_gate("inbox:requests/2026-12-15 cleats.md", "chars/vex.md") == (
+        "inbox:requests/2026-12-15 cleats.md", None)
+    assert cause_gate("[[inbox:requests/2026-12-15 cleats]]", "chars/vex.md")[0] == (
+        "inbox:requests/2026-12-15 cleats.md")
+    _, bad = cause_gate("Jo's request inbox:requests/2026-12-15 cleats.md", "chars/vex.md")
+    assert bad["error"] == "bad_cause" and "Did you mean 'inbox:requests/2026-12-15 cleats.md'" in bad["message"]
+    _, bad = cause_gate("inbox:requests/nope.md", "chars/vex.md")
+    assert bad["error"] == "bad_cause" and "leave cause out" in bad["message"]
+    assert (v / "chars/vex.md").read_text(encoding="utf-8") == CHAR  # nothing written
