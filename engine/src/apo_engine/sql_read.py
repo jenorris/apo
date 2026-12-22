@@ -854,7 +854,7 @@ _SCHEMA_ONLY = {"link_fields", "fields_at"}  # queryable and in schema(); left o
 _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
 
 
-DESC_MAX = 1520  # chars; with the name and params the query tool must stay under test_mcp_schema_size's 1,920
+DESC_MAX = 1572  # chars (+52 for the A3 evidence budget, so it does not displace frontmatter columns); with the name and params the query tool must stay under test_mcp_schema_size's 1,980
 
 
 def _link_keys(vaults: list[str] | None) -> set[str]:
@@ -913,9 +913,10 @@ def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_M
              " types.registered=0: not in the OKF contract."
              " Rows are current unless a warning names a path: read_note only those; do not re-read notes to confirm a query."
              # Stop rule, 2026-12-16 A/B (n=2-4): Inkling hard 15/20 -> 19/20; Qwen4 median calls 15 -> 8.
+             # Evidence budget ("…suffice"): A/B A3, 2026-12-22.
              " Answer once each claim is backed by a returned row;"
              " if two different lookups return nothing, or rows find the subject but none states the fact,"
-             " say it is not recorded.")
+             " say it is not recorded; the note, its milestones and one fts query suffice.")
 
     def build(shown: list[str], cut: bool) -> str:
         more = " Every frontmatter key is a notes column." if (cut or not keys) else ""

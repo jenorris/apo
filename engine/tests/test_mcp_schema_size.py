@@ -26,10 +26,10 @@ from test_patch_note_schema import _list_tools_lean, _tool_params
 # 1.0 (2026-12-16): SQL reads (query) + universal writes (edit_note, edit_table) replace
 # filter_notes, graph_neighbors, history, patch_note, append_note, patch_table.
 # Bake-off: docs/audits/sql-read-bakeoff.md. Measured 14.3k with an empty vault.
-TOTAL_TOOLS_CHAR_CEILING = 15_000
+TOTAL_TOOLS_CHAR_CEILING = 15_500  # operator 2026-12-22: room for benched wording; size is not the target
 EDIT_NOTE_CHAR_CEILING = 1_400
 EDIT_TABLE_CHAR_CEILING = 1_000
-QUERY_CHAR_CEILING = 1_920  # +view examples, no-re-read rule (h8_deep 1/4 -> 4/4) and stop rule (2026-12-16 A/B)
+QUERY_CHAR_CEILING = 1_980  # +A3 evidence budget (2026-12-22); +view examples, no-re-read rule (h8_deep 1/4 -> 4/4) and stop rule (2026-12-16 A/B)
 MCP_INSTRUCTIONS_CHAR_CEILING = 600
 
 
