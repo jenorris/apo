@@ -102,8 +102,58 @@ def format_types(rep: dict) -> str:
 for _old, _new in (("APO_SERVER_URL", "APO_MCP_URL"), ("APO_TOKEN", "APO_MCP_TOKEN")):
     if (os.environ.get(_old) or "").strip():
         raise SystemExit(f"{_old} was renamed {_new} in Apo 1.0; rename it in your environment")
-_MCP_URL = os.environ.get("APO_MCP_URL") or "http://127.0.0.1:8878/mcp"
+DEFAULT_MCP_URL = "http://127.0.0.1:8878/mcp"
+ENGINE_FILE = os.path.join(".apo", "engine.json")
+_MCP_URL = os.environ.get("APO_MCP_URL") or DEFAULT_MCP_URL
 _http_session: dict = {}
+
+
+def engine_file_for_dir(cwd: str) -> tuple[str, str] | None:
+    """(mcp_url, file) from the nearest `.apo/engine.json` at or above cwd, else None.
+
+    A vault served by a second engine (another branch, another port) says so in
+    this host-local file at its root: `{"mcp_url": "http://127.0.0.1:8890/mcp"}`.
+    `~/.apo` is the engine's own state folder, never a vault's, so the home
+    directory itself is skipped.
+    """
+    home = os.path.realpath(os.path.expanduser("~"))
+    d = os.path.realpath(cwd)
+    while True:
+        path = os.path.join(d, ENGINE_FILE)
+        if d != home and os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError) as e:
+                raise ApoError(f"{path}: unreadable ({e})") from e
+            url = data.get("mcp_url") if isinstance(data, dict) else None
+            if not isinstance(url, str) or not url.strip():
+                raise ApoError(f'{path}: needs a string "mcp_url"')
+            return url.strip(), path
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def use_engine_for_dir(cwd: str) -> str:
+    """Pick the engine: $APO_MCP_URL, else the vault's .apo/engine.json, else the default.
+
+    The choice is exported as $APO_MCP_URL so apo-remote, which apo_call runs
+    when installed, talks to the same engine. Returns where the URL came from.
+    """
+    global _MCP_URL
+    if os.environ.get("APO_MCP_URL"):
+        _MCP_URL = os.environ["APO_MCP_URL"]
+        return "$APO_MCP_URL"
+    found = engine_file_for_dir(cwd)
+    if found is None:
+        _MCP_URL = DEFAULT_MCP_URL
+        return "default"
+    _MCP_URL = found[0]
+    os.environ["APO_MCP_URL"] = found[0]
+    _http_session.clear()
+    return found[1]
 
 
 def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | None]:
@@ -1201,7 +1251,8 @@ def resolve_vault(flag: str | None, env: str | None, cwd: str, roots: dict[str, 
     if found is None:
         raise ApoError(
             "not inside a vault — cd into one, pass --vault NAME, or set APO_VAULT. "
-            f"Known vaults: {', '.join(sorted(roots))}"
+            f"Known vaults: {', '.join(sorted(roots))} (at {_MCP_URL}; a vault served by another "
+            f"engine names it in {ENGINE_FILE} at its root, or set APO_MCP_URL)"
         )
     return Resolved(found[0], roots[found[0]], "current directory", cwd)
 
@@ -1305,9 +1356,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         cwd = os.getcwd()
+        engine_source = use_engine_for_dir(cwd)
         res = resolve_vault(args.vault, os.environ.get("APO_VAULT"), cwd, vault_roots())
         if args.cmd == "vault":
-            print(f"{res.vault}\t{res.root}\t(from {res.source})")
+            print(f"{res.vault}\t{res.root}\t(from {res.source})\tengine {_MCP_URL} (from {engine_source})")
             return 0
         vid, root = res.vault, res.root
         ops = Ops(Scope(vid))
