@@ -160,6 +160,8 @@ def truth_hard(mod, rep: Report) -> None:
     rep.ok(heron == [["Harrow", "Duchy of Vel"], ["Duchy of Vel", "Saltmarsh Coast"]],
            f"The Heron keeps both moves (history_every): {heron}")
     s3 = rows(mod, "SELECT count(*) FROM fts WHERE q='Heron' AND path LIKE 'sessions/2026-11-16%'")
+    sd = rows(mod, "SELECT value FROM props WHERE key='story_date'")
+    rep.ok(sd == [["2026-11-14"]], f"only The Heron's event carries a story_date: {sd}")
     rep.ok(s3 == [[1]], f"Session 2 records The Heron's move: {s3}")
     rep.ok(rows(mod, "SELECT count(*) FROM fts WHERE q='Gull Saltmarsh'") == [[0]],
            "no note body says The Gull went to Saltmarsh (the Gull tasks stay unanswerable)")
