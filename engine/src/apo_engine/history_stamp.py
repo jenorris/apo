@@ -77,19 +77,79 @@ _CAUSE_SUFFIXES = (".md", ".yaml", ".yml", ".json")
 def _unique_title(base: Path, name: str) -> str | None:
     """Vault-relative path of the one note named ``name`` (a bare title, no folder), else None.
 
-    Agents pass the title they would write as a [[link]]. Two notes with that name, or one only
-    under a hidden folder, give None: the caller then refuses as before. Symlinked dirs are not followed.
+    Agents pass the title they would write as a [[link]]. Two notes with that name give None:
+    the caller then refuses and lists them. Symlinked dirs are not followed.
     """
+    hits = _title_hits(base, name)
+    return hits[0] if len(hits) == 1 else None
+
+
+def _title_hits(base: Path, name: str, cap: int = 5) -> list[str]:
+    """Sorted vault-relative paths (at most ``cap``) of notes named ``name``; hidden folders skipped."""
     if "/" in name or not name:
-        return None
+        return []
     want = (name if name.lower().endswith(_CAUSE_SUFFIXES) else name + ".md").lower()
     hits: list[str] = []
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [d for d in dirnames if not d.startswith(".")]
         hits += [(Path(dirpath) / f).relative_to(base).as_posix() for f in filenames if f.lower() == want]
-        if len(hits) > 1:
-            return None
-    return hits[0] if hits else None
+        if len(hits) >= cap:
+            break
+    return sorted(hits[:cap])
+
+
+_LEAVE_OUT = "If no record note exists, leave cause out; do not create a note just to cite it."
+
+
+def _suggest(base: Path, raw: str) -> str | None:
+    """The one existing note a path inside free-text ``raw`` names ("Jo's request: requests/x.md"), else None."""
+    words = raw.split()[:40]
+    for i in range(len(words)):
+        for k in range(len(words), i, -1):
+            cand = " ".join(words[i:k]).strip(" ,;()[]'\"").lstrip("/")
+            if "/" not in cand:
+                continue
+            if re.match(r"[\w-]+:", cand):
+                continue  # vault-qualified: another vault, not this one
+            for c in ([cand] if cand.lower().endswith(_CAUSE_SUFFIXES) else [cand + ".md"]):
+                full = (base / c).resolve()
+                if full.is_relative_to(base) and full.is_file() and not _has_dot(c):
+                    rel = full.relative_to(base).as_posix()
+                    if not _is_living(base, rel):
+                        return rel
+    return None
+
+
+def _is_living(root: Path, rel: str) -> bool:
+    """True when the contract classes the Markdown note at ``rel`` as living (its facts change)."""
+    if not rel.lower().endswith(".md"):
+        return False
+    from .type_profiles import class_for_fm
+
+    c = _contract_of(root)
+    if c is None:
+        return False
+    fm, _ = _split((root / rel).read_text(encoding="utf-8", errors="replace"))
+    return class_for_fm(c, rel, fm) == "living"
+
+
+def _has_dot(rel: str) -> bool:
+    from .note_format import has_blocked_dot_segment
+
+    return has_blocked_dot_segment(rel)
+
+
+def _unresolved_message(base: Path, cause: str, raw: str) -> str:
+    """Refusal text for a cause that names no note: what a cause is, and how to recover."""
+    head = f"cause {cause!r} is not the path of a note in this vault"
+    same = _title_hits(base, raw)
+    if len(same) > 1:
+        return f"cause {cause!r} matches {len(same)} notes ({', '.join(repr(h) for h in same)}); give its path."
+    hint = _suggest(base, raw)
+    if hint:
+        return f"{head}; did you mean {hint!r}? Pass only the path."
+    return (f"{head}. cause takes the path of an existing record note (an event, a decision, a request), "
+            f"not a description of the change. {_LEAVE_OUT}")
 
 
 def resolve_cause(root: Path, cause: str) -> str:
@@ -124,7 +184,7 @@ def resolve_cause(root: Path, cause: str) -> str:
     else:
         found = _unique_title(base, rel)
         if found is None:
-            raise CauseError(f"cause {cause!r} does not resolve to a note in this vault; give its path")
+            raise CauseError(_unresolved_message(base, cause, raw))
         full = (base / found).resolve()  # same as the path branch: check the file the link really is
         if not full.is_relative_to(base) or not full.is_file():
             raise CauseError(f"cause {cause!r} is outside the vault")
@@ -137,14 +197,11 @@ def resolve_cause(root: Path, cause: str) -> str:
         raise CauseError(f"cause {cause!r} resolves to a hidden path; name a note")
     if not rel.lower().endswith(_CAUSE_SUFFIXES):
         raise CauseError(f"cause {cause!r} does not resolve to a note in this vault")
-    if rel.lower().endswith(".md"):
-        from .type_profiles import class_for_fm
-
-        c = _contract_of(root)
-        if c is not None:
-            fm, _ = _split((root / rel).read_text(encoding="utf-8", errors="replace"))
-            if class_for_fm(c, rel, fm) == "living":
-                raise CauseError(f"cause {rel!r} is a living note; a cause must be a record (an event, a decision)")
+    if _is_living(root, rel):
+        raise CauseError(
+            f"cause {rel!r} is a living note (its facts change); a cause must be a record note "
+            f"(an event, a decision, a request). {_LEAVE_OUT}"
+        )
     return rel
 
 

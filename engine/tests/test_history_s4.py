@@ -259,7 +259,10 @@ def test_two_notes_one_cause_both_carry_it_and_query_finds_them(v):
 
 
 @pytest.mark.parametrize("cause, needle", [
-    ("events/nope.md", "does not resolve"),
+    ("events/nope.md", "leave cause out"),
+    ("Raid hit the camp", "not a description of the change"),
+    ("the raid (events/raid.md)", "did you mean 'events/raid.md'"),
+    ("billing per resources/billing.md", "leave cause out"),
     ("resources/billing.md", "living note"),
     ("../outside.md", "outside the vault"),
     ("chars/vex.history.yaml", "sidecar"),
@@ -319,7 +322,7 @@ def test_cause_accepts_a_unique_title(tmp_path):
     assert resolve_cause(tmp_path, "snow day") == "events/Snow Day.md"
     (tmp_path / "old").mkdir()
     (tmp_path / "old" / "Snow Day.md").write_text("x")
-    with pytest.raises(CauseError, match="give its path"):  # two notes share the title: no guess
+    with pytest.raises(CauseError, match="matches 2 notes"):  # two notes share the title: no guess
         resolve_cause(tmp_path, "Snow Day")
     assert resolve_cause(tmp_path, "old/Snow Day") == "old/Snow Day.md"
     (tmp_path / ".trash").mkdir()
