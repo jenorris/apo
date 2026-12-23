@@ -57,6 +57,7 @@ Tuning: [index-concurrency.md](index-concurrency.md).
 | `APO_INGEST_DIR` | `resources/wiki` | Advisory convention for wiki ingest paths |
 | `APO_SEND_ALLOW_ROOTS` | (empty) | Colon-separated host roots `import_note` may read. Unset allows no host path. |
 | `APO_SEND_MAX_BYTES` | `5242880` | Max size for host-source `.md` copies (`import_note`) |
+| `APO_GIT_SYNC_ON_BLOCK_ARGV` | (empty) | JSON array run once when git sync enters `blocked` (no shell) — see [contracts/git.md](contracts/git.md#block-hook) |
 | `APO_SYNC_LOCK_WAIT_S` | `30` | How long git sync waits for in-flight note writes before a merge, rebase or commit; on timeout it reports `busy` and retries next cycle |
 
 Multi-vault variables (`APO_VAULTS_ROOT`, `APO_VAULT_PATHS`, `APO_DEFAULT_VAULT`): [multi-vault.md](multi-vault.md).
