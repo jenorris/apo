@@ -1,6 +1,6 @@
 # Apo 1.0 release plan
 
-Status: D1–D9, D11, D12, D14 and the SQL surface merged on `develop`; D15–D18 (history identity, `history_every`, cause, scoped personas; added 2026-12-16) shipped, D18 after a maintainer security review; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
+Status: D1–D9, D11, D12, D14 and the SQL surface merged on `develop`; D15–D18 (history identity, `history_every`, cause, scoped personas; added 2026-12-16) shipped, D18 after a maintainer security review; scope cuts D19–D23 decided 2026-12-23; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
 
 1.0 is a surface contract: one way to do each thing, safe write defaults, one
 error channel, one key per concept in replies. It is run as **expand on `main`,
@@ -33,6 +33,12 @@ see **Soak coverage**.
 | D16 Per-field no-coalesce (2026-12-16) | Type profiles gain `history_every: [fields]`. A change to a listed field always appends its own milestone instead of merging into the same-day one, so an itinerary such as A → B → C keeps B. Default empty: behaviour is unchanged for vaults that do not opt in. Detail: [history plan D7, S4b](plans/1.0-history-sidecar.md) |
 | D17 Milestone `cause` and reserved `as_of` (2026-12-16) | Milestones gain optional `cause` (a vault-relative link to a record note, e.g. an event) and a reserved, free-text `as_of` that the 1.0 engine never writes. The mutating tools take an optional `cause=` (one optional parameter on the core `write_note` and `edit_note`, bounded by the schema-size budget; if it does not fit, only the more-tier tools take it and core writes use a `cause:` frontmatter link); coalescing keys on author + local day + cause, so one event's edits across many notes share a cause and never fold into unrelated same-day edits. The sidecar format moves to `"0.2"` (optional keys only); readers accept `"0.1"`. Settled before rc.1 because 1.0 freezes the sidecar format. Detail: [history plan D8, S4c](plans/1.0-history-sidecar.md) |
 | D18 Scoped personas, read-only scope (2026-12-16) | An OIDC persona in `mcp-auth.json` may carry `vaults`, `default_vault` and `read_only_vaults`, enforced by `VaultScopeMiddleware` exactly like a scoped bearer token; a bearer token may carry `read_only_vaults` too. Today a persona-authenticated caller is unscoped and sees every vault on the instance, and read-only exists only per instance. Additive config: an unscoped persona behaves as today. Security review at maintainer tier before merge. Detail: [history plan D9, S4d](plans/1.0-history-sidecar.md) |
+| Scope rule (2026-12-23) | Before 1.0, cut a feature that is on the 1.0 contract (MCP schema, config names, binaries) and has no live use; anything kept can only go in 2.0 or behind a 1.x deprecation. Evidence and the keep list: [audits/1.0-scope-cuts.md](audits/1.0-scope-cuts.md). Isolating what stays (write hooks, install extras, an import rule) is post-1.0 |
+| D19 Cut query expansion (2026-12-23) | `search_notes` loses `expand=` and `intent=`; `APO_QUERY_EXPAND*` and `just setup-query-expand-model` go. Never enabled live and its model was not installed, yet both params cost schema chars on every host. No 0.45 deprecation |
+| D20 Keep the Ollama backend (2026-12-23) | `llamacpp` (default), `ollama` and `fastembed` all stay supported through 1.x |
+| D21 `APO_VAULTS` is supported (2026-12-23) | The JSON registry is no longer a "legacy shim": it is the supported way to register explicit and read-only vaults (`okf ingest` writes it) and stops warning. `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` stay for discovery |
+| D22 Remove the Go client (2026-12-23) | `apo-engine call` and `apo-engine tools` speak MCP over stdlib HTTP, as the vault CLI already does; `client/` (`apo-remote`), its CI job, `just client-install` and the setup build go. `APO_REMOTE_BIN` is no longer read |
+| D23 Remove ignored config (2026-12-23) | The git contract's `sync.on_block_command` (ignored and warned on 0.45; use `APO_GIT_SYNC_ON_BLOCK_ARGV`) and `APO_SEARCH_EXCLUDE` (use a search contract) are no longer read or warned about |
 
 ## Soak coverage
 
@@ -141,4 +147,4 @@ Scripts calling `apo-local write` on existing notes (pass mtime or `--overwrite`
 allow-lists and permissions · mcp-apo skill (`place` → `move_note`, `delete_note`,
 `memory_status`, strict/overwrite rules) · vault docs teaching `write_note` overwrite ·
 Optima (`contract_path` after M9; pin `apo-engine>=0.45,<2`) · vault CLI on other
-machines (deploy 0.45 CLI before any 1.0 engine).
+machines (deploy 0.45 CLI before any 1.0 engine). · git contracts that still set `sync.on_block_command`: move the command to `APO_GIT_SYNC_ON_BLOCK_ARGV` in the watcher's environment (D23) · scripts that call `apo-remote` directly: use `apo-engine call` (D22).
