@@ -124,7 +124,7 @@ may follow in 1.0.x without a breaking change if review is not done by rc.1).
 ## Gates
 
 Schema-size ceilings (lowered in M8) · golden reply shapes (a diff needs an
-`UPGRADING.md` line) · tool-surface test (`test_apo_admin.py`; 13 tools in 1.0) ·
+`UPGRADING.md` line) · tool-surface test (`test_apo_admin.py`; 11 tools in 1.0) ·
 agent-success benchmark (`engine/benchmarks/agent_success/`, ~10 tasks on the local
 model) at every rc and for D5/D7 · bench gate (`just bench`; thresholds in the decisions table) at every rc · CI runs `cli/tests`.
 
