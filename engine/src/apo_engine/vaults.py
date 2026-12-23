@@ -10,12 +10,11 @@ Discovery (preferred → fallback):
    each immediate child with a usage-contract ``vault_id`` is registered.
 2. ``APO_VAULT_PATHS`` / repeatable ``--vault-path PATH`` — explicit roots
    (Workbench escape hatch for non-sibling trees such as ``compliance``).
-3. ``APO_VAULTS`` JSON registry — **roots only**; ``collection`` is ignored (names come from
-   usage ``vault_id``, else the JSON key). Optional ``remote`` (GitHub ``owner/repo``), ``contracts``.
-   Still the only way to mark a vault ``read_only`` — this is how
-   ``apo-engine okf ingest`` mounts a foreign OKF bundle. Prefer
-   ``APO_VAULTS_ROOT`` / ``APO_VAULT_PATHS`` for ordinary (writable)
-   multi-vault registration; emits a one-shot stderr note when used for that.
+3. ``APO_VAULTS`` JSON registry (supported, D21) — explicit roots with optional
+   ``read_only``, ``remote`` (GitHub ``owner/repo``) and ``contracts``; names come
+   from usage ``vault_id``, else the JSON key, and ``collection`` is ignored. The
+   only way to mark a vault ``read_only`` — this is how ``apo-engine okf ingest``
+   mounts a foreign OKF bundle. Read only when 1 and 2 find nothing.
 4. Legacy single-root: ``APO_NOTES_ROOT`` / ``APO_INDEX`` /
    ``APO_RUNTIME_COLLECTION``.
 
@@ -52,10 +51,6 @@ _USAGE_CANDIDATES = (
     Path("system") / "config" / "usage-contract.schema.yaml",
     Path("system") / "config" / "usage-contract.yaml",
 )
-
-# One-shot stderr warn for APO_VAULTS shim per process.
-_APO_VAULTS_WARNED = False
-
 
 @dataclass(frozen=True)
 class VaultBinding:
@@ -363,22 +358,6 @@ def _binding_for_root(root: Path) -> VaultBinding | None:
     ).resolved()
 
 
-def _warn_apo_vaults_shim() -> None:
-    global _APO_VAULTS_WARNED
-    if _APO_VAULTS_WARNED:
-        return
-    _APO_VAULTS_WARNED = True
-    msg = (
-        "APO_VAULTS: collection is ignored; names come from usage-contract "
-        "vault_id (the JSON key only when the bundle has no usage contract). "
-        "Still supported for read-only vault mounts (apo-engine okf "
-        "ingest) — for ordinary multi-vault registration prefer "
-        "APO_VAULTS_ROOT (parent directory of vaults) or APO_VAULT_PATHS / "
-        "--vault-path."
-    )
-    print(f"apo: note: {msg}", file=sys.stderr)
-
-
 def _load_vaults_raw() -> dict | None:
     raw = os.environ.get("APO_VAULTS", "").strip()
     if not raw:
@@ -496,13 +475,12 @@ def _bindings_from_paths(paths: list[Path]) -> dict[str, VaultBinding]:
     return out
 
 
-def _bindings_from_apo_vaults_shim(data: dict) -> tuple[dict[str, VaultBinding], str | None]:
-    """Compat: roots (+ optional index). Returns (bindings, json_default).
+def _bindings_from_apo_vaults(data: dict) -> tuple[dict[str, VaultBinding], str | None]:
+    """``APO_VAULTS`` registry: roots (+ optional index). Returns (bindings, json_default).
 
     The name is the usage-contract ``vault_id``. A bundle with no usage contract
     (a foreign read-only OKF bundle) is registered under its JSON key instead.
     """
-    _warn_apo_vaults_shim()
     vaults_raw = data.get("vaults") or {}
     if not isinstance(vaults_raw, dict) or not vaults_raw:
         raise ValueError("APO_VAULTS.vaults must be a non-empty object")
@@ -667,13 +645,13 @@ def _load_bindings_uncached() -> tuple[str, dict[str, VaultBinding]]:
             _add_binding(out, b, source="APO_VAULT_PATHS")
 
     data = None
-    # Compat shim only when it is the sole discovery mechanism — do not merge a
-    # leftover ~/.apo/vaults.json into COLLECTION_ROOT / VAULT_PATHS desks.
+    # APO_VAULTS only when it is the sole discovery mechanism — do not merge a
+    # leftover ~/.apo/vaults.json into APO_VAULTS_ROOT / APO_VAULT_PATHS desks.
     if not out:
         data = _load_vaults_raw()
         if data is not None:
-            shim, json_default = _bindings_from_apo_vaults_shim(data)
-            for b in shim.values():
+            registry, json_default = _bindings_from_apo_vaults(data)
+            for b in registry.values():
                 _add_binding(out, b, source="APO_VAULTS")
     else:
         json_default = None

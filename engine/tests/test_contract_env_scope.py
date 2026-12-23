@@ -106,7 +106,6 @@ class ReadOnlyBundleKeyTests(unittest.TestCase):
         self.base = Path(self.tmp.name)
         vaults.invalidate_bindings_cache()
         vaults._vault_id_cache.clear()
-        vaults._APO_VAULTS_WARNED = False
 
     def tearDown(self):
         vaults.invalidate_bindings_cache()

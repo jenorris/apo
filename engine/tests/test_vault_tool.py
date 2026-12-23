@@ -277,7 +277,7 @@ class WriteHabitsProjectTest(unittest.TestCase):
         self.assertIn("Thread", body)
         self.assertIn("## Git safety", body)
         self.assertIn("`.env`", body)
-        self.assertIn("notify-send blocked", body)
+        self.assertNotIn("notify-send blocked", body)  # D23: not read, not shown
         self.assertIn("## Telemetry privacy", body)
         self.assertIn("retention=30d", body)
         self.assertIn("## Local web browser", body)
@@ -942,7 +942,7 @@ class VaultOpTest(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertIn("## Git safety", out["body"])
         self.assertIn("`.env`", out["body"])
-        self.assertIn("notify-send blocked", out["body"])
+        self.assertNotIn("notify-send blocked", out["body"])  # D23: not read, not shown
 
     def test_project_carries_provenance_and_every_vaults_write_habits(self):
         (self.b / "system" / "contracts" / "usage-contract.schema.yaml").write_text(

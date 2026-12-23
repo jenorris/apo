@@ -308,6 +308,17 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   the env names are ignored. Drop the arguments; plain `search_notes` is the
   same hybrid search. The `apo-query-expand` Ollama model can be removed
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
+- **D21 `APO_VAULTS` is supported.** No change to how it loads: it is still
+  read only when `APO_VAULTS_ROOT` and `APO_VAULT_PATHS` find nothing. It no
+  longer prints a stderr note, and docs stop calling it a legacy shim.
+- **D23 Deprecated config removed.** `sync.on_block_command` in a git contract
+  is not read (0.45 already ignored it with a warning); set
+  `APO_GIT_SYNC_ON_BLOCK_ARGV` in the watcher's environment instead
+  ([docs/contracts/git.md](docs/contracts/git.md#block-hook)) and delete the
+  key, which contract lint now reports as unknown. `APO_SEARCH_EXCLUDE` is not
+  read: a vault with no search contract gets no default exclude, so move the
+  globs to that vault's `system/contracts/search-contract.yaml`
+  (`default_exclude`).
 - The `query` description is up to 52 chars longer (stop rule names an
   evidence budget). Hosts that cap total tool-schema size: the 1.0 surface
   stays under 15,500 chars. No call changes.

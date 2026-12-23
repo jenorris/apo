@@ -351,7 +351,7 @@ def run_watch(
     """Watch one or more vaults; consume deferred/purge queues; index incrementally.
 
     Multi-vault discovery (``APO_VAULTS_ROOT`` / ``APO_VAULT_PATHS`` /
-    ``APO_VAULTS`` shim): one watcher thread per vault. The supervisor re-reads
+    ``APO_VAULTS`` registry): one watcher thread per vault. The supervisor re-reads
     the registry on ``wake-registry``, registry/collection-root mtime, and
     **hot-adds** / **soft-removes** vaults without a full process restart.
     Soft-remove keeps ``index-*.db`` / deferred queues on disk.

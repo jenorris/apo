@@ -12,6 +12,14 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Changed (breaking)
 
+- **Deprecated config removed** (D23). A git contract's `sync.on_block_command`
+  is not read (0.45 ignored it with a warning; use `APO_GIT_SYNC_ON_BLOCK_ARGV`);
+  contract lint reports it as an unknown key, and `vault(action=project)` stops
+  rendering it in Git safety. `APO_SEARCH_EXCLUDE` is not read: default excludes
+  come only from a vault's search contract.
+- **`APO_VAULTS` is a supported registry** (D21). Loading is unchanged; the
+  one-shot stderr note is gone and the docs stop calling it a legacy shim. It
+  remains the only way to register a read-only vault.
 - **Query expansion removed** (D19). `search_notes` drops `expand` and
   `intent`; `apo-local search` drops `--expand` and `--intent`;
   `APO_QUERY_EXPAND*` and `just setup-query-expand-model` are gone, along with

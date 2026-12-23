@@ -29,5 +29,6 @@ Desk: `vault(request={action: "merge"|"project"})` + `~/.apo/desk.yaml`
 Set `APO_VAULTS_ROOT` (parent directory of vaults, autoconfigure) and/or
 `APO_VAULT_PATHS` (explicit roots) plus `APO_DEFAULT_VAULT`. Tools take `vault=`;
 watch runs one thread per vault. Foreign OKF bundles can register as **read-only**
-vaults. `APO_VAULTS` (JSON registry) still loads as a legacy roots-only compat shim.
+vaults. `APO_VAULTS` (JSON registry) lists roots explicitly and is the only way to mark a vault
+`read_only`; it is read only when the two discovery variables find nothing.
 See [multi-vault.md](multi-vault.md).

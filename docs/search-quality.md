@@ -73,8 +73,8 @@ Honest read:
    ```
 
    Audit/session vaults should ship `default_exclude: []` — their primary
-   content lives under `inbox/daily`. Legacy desk-wide fallback:
-   `APO_SEARCH_EXCLUDE` env (deprecated; used only when no vault contract).
+   content lives under `inbox/daily`. A vault with no search contract gets no
+   default exclude (the `APO_SEARCH_EXCLUDE` env fallback was removed in 1.0, D23).
 
    `folder=`-scoped searches and caller-provided `exclude=` are never touched;
    responses carry `default_exclude` so agents can see the filter was applied.

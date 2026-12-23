@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import re
 from datetime import tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -282,16 +281,6 @@ EMBED_CONCURRENCY: int = int(os.environ.get("APO_EMBED_CONCURRENCY", "2"))
 # or collection-root mtime) — the TTL is only a safety net for a change load_bindings()
 # can't see cheaply, such as a single vault's own contract file being edited in place.
 BINDINGS_CACHE_TTL: float = float(os.environ.get("APO_BINDINGS_CACHE_TTL", "15"))
-
-# Default exclude globs for *unscoped* searches when the vault has no
-# search-contract.schema.yaml (legacy desk-wide fallback — prefer vault-side
-# ``system/contracts/search-contract.schema.yaml`` per vault).
-# Space/comma separated. Session logs and archives crowd out canonical notes in
-# recall — measured +8pts hit@5 on a noisy PARA vault with:
-#   default_exclude: [inbox/daily/*, archives/*]
-SEARCH_EXCLUDE_DEFAULT: list[str] = [
-    g for g in re.split(r"[,\s]+", os.environ.get("APO_SEARCH_EXCLUDE", "").strip()) if g
-]
 
 # Optional local cross-encoder reranker over fused hybrid candidates (opt-in).
 # Requires the `rerank` extra (fastembed ONNX). First use downloads the model

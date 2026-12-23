@@ -81,7 +81,6 @@ class SearchVaultsFanoutTests(unittest.TestCase):
         self._env.start()
         self._patches = [
             mock.patch.object(embeddings, "embed", _fake_embed),
-            mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", []),
         ]
         for p in self._patches:
             p.start()

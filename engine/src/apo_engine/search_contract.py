@@ -10,8 +10,6 @@ consumed by :mod:`apo_engine.ranking` to decide when an unscoped query counts
 as an "architecture query" (vault-wide diagram/mermaid boost). A vault with no
 ``boost_vocab`` key gets no such boost at all — there is no built-in fallback
 list.
-
-Fallback: ``APO_SEARCH_EXCLUDE`` env (deprecated desk-wide default).
 """
 
 from __future__ import annotations
@@ -20,7 +18,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-from apo_engine import config
 from apo_engine import vault_contracts as vc
 
 SEARCH_CONTRACT_CANDIDATES = (
@@ -103,7 +100,7 @@ def resolve_search_exclude(
     """Resolve effective exclude globs for one vault.
 
     Returns ``(effective_exclude, applied_default, source)`` where ``source`` is
-    ``caller`` | ``folder`` | ``folder_exclude`` | ``vault`` | ``env`` | ``none``.
+    ``caller`` | ``folder`` | ``folder_exclude`` | ``vault`` | ``none``.
     """
     if caller_exclude:
         return list(caller_exclude), None, "caller"
@@ -125,9 +122,6 @@ def resolve_search_exclude(
         if vault_defaults:
             return vault_defaults, vault_defaults, "vault"
         return None, None, "vault"
-    if config.SEARCH_EXCLUDE_DEFAULT:
-        env_defaults = list(config.SEARCH_EXCLUDE_DEFAULT)
-        return env_defaults, env_defaults, "env"
     return None, None, "none"
 
 

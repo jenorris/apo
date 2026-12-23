@@ -131,7 +131,6 @@ _BLOCKING_MARKERS = (
 _STATUS_REL = Path(".apo") / "git-sync-status.json"
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
-_LEGACY_COMMAND_WARNED_ROOTS: set[str] = set()
 
 Action = Literal["status", "run", "pull", "rebase", "clear_block"]
 
@@ -258,16 +257,6 @@ def sync_settings(vault_root: Path) -> SyncSettings:
         pull_iv = 900.0
     _default_tmpl = "apo: sync {iso_local} · {path_count} paths · {top_folders}"
     tmpl = str(sync.get("commit_message_template") or _default_tmpl).strip()
-    legacy_command = str(sync.get("on_block_command") or "").strip()
-    warning_key = str(vault_root.expanduser().resolve())
-    if legacy_command and warning_key not in _LEGACY_COMMAND_WARNED_ROOTS:
-        _LEGACY_COMMAND_WARNED_ROOTS.add(warning_key)
-        warnings.warn(
-            "sync.on_block_command is deprecated and ignored; configure "
-            "APO_GIT_SYNC_ON_BLOCK_ARGV in the host environment",
-            DeprecationWarning,
-            stacklevel=2,
-        )
     return SyncSettings(
         enabled=bool(sync.get("enabled", False)),
         debounce_seconds=max(1.0, debounce),
@@ -469,9 +458,6 @@ def _notify_blocked(vault_root: Path, error: str) -> None:
     surfaced nowhere, so a stuck vault looks healthy while backups are off.
     A failing hook must never mask the block it is reporting.
     """
-    # Load settings to emit the one-window deprecation warning for a legacy
-    # vault-controlled command. Its value is never executed.
-    sync_settings(vault_root)
     raw = (os.environ.get("APO_GIT_SYNC_ON_BLOCK_ARGV") or "").strip()
     if not raw:
         return

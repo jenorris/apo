@@ -38,7 +38,7 @@ see **Soak coverage**.
 | D20 Keep the Ollama backend (2026-12-23) | `llamacpp` (default), `ollama` and `fastembed` all stay supported through 1.x |
 | D21 `APO_VAULTS` is supported (2026-12-23) | The JSON registry is no longer a "legacy shim": it is the supported way to register explicit and read-only vaults (`okf ingest` writes it) and stops warning. `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` stay for discovery |
 | D22 Remove the Go client (2026-12-23) | `apo-engine call` and `apo-engine tools` speak MCP over stdlib HTTP, as the vault CLI already does; `client/` (`apo-remote`), its CI job, `just client-install` and the setup build go. `APO_REMOTE_BIN` is no longer read |
-| D23 Remove ignored config (2026-12-23) | The git contract's `sync.on_block_command` (ignored and warned on 0.45; use `APO_GIT_SYNC_ON_BLOCK_ARGV`) and `APO_SEARCH_EXCLUDE` (use a search contract) are no longer read or warned about |
+| D23 Remove deprecated config (2026-12-23) | The git contract's `sync.on_block_command` (ignored and warned on 0.45; use `APO_GIT_SYNC_ON_BLOCK_ARGV`) and the `APO_SEARCH_EXCLUDE` fallback (use a search contract's `default_exclude`) are no longer read. Contract lint reports a leftover `on_block_command` as an unknown key, and the desk projection no longer shows it |
 
 ## Soak coverage
 

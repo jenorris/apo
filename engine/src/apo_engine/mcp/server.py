@@ -137,7 +137,7 @@ def _load_deferred(collection: str) -> set[str]:
 
 def _load_vaults() -> None:
     """(Re)build the vault registry from the discovery env (APO_VAULTS_ROOT /
-    APO_VAULT_PATHS, legacy APO_VAULTS, or single-root env).
+    APO_VAULT_PATHS, APO_VAULTS, or single-root env).
 
     Each vault has its own NOTES_ROOT, INDEX_PATH, and deferred COLLECTION.
     Tool calls pass ``vault=`` (name); empty uses DEFAULT_VAULT.

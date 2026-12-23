@@ -66,7 +66,6 @@ class SearchContractTests(unittest.TestCase):
             mock.patch.object(config, "NOTES_ROOT", self.vault),
             mock.patch.object(config, "INDEX_PATH", self.tmp / "index.db"),
             mock.patch.object(config, "COLLECTION", "search_contract_test"),
-            mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", []),
             mock.patch.object(embeddings, "embed", _fake_embed),
             mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
         ]
@@ -108,20 +107,10 @@ class SearchContractTests(unittest.TestCase):
         parsed = search_contract.parse_contract(data)
         self.assertEqual(parsed.normalized["boost_vocab"], ["architecture", "service"])
 
-    def test_empty_vault_contract_disables_env_fallback(self):
-        _write_search_contract(self.vault, [])
-        search_contract.clear_default_exclude_cache()
-        with mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", ["noise/*"]):
-            out = ops.search("alpha", limit=5)
-        self.assertTrue(out["ok"], out)
+    def test_no_contract_means_no_default_exclude(self):
+        out = ops.search("alpha", limit=5)
         self.assertNotIn("default_exclude", out)
         self.assertIn("noise/log.md", [r["path"] for r in out["results"]])
-
-    def test_env_fallback_without_contract(self):
-        with mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", ["noise/*"]):
-            out = ops.search("alpha", limit=5)
-        self.assertEqual(out.get("default_exclude"), ["noise/*"])
-        self.assertNotIn("noise/log.md", [r["path"] for r in out["results"]])
 
     def test_folder_scoped_skips_default_exclude(self):
         _write_search_contract(self.vault, ["noise/*"])
@@ -252,7 +241,6 @@ class SearchContractFanoutTests(unittest.TestCase):
         self._env.start()
         self._patches = [
             mock.patch.object(embeddings, "embed", _fake_embed),
-            mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", ["inbox/*"]),
         ]
         for p in self._patches:
             p.start()

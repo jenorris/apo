@@ -74,7 +74,7 @@ def scope_desk_overlay(desk: dict[str, Any], vaults: dict[str, Any]) -> dict[str
     """Trim desk ``role_notes`` / ``pointers`` to vaults present in the active registry.
 
     Active vaults come from the merge ``vaults`` dict (the discovery
-    registry — APO_VAULTS_ROOT / APO_VAULT_PATHS, or legacy APO_VAULTS — filtered
+    registry — APO_VAULTS_ROOT / APO_VAULT_PATHS, or APO_VAULTS — filtered
     by ``vaults=``).
     Each binding carries a ``collection``; scoping is by vault name and assigned role.
     """
