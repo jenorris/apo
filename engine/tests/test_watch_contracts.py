@@ -139,6 +139,16 @@ class ContractTriggerTest(unittest.TestCase):
             db.close()
         return row[0] if row else None
 
+    def link_kinds(self) -> set[str]:
+        try:
+            db = sqlite3.connect(f"file:{self.index}?mode=ro", uri=True)
+            try:
+                return {r[0] for r in db.execute("SELECT kind FROM backlinks WHERE source='svc.md'")}
+            finally:
+                db.close()
+        except sqlite3.Error:
+            return set()
+
     def wait_for(self, pred, timeout: float) -> bool:
         end = time.monotonic() + timeout
         while time.monotonic() < end:
@@ -186,17 +196,19 @@ class ContractTriggerTest(unittest.TestCase):
                 time.sleep(1.0)  # let the observer settle
                 self.write_contract({"link_fields": [{"key": "depends_on", "kind": "depends-on"}]})
                 # Reconcile is an hour away — only the contract event path can do this.
+                # Wait for the backfilled kind itself, not just a new state stamp: write_text
+                # truncates first, so the watcher can backfill once against the empty file
+                # (new stamp, no depends-on) before the event for the full file lands.
                 self.assertTrue(
-                    self.wait_for(lambda: self.stored_state() not in (None, before), 20),
+                    self.wait_for(lambda: self.link_kinds() == {"depends-on"}, 20),
                     f"no links backfill after contract edit; errors={errors}",
                 )
+                self.assertNotEqual(self.stored_state(), before)
             finally:
                 stop.set()
                 t.join(timeout=10)
         self.assertFalse(errors, errors)
-        kinds = {r[0] for r in sqlite3.connect(f"file:{self.index}?mode=ro", uri=True).execute(
-            "SELECT kind FROM backlinks WHERE source='svc.md'")}
-        self.assertEqual(kinds, {"depends-on"})
+        self.assertEqual(self.link_kinds(), {"depends-on"})
 
     def test_startup_scan_runs_when_monotonic_clock_is_young(self):
         """The first cycle scans even when uptime is below the reconcile interval.
