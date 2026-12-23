@@ -3,7 +3,7 @@ linkify | indexes.
 
 One OKF implementation. The old ``vault-tools/`` tree (its own frontmatter
 parser and type map, plus the linkify and index-regen scripts) is gone; every
-OKF command lives here and reads frontmatter through ``apo_engine.okf``.
+OKF command lives here and reads frontmatter through ``apo_engine.ext.okf``.
 """
 
 from __future__ import annotations
@@ -17,7 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from apo_engine import okf, vaults
+from apo_engine import vaults
+from apo_engine.ext import okf
 from apo_engine.atomic_io import atomic_write_text, rewrite_note_locked
 
 DEFAULT_ROOTS = ("inbox", "projects", "areas", "resources", "archives", "system")

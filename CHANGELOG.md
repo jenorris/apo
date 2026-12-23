@@ -75,6 +75,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **OKF is an extension** (D24, S4). Typed notes, type profiles, computed
+  fields and link-field declarations load through the `okf` service (asked via
+  the new core module `apo_engine.concepts`), `write_prepare`, `vault_actions`,
+  a new `admin_handlers` hook and `cli_commands`. Core → extension allowlist:
+  29 → 12; every remaining entry is a history-sidecar import (S5).
 - **Lint is an extension** (D24, S3). The library scribe (format auto-fixes,
   `flaws[]`, archival hints, corpus lint, skill-contract lint) loads through
   `write_prepare`, `write_review`, `read_flaws`, `vault_actions` and

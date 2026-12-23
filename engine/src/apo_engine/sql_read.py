@@ -208,7 +208,7 @@ _DEFAULT_EDGE_PAIRS = (("route_from", "route_to"),)
 
 def _contract_kinds(bindings: dict[str, vaults_mod.VaultBinding]) -> tuple[list[str], list[tuple[str, str]]]:
     """Containment kinds and edge kind pairs: the built-ins plus every vault contract's declarations."""
-    from apo_engine import okf
+    from apo_engine import concepts as okf
 
     kinds, pairs = list(CONTAINMENT_KINDS), list(_DEFAULT_EDGE_PAIRS)
     declared: list[tuple[str, str]] = []
@@ -496,8 +496,8 @@ def _fill_contract(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultB
     import json
 
     from apo_engine import links as links_mod
-    from apo_engine import okf
-    from apo_engine.type_registry import registered_types
+    from apo_engine import concepts as okf
+    from apo_engine.concepts import registered_types
 
     for i, (name, b) in enumerate(bindings.items()):
         try:
@@ -667,7 +667,7 @@ def _containment_hint(sql: str, bindings: dict[str, vaults_mod.VaultBinding]) ->
     if re.search(r"\bwithin\b", sql, re.I):
         return None
     from apo_engine import links as links_mod
-    from apo_engine import okf
+    from apo_engine import concepts as okf
 
     kinds = set(_contract_kinds(bindings)[0])
     keys: set[str] = set()
@@ -860,7 +860,7 @@ DESC_MAX = 1572  # chars (+52 for the A3 evidence budget, so it does not displac
 
 def _link_keys(vaults: list[str] | None) -> set[str]:
     """Frontmatter keys the vaults' OKF contracts declare as link fields (lowercased)."""
-    from apo_engine import okf
+    from apo_engine import concepts as okf
 
     out: set[str] = set()
     try:

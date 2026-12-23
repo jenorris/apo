@@ -169,7 +169,7 @@ def _apply(data: Any, op: str, p: dict[str, Any]) -> dict[str, Any]:
 
 
 def _notes_with_type(root: Path, fields: list[str], old: str) -> list[str]:
-    from apo_engine import okf
+    from apo_engine.ext import okf
     from apo_engine.index_db import _iter_notes, _load_ignore
 
     out = []
@@ -185,7 +185,7 @@ def _notes_with_type(root: Path, fields: list[str], old: str) -> list[str]:
 
 
 def _retyped(text: str, rel: str, fields: list[str], old: str, new: str) -> str:
-    from apo_engine import okf
+    from apo_engine.ext import okf
 
     scalars = okf.parse_scalars(text, rel)
     updates = {f: new for f in fields if str(scalars.get(f) or "").strip() == old}
@@ -194,8 +194,8 @@ def _retyped(text: str, rel: str, fields: list[str], old: str, new: str) -> str:
 
 def okf_types(vault: str = "", *, params: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run one ``okf_types`` op. ``params`` carries ``op`` and the op's fields."""
-    from apo_engine import okf
-    from apo_engine.okf.contract import check_contract, clear_contract_cache, resolve_contract_path
+    from apo_engine.ext import okf
+    from apo_engine.ext.okf.contract import check_contract, clear_contract_cache, resolve_contract_path
 
     p = dict(params or {})
     op = str(p.get("op") or "list").strip()

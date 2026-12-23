@@ -6,11 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import type_profiles as TP
+from apo_engine.ext.okf import type_profiles as TP
 from apo_engine.ext.lint import note_lint as N
 from apo_engine.list_items import ListItemError, dated_lists
 from apo_engine.markdown_patch import PatchError, apply_append, apply_patch, find_section, normalize_lines
-from apo_engine.okf.contract import clear_contract_cache, get_contract
+from apo_engine.ext.okf.contract import clear_contract_cache, get_contract
 
 CONTRACT = """okf_version: "0.1"
 default_enforcement: "off"

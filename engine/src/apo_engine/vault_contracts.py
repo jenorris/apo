@@ -206,9 +206,7 @@ def mapping_finding(value: Any, field: str) -> dict[str, str] | None:
 
 def _checker_for(cid: str) -> Callable[[dict[str, Any]], list[dict[str, str]]] | None:
     # Lazy: the contract modules import this module for the helpers above.
-    if cid in ("okf-contract", "okf-profile"):
-        from apo_engine.okf.contract import check_contract as fn
-    elif cid == "search-contract":
+    if cid == "search-contract":
         from apo_engine.search_contract import check_contract as fn
     elif cid == "table-contract":
         from apo_engine.table_contract import check_contract as fn

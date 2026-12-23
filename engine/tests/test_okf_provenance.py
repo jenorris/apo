@@ -7,7 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import okf, ops
+from apo_engine import ops
+from apo_engine.ext import okf
 
 BASE_CONTRACT = """
 okf_version: "0.2"

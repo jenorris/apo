@@ -18,7 +18,8 @@ from unittest import mock
 
 import yaml
 
-from apo_engine import config, core, okf, ops
+from apo_engine import config, core, ops
+from apo_engine.ext import okf
 from apo_engine import embeddings
 
 _DIM = 32

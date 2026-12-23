@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from apo_engine import type_profiles
-from apo_engine.okf.contract import check_contract, clear_contract_cache
+from apo_engine.ext.okf import type_profiles
+from apo_engine.ext.okf.contract import check_contract, clear_contract_cache
 
 CONTRACT = textwrap.dedent(
     """\
@@ -80,7 +80,7 @@ def test_class_for(root: Path, rel: str, okf_type: str | None, want: str | None)
 
 
 def test_class_only_rules_do_not_shadow_first_match(root: Path):
-    from apo_engine.okf.contract import get_contract, match_rule
+    from apo_engine.ext.okf.contract import get_contract, match_rule
 
     c = get_contract(root)
     rule = match_rule(c, "projects/opted-in/n.md")
@@ -89,8 +89,8 @@ def test_class_only_rules_do_not_shadow_first_match(root: Path):
 
 
 def test_okf_dry_run_ignores_class_only_rules_for_shadowing(root: Path):
-    from apo_engine.okf.contract import get_contract
-    from apo_engine.okf.dry_run import _find_shadowed_rules
+    from apo_engine.ext.okf.contract import get_contract
+    from apo_engine.ext.okf.dry_run import _find_shadowed_rules
 
     shadowed = _find_shadowed_rules(get_contract(root).path_rules)
     assert not any(s["match"] == "projects/opted-in/log/**" for s in shadowed)

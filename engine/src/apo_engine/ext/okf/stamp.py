@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from apo_engine.note_format import is_note_path, is_contract_schema_path
-from apo_engine.okf.contract import (
+from apo_engine.ext.okf.contract import (
     OkfContract,
     PathRule,
     enforcement_override,
@@ -23,7 +23,7 @@ from apo_engine.okf.contract import (
     spec_type_updates,
     utc_now,
 )
-from apo_engine.okf.frontmatter import (
+from apo_engine.ext.okf.frontmatter import (
     first_h1 as _first_h1,
     has_frontmatter as _has_frontmatter,
     parse_scalars as _parse_scalars,

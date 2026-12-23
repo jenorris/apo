@@ -5,7 +5,7 @@ v0.1 carries provenance in two places that v0.2 supersedes (SPEC §13.1):
 * ``timestamp`` — a bare scalar, superseded by ``generated: {by, at}``
 * a ``# Citations`` body list — superseded by the ``sources`` frontmatter key
 
-This module reads only those v0.1 shapes. :func:`apo_engine.okf.read_concept`
+This module reads only those v0.1 shapes. :func:`apo_engine.ext.okf.read_concept`
 layers it under the v0.2 reader so both are always consulted.
 """
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from apo_engine.okf.model import ConceptMeta, _as_text
+from apo_engine.ext.okf.model import ConceptMeta, _as_text
 
 VERSION = "0.1"
 

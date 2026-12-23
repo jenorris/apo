@@ -492,9 +492,6 @@ def main(argv: list[str] | None = None) -> int:
                     help="write the reviewed bundle (default: dry run that writes the bundle)")
     ph.set_defaults(func=_cmd_history)
 
-    from . import okf_cli
-
-    okf_cli.add_parser(sub)
     # Extension subcommands (D24): present only when their extension is loaded.
     from . import extensions as apo_extensions
 

@@ -9,7 +9,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from apo_engine import config, okf, ops
+from apo_engine import config, ops
+from apo_engine.ext import okf
 from apo_engine import ops_guard
 
 

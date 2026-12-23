@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from apo_engine import vault_contracts as vc
-from apo_engine.okf import path_glob_match
+from apo_engine.ext.okf import path_glob_match
 
 MODES = ("off", "suggest", "auto")
 STRATEGIES = ("mirror", "flat")

@@ -87,7 +87,7 @@ def core_to_extension_imports() -> set[tuple[str, str]]:
             elif isinstance(node, ast.Import):
                 targets = [a.name[len("apo_engine.") :] for a in node.names if a.name.startswith("apo_engine.")]
             for t in targets:
-                while t and t not in mods:  # apo_engine.okf.contract.x -> okf.contract
+                while t and t not in mods:  # apo_engine.ext.okf.contract.x -> okf.contract
                     t = t.rpartition(".")[0]
                 if t and t != name and is_extension(t):
                     pairs.add((name, t))

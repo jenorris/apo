@@ -21,7 +21,7 @@ import yaml
 from apo_engine import list_items as LI
 from apo_engine.flaws import Flaw, suggest_fields
 from apo_engine.frontmatter_repair import _fm_block, apply_invalid_yaml_fix
-from apo_engine.okf.contract import get_contract, match_rule, path_glob_match
+from apo_engine.ext.okf.contract import get_contract, match_rule, path_glob_match
 
 # Thresholds, tuned against the Grid and comfyui vaults (2026-12-06).
 MIN_GROUP = 3            # notes needed before a shape, type or pattern counts
@@ -298,7 +298,7 @@ def _inbound(notes: list[_Note], rel: str) -> dict[str, int]:
 
 def discover_types(vault_root: Path, vault_name: str = "", *, dry_run: bool = True) -> dict[str, Any]:
     """Shapes forming into types, type drift, inferred profiles and a draft contract."""
-    from apo_engine.okf.dry_run import okf_dry_run
+    from apo_engine.ext.okf.dry_run import okf_dry_run
 
     contract = get_contract(vault_root)
     tf = contract.type_field if contract else "okf_type"

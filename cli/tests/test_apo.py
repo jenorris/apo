@@ -20,7 +20,8 @@ from types import SimpleNamespace  # noqa: E402
 
 try:  # the engine's own deps (ruamel.yaml, ...): run these tests with engine/.venv/bin/python
     import ruamel.yaml  # noqa: E402,F401
-    from apo_engine import markdown_patch as MP, type_profiles as TP  # noqa: E402
+    from apo_engine import markdown_patch as MP  # noqa: E402
+    from apo_engine.ext.okf import type_profiles as TP  # noqa: E402
     from apo_engine.list_items import render_template  # noqa: E402
     ENGINE = None
 except ImportError as e:  # pragma: no cover

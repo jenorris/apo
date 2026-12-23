@@ -1150,7 +1150,7 @@ class PreferContractsDirTest(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_okf_and_git_prefer_contracts_dir(self):
-        from apo_engine import okf
+        from apo_engine.ext import okf
         from apo_engine.ext.git import git_contract
 
         legacy = self.vault / "system" / "config"

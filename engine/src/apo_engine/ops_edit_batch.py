@@ -280,7 +280,7 @@ def _compute(b: Any, root: Path, it: _Item) -> str:
 
 def _patch_text(b: Any, root: Path, rel: str, text: str, ops: list[dict[str, Any]]) -> str:
     """``patch_note``'s compute path (no chunk hashes, no table ops): text in, text out."""
-    from apo_engine import okf as apo_okf
+    from apo_engine import concepts
     from apo_engine.json_patch import apply_json_patch
     from apo_engine.markdown_patch import PatchError, apply_patch
     from apo_engine.note_format import is_json_catalog, is_yaml_note
@@ -293,7 +293,7 @@ def _patch_text(b: Any, root: Path, rel: str, text: str, ops: list[dict[str, Any
     if not (is_yaml_note(rel) or is_json_catalog(rel)):
         from apo_engine.list_items import ListItemError
         from apo_engine.frontmatter_repair import apply_invalid_yaml_fix
-        from apo_engine.type_profiles import prepare_ops
+        from apo_engine.concepts import prepare_ops
 
         if rel.lower().endswith(".md"):
             content = apply_invalid_yaml_fix(content)
@@ -319,7 +319,7 @@ def _patch_text(b: Any, root: Path, rel: str, text: str, ops: list[dict[str, Any
         return text  # patch_note leaves an unchanged note alone
     if is_json_catalog(rel):
         return result.content
-    okf = apo_okf.process_concept(vault_root=root, rel_path=rel, content=result.content, bump_timestamp=True)
+    okf = concepts.process_concept(vault_root=root, rel_path=rel, content=result.content, bump_timestamp=True)
     if not okf.ok:
         raise _ItemError(okf.error or "okf_validation", okf.message or "OKF validation failed")
     out, _flaws = _prepare_write_content(okf.content, path=rel, vault=b.name, okf_result=okf)

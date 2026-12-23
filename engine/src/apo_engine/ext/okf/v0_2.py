@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from apo_engine.okf.model import (
+from apo_engine.ext.okf.model import (
     Attribution,
     ConceptMeta,
     SourceRef,

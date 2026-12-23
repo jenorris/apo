@@ -124,7 +124,7 @@ def _is_living(root: Path, rel: str) -> bool:
     """True when the contract classes the Markdown note at ``rel`` as living (its facts change)."""
     if not rel.lower().endswith(".md"):
         return False
-    from .type_profiles import class_for_fm
+    from apo_engine.ext.okf.type_profiles import class_for_fm
 
     c = _contract_of(root)
     if c is None:
@@ -268,7 +268,7 @@ def claim_parts(root: Path, rel: str, before: str, after: str) -> list[str]:
 
 
 def _contract_of(root: Path):
-    from .type_profiles import _contract
+    from apo_engine.ext.okf.type_profiles import _contract
 
     return _contract(root)
 
@@ -370,7 +370,7 @@ def _normalized(root: Path, rel: str, text: str) -> str:
     writer's claim change. The pipeline is idempotent.
     """
     try:
-        from .okf.stamp import process_concept
+        from apo_engine.ext.okf.stamp import process_concept
 
         r = process_concept(vault_root=root, rel_path=rel, content=text)
         return r.content if r.ok and r.content else text
@@ -404,7 +404,7 @@ def sidecar_after_write(root: Path, rel: str, before: str | None, after: str) ->
         return None, None
     side_rel = hs.sidecar_for(rel)
     try:
-        from .type_profiles import class_for_fm
+        from apo_engine.ext.okf.type_profiles import class_for_fm
 
         c = _contract_of(root)
         if c is None:

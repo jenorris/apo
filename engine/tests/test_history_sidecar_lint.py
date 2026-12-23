@@ -9,7 +9,7 @@ import pytest
 
 from apo_engine import history_sidecar
 from apo_engine.ext.lint import note_lint
-from apo_engine.okf.contract import clear_contract_cache
+from apo_engine.ext.okf.contract import clear_contract_cache
 
 CONTRACT = textwrap.dedent(
     """\

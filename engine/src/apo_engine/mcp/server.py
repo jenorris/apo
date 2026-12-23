@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal
 from fastmcp import FastMCP
 from pydantic import Field
 from apo_engine import __version__ as apo_version
-from apo_engine import apo_admin as apo_admin_ops, okf_types_admin
+from apo_engine import apo_admin as apo_admin_ops
 from apo_engine import config as apo_config
 from apo_engine import deferred as index_deferred
 from apo_engine import core as apo_core
@@ -455,6 +455,13 @@ def _admin_number(value: Any, name: str, default: float) -> float:
         raise ValueError(f"{name} must be a number, got {value!r}") from None
 
 
+def _okf_types_admin(params: dict[str, Any], *, vault: str = "") -> dict:
+    handler = apo_extensions.admin_handler("okf_types")
+    if handler is None:
+        return apo_extensions.disabled("admin", "okf_types")
+    return handler(params, vault=vault)
+
+
 def _status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
     del vault
     return _status_sync()
@@ -507,7 +514,7 @@ _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
     "lint_fix": _lint_fix_admin,
     "vault_clone": _vault_clone_admin,
     "import_note": _import_note_admin,
-    "okf_types": okf_types_admin.admin_handler,
+    "okf_types": _okf_types_admin,
     "index_health": _index_health_admin,
     "reindex": _reindex_admin,
     "git_sync": _git_sync_admin,

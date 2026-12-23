@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import apo_admin, config, note_txn, ops
-from apo_engine.okf_types_admin import okf_types
+from apo_engine.ext.okf.okf_types_admin import okf_types
 
 CONTRACT = """# Campaign contract (operator notes stay)
 okf_version: '0.2'

@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from apo_engine import vaults
 
-from apo_engine import config, deferred as index_deferred, okf as apo_okf
+from apo_engine import config, deferred as index_deferred
+from apo_engine import concepts
 from apo_engine import atomic_io
 from apo_engine.atomic_io import note_write_lock
 from apo_engine.markdown_patch import apply_patch
@@ -337,7 +338,7 @@ def _copy_into_vault(
         parts = Path(dst.replace("\\", "/")).parts
         new_top = len(parts) > 1 and not (root / parts[0]).exists()
 
-        okf = apo_okf.process_concept(vault_root=root, rel_path=dst, content=content)
+        okf = concepts.process_concept(vault_root=root, rel_path=dst, content=content)
         okf_meta = okf.as_response_fields()
         if not okf.ok:
             return _err(

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import okf
+from apo_engine.ext import okf
 from apo_engine.ext.lint import note_lint
 
 

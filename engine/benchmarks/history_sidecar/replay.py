@@ -144,7 +144,8 @@ def _week(root: Path, arm: str, priors: dict[int, set[str]], current: dict[int, 
 def run_arm(tmp: Path, arm: str, *, notes: int, threads: int, weeks: int, per_day: int,
             seed: int = 7, k: int = 5) -> list[dict[str, Any]]:
     """Weekly metrics for one arm. Caller patches the embedder (or runs a real one)."""
-    from apo_engine import config, core, history_stamp, okf, vaults
+    from apo_engine import config, core, history_stamp, vaults
+    from apo_engine.ext import okf
 
     root = tmp / arm / "vault"
     (root / "system/contracts").mkdir(parents=True)

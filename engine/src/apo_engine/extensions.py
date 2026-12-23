@@ -117,6 +117,10 @@ class Extension:
         """``{action: handler(**vault_op kwargs) -> reply}`` for ``vault(action=...)``."""
         return {}
 
+    def admin_handlers(self) -> dict[str, Any]:
+        """``{capability: handler(params, *, vault) -> reply}`` for ``apo_admin`` capabilities it owns."""
+        return {}
+
     def cli_commands(self, subparsers: Any) -> None:
         """Add ``apo-engine`` subcommands (argparse ``set_defaults(func=...)``)."""
 
@@ -308,6 +312,9 @@ OWNERS: dict[tuple[str, str], str] = {
     ("param", "ref"): "git",
     ("param", "format=node"): "mermaid",
     ("vault_action", "lint"): "lint",
+    ("vault_action", "okf_dry_run"): "okf",
+    ("vault_action", "types"): "okf",
+    ("admin", "okf_types"): "okf",
     ("param", "lint"): "lint",
 }
 
@@ -332,6 +339,15 @@ def vault_action(name: str) -> Any | None:
     """The handler a loaded extension registered for ``vault(action=name)``, else None."""
     for ext in registry():
         handler = ext.vault_actions().get(name)
+        if handler is not None:
+            return handler
+    return None
+
+
+def admin_handler(name: str) -> Any | None:
+    """The handler a loaded extension registered for ``apo_admin`` capability ``name``, else None."""
+    for ext in registry():
+        handler = ext.admin_handlers().get(name)
         if handler is not None:
             return handler
     return None

@@ -20,7 +20,7 @@ from typing import Any
 
 import yaml
 
-from .list_items import ORDERS, ListItemError, _computed_spec, coerce_field, computed_values, template_fields
+from apo_engine.list_items import ORDERS, ListItemError, _computed_spec, coerce_field, computed_values, template_fields
 
 # A ``changed`` entry with this prefix is a skip a person should look at, not a fix.
 SKIPPED_PREFIX = "skipped: "
@@ -29,7 +29,7 @@ SKIPPED_PREFIX = "skipped: "
 def _contract(root: Path | None):
     if root is None:
         return None
-    from .okf.contract import get_contract
+    from apo_engine.ext.okf.contract import get_contract
 
     return get_contract(root)
 
@@ -74,8 +74,8 @@ def class_for(root: Path | None, rel: str, content: str) -> str | None:
 
 def class_for_fm(c: Any, rel: str, fm: dict[str, Any]) -> str | None:
     """``class_for`` on an already-parsed frontmatter mapping and loaded contract."""
-    from .note_format import HISTORY_SIDECAR_GLOB
-    from .okf.contract import NOTE_CLASSES, path_glob_match
+    from apo_engine.note_format import HISTORY_SIDECAR_GLOB
+    from apo_engine.ext.okf.contract import NOTE_CLASSES, path_glob_match
 
     rel = (rel or "").replace("\\", "/").lstrip("/")
     if c is None or rel.endswith(HISTORY_SIDECAR_GLOB.lstrip("*")):
@@ -145,7 +145,7 @@ def apply_computed(root: Path | None, content: str, rel: str | None = None) -> t
     computed = prof.get("computed") or {}
     if not computed:
         return content, []
-    from .markdown_patch import (
+    from apo_engine.markdown_patch import (
         PatchError,
         _set_field_lines,
         apply_replace_section,

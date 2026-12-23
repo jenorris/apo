@@ -6,7 +6,7 @@ See docs/library-scribe.md.
 
 from __future__ import annotations
 
-from apo_engine.okf import frontmatter as okf_frontmatter
+from apo_engine.ext.okf import frontmatter as okf_frontmatter
 
 import re
 import threading
@@ -167,7 +167,7 @@ def detect_okf(
     path is a contract schema. Mirrors ``apo-engine okf validate`` so MCP
     ``vault(lint)`` and the CLI report the same corpus.
     """
-    from apo_engine import okf
+    from apo_engine.ext import okf
     from apo_engine.note_format import is_contract_schema_path, is_json_catalog, is_note_path
 
     rel = (path or "").replace("\\", "/").lstrip("/")
@@ -1184,7 +1184,7 @@ def detect_history_in_body(
     """
     if not path.lower().endswith(".md") or vault_root is None:
         return []
-    from apo_engine.type_profiles import class_for
+    from apo_engine.ext.okf.type_profiles import class_for
 
     if class_for(vault_root, path, content) != "living":
         return []

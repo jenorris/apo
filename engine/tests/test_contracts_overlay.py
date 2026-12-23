@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from apo_engine import config, core, embeddings, links, ops, vault_contracts, vault_remotes, vaults
-from apo_engine.okf import contract as okf_contract
+from apo_engine.ext.okf import contract as okf_contract
 from test_search_vaults_fanout import _fake_embed
 
 SCOPED_CONTRACT = """\

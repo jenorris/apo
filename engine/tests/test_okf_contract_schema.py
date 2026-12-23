@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 
 from apo_engine.note_format import is_contract_schema_path
-from apo_engine.okf import contract as okf_contract
-from apo_engine.okf.stamp import process_concept
+from apo_engine.ext.okf import contract as okf_contract
+from apo_engine.ext.okf.stamp import process_concept
 
 
 class ContractSchemaOkfTest(unittest.TestCase):
@@ -39,7 +39,7 @@ class ContractSchemaOkfTest(unittest.TestCase):
         self.assertFalse(is_contract_schema_path("areas/threads/foo.md"))
 
     def test_process_concept_skips_contract_schema_yaml(self):
-        from apo_engine.okf.contract import OkfContract
+        from apo_engine.ext.okf.contract import OkfContract
 
         contract = OkfContract(path=self.vault / "system" / "contracts" / "okf-contract.schema.yaml")
         with unittest.mock.patch.object(okf_contract, "get_contract", return_value=contract):

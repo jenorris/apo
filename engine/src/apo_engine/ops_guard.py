@@ -281,44 +281,12 @@ def _prepare_write_content(
 
     ``format_only`` skips OKF flaw mapping (append_note path).
     """
-    flaws: list[dict[str, Any]] = []
-    if okf_result is not None and not format_only:
-        if getattr(okf_result, "okf_type", None) and vault:
-            from apo_engine import okf as _okf
-
-            try:
-                contract = _okf.get_contract(_binding(vault).resolved().root)
-            except Exception:  # noqa: BLE001 - no contract or binding: nothing to compare against
-                contract = None
-            from apo_engine.type_registry import flaw_unregistered_type
-
-            if (unreg := flaw_unregistered_type(okf_result.okf_type, contract, path=path, vault=vault)):
-                flaws.append(unreg)
-    # Extensions (lint) map OKF soft violations to flaws[] and auto-fix formatting.
-    text, ext_flaws = apo_extensions.write_prepare(
+    # Extensions in hook order: lint maps OKF soft violations to flaws[] and
+    # auto-fixes formatting; OKF adds the unregistered-type flaw and rebuilds
+    # computed fields.
+    return apo_extensions.write_prepare(
         content, path=path, vault=vault, okf_result=okf_result, format_only=format_only
     )
-    flaws = ext_flaws + flaws
-    if path.lower().endswith(".md"):
-        # Computed fields (OKF type_profiles) are rebuilt on every write.
-        from . import type_profiles
-
-        try:
-            root = _binding(vault).resolved().root if vault else None
-        except Exception:  # noqa: BLE001 - no binding: nothing to compute against
-            root = None
-        text, changed = type_profiles.apply_computed(root, text, path)
-        skipped = [c[len(type_profiles.SKIPPED_PREFIX):] for c in changed if c.startswith(type_profiles.SKIPPED_PREFIX)]
-        rebuilt = [c for c in changed if not c.startswith(type_profiles.SKIPPED_PREFIX)]
-        if rebuilt:
-            flaws.append({"code": "field.computed", "severity": "info", "path": path, "vault": vault or None,
-                          "status": "fixed", "remediation": "auto",
-                          "message": "rebuilt computed: " + "; ".join(rebuilt)})
-        if skipped:
-            flaws.append({"code": "field.computed_skipped", "severity": "warn", "path": path,
-                          "vault": vault or None, "remediation": "human",
-                          "message": "computed mirror " + "; ".join(skipped)})
-    return text, flaws
 
 
 def _attach_archival_write_flaws(

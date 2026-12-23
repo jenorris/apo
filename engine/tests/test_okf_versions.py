@@ -5,8 +5,8 @@ from __future__ import annotations
 import unittest
 from datetime import date
 
-from apo_engine import okf
-from apo_engine.okf import v0_1, v0_2
+from apo_engine.ext import okf
+from apo_engine.ext.okf import v0_1, v0_2
 
 V01_NOTE = """---
 type: Reference

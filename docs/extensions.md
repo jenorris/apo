@@ -2,7 +2,7 @@
 
 Apo core is the vault data plane: files, the index, the watcher, `query`, read, search and the write tools. Everything optional is an **extension** that plugs into core through one registry, `apo_engine.extensions` (D24). Core never names an extension; it asks the registry what is loaded and calls hooks.
 
-Status: **S3 of the D24 plan.** Seven built-ins are extensions under `apo_engine/ext/`: `auth`, `git`, `lint`, `mermaid`, `projection`, `rerank` and `telemetry`. OKF and history still live in core modules and move in S4–S5.
+Status: **S4 of the D24 plan.** Eight built-ins are extensions under `apo_engine/ext/`: `auth`, `git`, `lint`, `mermaid`, `okf`, `projection`, `rerank` and `telemetry`. History sidecars still live in core modules and move in S5.
 
 | Extension | What it adds | With it off |
 |---|---|---|
@@ -12,6 +12,7 @@ Status: **S3 of the D24 plan.** Seven built-ins are extensions under `apo_engine
 | `auth` | Bearer tokens or OIDC personas for the HTTP server (`APO_MCP_AUTH`), `/admin/clients` | The server refuses to start if `APO_MCP_AUTH` is set |
 | `rerank` | Cross-encoder reranking (`APO_RERANK=1`); `apo-engine search-eval`, `check-evals` | Plain hybrid ranking; the two subcommands are absent |
 | `telemetry` | Tool-use metrics (SQLite / OTLP), telemetry contract, `vault(action=stats)` | Nothing is recorded; `stats` refuses with `extension_disabled`. Deprecation counts (the 1.0 soak) are core and still recorded |
+| `okf` | Typed notes (Open Knowledge Format): stamp and validate on write, type profiles and computed fields, `link_fields` declarations, the `types`/`within`/`edges` views' data, `vault(action=types\|okf_dry_run)`, `apo_admin okf_types`, `apo-engine okf` | Notes are written as given (no stamping or type validation); links use the default link fields; the `types`/`within`/`edges` views are empty; the OKF actions refuse with `extension_disabled`; `apo-engine okf` is absent. Core asks through `apo_engine.concepts` |
 | `projection` | Desk merge and host projection: `vault(action=merge\|project\|grammar)`, `apo-engine desk-project`, watcher re-projection | Those actions refuse with `extension_disabled`; the subcommand is absent |
 
 ## Loading
@@ -66,6 +67,7 @@ Every hook is optional. Hooks today:
 | `write_review(root, path, content=)` | after a write lands: `(flaws, tip)` |
 | `read_flaws(text, path=, vault_root=, vault=, vault_roots=)` | `read_note(lint=true)`: flaws, or None when this extension does not lint |
 | `vault_actions()` | `vault(action=...)` for actions core does not handle |
+| `admin_handlers()` | `apo_admin` capabilities the extension owns (`okf_types`) |
 | `cli_commands(subparsers)` | `apo-engine` argument parsing |
 | `on_event(name, payload)` | core events; today `tool_call` from `apo-local` |
 | `reranks()`, `rerank(query, texts)` | hybrid search, when the reranker is on |
@@ -87,7 +89,7 @@ What an extension may not do: add top-level MCP tools or parameters. The 11 tool
 | S1 ✓ | auth, rerank + search eval, telemetry, projection | `auth_provider`, `mcp_middleware`, `mcp_setup`, `contract_checkers`, `vault_actions`, `cli_commands`, `on_event`, `rerank`, `watch_hooks`, `on_contracts_changed` |
 | S2 ✓ | Mermaid, git | `services` (`git`, `mermaid` facades), `watch_hooks`, `on_event("apo_writes")`, `contract_checkers` |
 | S3 ✓ | lint + archival + skill contract | `write_prepare`, `write_review`, `read_flaws`, `vault_actions`, `contract_checkers` |
-| S4 | OKF + types | `write_prepare`, `index_note`, `query_views` |
+| S4 ✓ | OKF + types | `services` (`okf`, through `apo_engine.concepts`), `write_prepare`, `vault_actions`, `admin_handlers`, `cli_commands`, `contract_checkers` |
 | S5 | history sidecars | `owned_files`, `stage`, `caller`, `query_views` |
 | S6 | allowlist empty; core-only CI job with `APO_EXTENSIONS=none` | — |
 

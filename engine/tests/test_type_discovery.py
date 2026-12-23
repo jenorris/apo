@@ -8,12 +8,12 @@ from pathlib import Path
 
 import yaml
 
-from apo_engine import type_profiles as TP
+from apo_engine.ext.okf import type_profiles as TP
 from apo_engine.ext.lint import note_lint as N
 from apo_engine import embeddings
 from apo_engine.list_items import computed_values, render_template
-from apo_engine.okf.contract import clear_contract_cache
-from apo_engine.type_discovery import discover_types
+from apo_engine.ext.okf.contract import clear_contract_cache
+from apo_engine.ext.okf.type_discovery import discover_types
 
 CONTRACT = """okf_version: "0.1"
 default_enforcement: soft
@@ -102,7 +102,7 @@ class CandidateTest(VaultCase):
 
 class McpPagingTest(VaultCase):
     def test_types_reply_is_paged_and_lean_by_default(self):
-        from apo_engine.type_discovery import page_types_report as _page_types_report
+        from apo_engine.ext.okf.type_discovery import page_types_report as _page_types_report
 
         rep = {"ok": True, "flaws": [{"code": "x", "i": i} for i in range(7)], "counts_by_code": {"x": 7},
                "draft_contract": "okf_version: 0.1\n", "type_profiles": {"A": {}}}
