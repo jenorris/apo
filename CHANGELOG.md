@@ -75,6 +75,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **History sidecars are an extension** (D24, S5): Apo writes nothing beside a
+  note unless `history` is loaded. Core asks through `apo_engine.note_history`.
+  The core → extension allowlist is now empty. What agents read follows the
+  selection: with `APO_EXTENSIONS=none` the tool schemas are 13,663 chars
+  (14,778 with all) and the instructions 466 (505).
 - **OKF is an extension** (D24, S4). Typed notes, type profiles, computed
   fields and link-field declarations load through the `okf` service (asked via
   the new core module `apo_engine.concepts`), `write_prepare`, `vault_actions`,

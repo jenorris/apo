@@ -34,7 +34,9 @@ from typing import Any
 
 import yaml
 
-from apo_engine import history_sidecar as hs
+from apo_engine import note_history
+
+_ARROW = "\u2192"  # milestone summaries: ``field: old → new``
 from apo_engine import refusal_hints
 from apo_engine import vaults as vaults_mod
 
@@ -332,8 +334,8 @@ def _changes(summary: str) -> list[tuple[str | None, str | None, str | None, str
         if not m:
             continue
         field, rest = m.group(1), m.group(2).strip()
-        if hs.ARROW in rest:
-            old, new = rest.split(hs.ARROW, 1)
+        if _ARROW in rest:
+            old, new = rest.split(_ARROW, 1)
             out.append((field, _unwrap(old), _unwrap(new), "set"))
             continue
         for sign, item in _LIST_ITEM.findall(rest):
@@ -366,7 +368,7 @@ def _sidecar_milestones(p: Path) -> list:
         if hit and hit[:2] == sig:
             _SIDECAR_CACHE.move_to_end(key)
             return hit[2]
-    data = yaml.load(p.read_text(encoding="utf-8"), Loader=hs._Loader) or {}  # libyaml: ~8x
+    data = yaml.load(p.read_text(encoding="utf-8"), Loader=note_history.service()._Loader) or {}  # libyaml: ~8x
     ms = data.get("milestones") or [] if isinstance(data, dict) else []
     with _SIDECAR_LOCK:
         _SIDECAR_CACHE[key] = (*sig, ms)
@@ -396,6 +398,9 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
     from apo_engine.index_db import _compile_ignore, _is_ignored, _load_ignore, _prune_dir_names
     from apo_engine.note_format import HISTORY_SIDECAR_GLOB, has_blocked_dot_segment
 
+    hs = note_history.service()
+    if hs is None:  # no history extension: the milestones view is empty
+        return 0
     rows = 0
     for name, b in bindings.items():
         root = Path(b.root).resolve()
@@ -547,7 +552,7 @@ def index_lag(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connecti
             else:
                 continue
             oldest = max(oldest, now - mt)
-        gone = [p for p in indexed if p not in seen and not hs.is_sidecar(p)]
+        gone = [p for p in indexed if p not in seen and not note_history.is_sidecar(p)]
         lag = {"stale": len(stale), "unindexed": len(missing), "deleted": len(gone)}
         if stale or missing or gone:
             lag["examples"] = (stale + missing + gone)[:5]
@@ -852,6 +857,9 @@ def schema(*, vaults: list[str] | None = None) -> dict[str, Any]:
 
 
 _SCHEMA_ONLY = {"link_fields", "fields_at"}  # queryable and in schema(); left out of the tool description for size
+# Views an extension fills (D24): left out of the description when it is not loaded.
+_VIEW_OWNER = {"milestones": "history", "fields_at": "history", "types": "okf",
+               "link_fields": "okf", "within": "okf", "edges": "okf"}
 _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
 
 
@@ -898,7 +906,7 @@ def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_M
     def ddl(shown: list[str], cut: bool) -> str:
         out = []
         for v, cols in VIEWS.items():
-            if v in _SCHEMA_ONLY:
+            if v in _SCHEMA_ONLY or _VIEW_OWNER.get(v, "") not in loaded:
                 continue
             names = [c for c in cols if c not in ("<key>",)]
             if v == "notes":
@@ -906,18 +914,23 @@ def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_M
             out.append(f"{v}({', '.join(names)});")
         return " ".join(out)
 
+    from apo_engine import extensions as apo_extensions
+
+    loaded = {"", *apo_extensions.registry().names()}
+    okf_rules = (" within = containment at any depth: SELECT name FROM within WHERE ancestor_name='<place>'."
+                 " edges = route notes: SELECT from_name, to_name FROM edges WHERE from_name='<place>';"
+                 " JOIN notes USING(vault,path) for their fields; WITH RECURSIVE for paths."
+                 " types.registered=0: not in the OKF contract.") if "okf" in loaded else ""
+    budget = "the note, its milestones and one fts query suffice." if "history" in loaded else "the note and one fts query suffice."
     # Wording from the 2026-12-16 A/B ("both": view examples + no re-read): h8_deep 1/4 -> 4/4, calls ~halved.
     rules = (" -- [[links]] unwrapped; text compares ignore case; list items are props rows; fts needs WHERE q='term'."
-             " within = containment at any depth: SELECT name FROM within WHERE ancestor_name='<place>'."
-             " edges = route notes: SELECT from_name, to_name FROM edges WHERE from_name='<place>';"
-             " JOIN notes USING(vault,path) for their fields; WITH RECURSIVE for paths."
-             " types.registered=0: not in the OKF contract."
+             + okf_rules +
              " Rows are current unless a warning names a path: read_note only those; do not re-read notes to confirm a query."
              # Stop rule, 2026-12-16 A/B (n=2-4): Inkling hard 15/20 -> 19/20; Qwen4 median calls 15 -> 8.
              # Evidence budget ("…suffice"): A/B A3, 2026-12-22.
              " Answer once each claim is backed by a returned row;"
              " if two different lookups return nothing, or rows find the subject but none states the fact,"
-             " say it is not recorded; the note, its milestones and one fts query suffice.")
+             " say it is not recorded; " + budget)
 
     def build(shown: list[str], cut: bool) -> str:
         more = " Every frontmatter key is a notes column." if (cut or not keys) else ""

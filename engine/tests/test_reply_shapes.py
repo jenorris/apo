@@ -170,7 +170,7 @@ class ReplyShapesTest(unittest.TestCase):
         out["read_note.big_preview"] = ops.read_note("areas/big.md")
 
         # History sidecars (docs/contracts/history-sidecar.md): a note with milestones.
-        from apo_engine import history_sidecar as hs
+        from apo_engine.ext.history import history_sidecar as hs
 
         root = config.NOTES_ROOT
         (root / "areas/living.md").write_text("---\ntitle: Living\n---\n# Living\n\nOwner is B.\n", encoding="utf-8")

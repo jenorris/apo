@@ -205,8 +205,8 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
         if failed:
             return _refuse(failed, len(items), b.name)
 
-        from apo_engine import history_sidecar as hs
-        from apo_engine.history_stamp import sidecar_after_write
+        from apo_engine import note_history as hs
+        from apo_engine.note_history import sidecar_after_write
 
         txn = note_txn.NoteTxn()
         warnings: list[str] = []

@@ -30,7 +30,7 @@ from apo_engine.mcp_action_schemas import (
     VAULT_ACTION_FIELD_DESC,
     VaultAction,
 )
-from apo_engine import history_stamp, ops_edit, ops_edit_batch, sql_read
+from apo_engine import note_history as history_stamp, ops_edit, ops_edit_batch, sql_read
 
 # Tool annotation presets
 _RO = {"readOnlyHint": True, "openWorldHint": False}
@@ -539,17 +539,19 @@ _READ_NOTE_PATH_DESC = _VAULT_REL_PATH_DESC + " XOR with chunk_hash."
 _READ_NOTE_CHUNK_HASH_DESC = "Section anchor from search_notes hits (XOR with path)."
 _READ_NOTE_FORCE_DESC = "Return the full body or section past the preview threshold."
 _READ_NOTE_FIELDS_DESC = "Optional frontmatter projection; [] omits frontmatter key."
-_READ_NOTE_REF_DESC = (
+_READ_NOTE_REF_DESC = apo_extensions.param_doc("git", (
     "Path mode only: read a git blob at this ref (branch/bookmark/OID) "
     "from the vault root repo. Read-only; not compatible with chunk_hash=. "
     "For jj WIP preview, pass the exported feature bookmark."
-)
+))
 
 
 _IF_MATCH_DESC = "etag from read_note or the last write (If-Match). Required to change an existing note."
 _HIT_DROP = ("modified", "content_hash", "bytes", "section_bytes")  # search hits: read_note gives the etag
 
-_CAUSE_DESC = "Path of the note this change comes from (request, event); vault:path if elsewhere."
+_CAUSE_DESC = apo_extensions.param_doc(
+    "history", "Path of the note this change comes from (request, event); vault:path if elsewhere."
+)
 
 
 async def _with_cause(cause: str | None, fn, *args, **kwargs):
@@ -747,10 +749,10 @@ async def read_note(
     lint: Annotated[
         bool,
         Field(
-            description=(
+            description=apo_extensions.param_doc("lint", (
                 "Path mode: when true, attach corpus flaws[] for this note "
                 "(links/usage/format). Default off."
-            ),
+            )),
         ),
     ] = False,
     ref: Annotated[str, Field(description=_READ_NOTE_REF_DESC)] = "",
@@ -825,10 +827,10 @@ async def search_notes(
     ref: Annotated[
         str,
         Field(
-            description=(
+            description=apo_extensions.param_doc("git", (
                 "Read-only git tip at the vault registry root. FTS-only over note "
                 "bodies (no embeddings / chunk_hash). Follow up with read_note(path, ref=)."
-            ),
+            )),
         ),
     ] = "",
     explain: Annotated[

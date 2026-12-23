@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "age
 import superseded_tasks as S  # noqa: E402
 import tasks as T  # noqa: E402
 
-from apo_engine import history_sidecar as hs  # noqa: E402
+from apo_engine.ext.history import history_sidecar as hs  # noqa: E402
 
 
 def test_family_shape():

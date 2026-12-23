@@ -100,7 +100,8 @@ def _utc_day(raw: Any) -> str:
 def _week(root: Path, arm: str, priors: dict[int, set[str]], current: dict[int, str],
           changes: list[tuple[int, str, str]], k: int) -> dict[str, Any]:
     """``changes``: (note, UTC day, end-of-day value) for days that changed the value."""
-    from apo_engine import core, history_sidecar as hs, ops
+    from apo_engine import core, ops
+    from apo_engine.ext.history import history_sidecar as hs
     from apo_engine.ext.lint import note_lint
 
     core.index_vault(verbose=False)
@@ -144,7 +145,8 @@ def _week(root: Path, arm: str, priors: dict[int, set[str]], current: dict[int, 
 def run_arm(tmp: Path, arm: str, *, notes: int, threads: int, weeks: int, per_day: int,
             seed: int = 7, k: int = 5) -> list[dict[str, Any]]:
     """Weekly metrics for one arm. Caller patches the embedder (or runs a real one)."""
-    from apo_engine import config, core, history_stamp, vaults
+    from apo_engine import config, core, vaults
+    from apo_engine.ext.history import history_stamp
     from apo_engine.ext import okf
 
     root = tmp / arm / "vault"

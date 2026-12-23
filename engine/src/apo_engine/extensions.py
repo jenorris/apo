@@ -451,6 +451,11 @@ def contracts_changed(reason: str, *, verbose: bool = False) -> None:
             logger.warning("extension %s failed on contracts change (%s): %s", ext.name, reason, e)
 
 
+def param_doc(owner: str, text: str) -> str:
+    """A parameter's description when ``owner`` is loaded, else a one-line stub (D24 decision 3)."""
+    return text if owner in registry() else f"Needs the {owner} extension (not loaded)."
+
+
 def instructions(core_text: str) -> str:
     """Core MCP instructions followed by each loaded extension's fragment."""
     parts = [core_text.strip()]

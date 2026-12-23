@@ -154,9 +154,9 @@ def _move_locked(
     locked: set[str],
 ) -> dict[str, Any]:
     """Body of :func:`move_note` once every path it may touch is locked."""
-    from apo_engine import history_sidecar as _hs
+    from apo_engine import note_history as _hs
     from apo_engine import note_txn
-    from apo_engine.history_stamp import stage_move_sidecars, stamp_after_write
+    from apo_engine.note_history import stage_move_sidecars, stamp_after_write
 
     if not src_full.exists():
         return _err(src=src, dst=dst, error="not_found", message=f"source note not found: {src}")

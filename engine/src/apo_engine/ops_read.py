@@ -1349,9 +1349,10 @@ def _history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
     B2 (docs/plans/1.0-history-sidecar.md §5): agents that read a current-state note did
     not look for its history on their own. The reply carries the lookup, ready to run.
     """
-    from . import history_sidecar as hs
+    from . import note_history
 
-    if not rel.lower().endswith(".md"):
+    hs = note_history.service()
+    if hs is None or not rel.lower().endswith(".md"):
         return None
     side = root / hs.sidecar_for(rel)
     if not side.is_file():
@@ -1414,9 +1415,10 @@ def _sidecar_milestones(root: Path, rel: str, limit: int) -> dict[str, Any]:
     Empty dict when the note has no sidecar; ``milestones_error`` when it does not parse.
     docs/contracts/history-sidecar.md.
     """
-    from apo_engine import history_sidecar as _hs
+    from apo_engine import note_history
 
-    if not _hs.has_sidecar(rel):
+    _hs = note_history.service()
+    if _hs is None or not _hs.has_sidecar(rel):
         return {}
     side = root / _hs.sidecar_for(rel)
     if not side.is_file():
@@ -1486,9 +1488,10 @@ def history(
             full = _safe_resolve(root, rel_path)
         except ValueError as e:
             return _err(path=rel_path, error="bad_path", message=str(e))
-        from apo_engine import history_sidecar as _hs
+        from apo_engine import note_history
 
-        if _hs.is_sidecar(rel_path):
+        _hs = note_history.service()
+        if _hs is not None and _hs.is_sidecar(rel_path):
             note = _hs.note_for(rel_path)
             return _err(path=rel_path, error="bad_request", suggestions=[note],
                         message=f"{rel_path} is a history sidecar; pass the note: {note!r}")

@@ -16,6 +16,9 @@ class GitExtension(Extension):
         self._controllers: dict[str, Any] = {}
         self._lock = threading.Lock()
 
+    def instructions(self) -> str:
+        return "ref= reads a git tip; never on writes."
+
     def services(self) -> dict[str, Any]:
         from apo_engine.ext.git import api
 

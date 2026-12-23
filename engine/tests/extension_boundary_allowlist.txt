@@ -1,15 +1,3 @@
 # Core -> extension imports that exist today (D24). This list only shrinks:
 # route the call through apo_engine.extensions, then delete the line.
 # Checked by tests/test_extension_boundary.py.
-caller_middleware -> history_stamp
-cli -> history_migrate
-mcp.server -> history_stamp
-ops_common -> history_sidecar
-ops_edit_batch -> history_sidecar
-ops_edit_batch -> history_stamp
-ops_move -> history_sidecar
-ops_move -> history_stamp
-ops_mutate -> history_stamp
-ops_place -> history_stamp
-ops_read -> history_sidecar
-sql_read -> history_sidecar

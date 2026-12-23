@@ -175,12 +175,12 @@ def _require_note_path(
         else:
             hint = f"ask the operator to edit {rel} on the host"
         raise OpsError("protected_control_plane", f"contract files are host-controlled; {hint}")
-    from apo_engine.history_sidecar import SIDECAR_SUFFIX, is_sidecar
+    from apo_engine.note_history import is_sidecar
 
     if any(is_sidecar(candidate) for candidate in canonical):
         raise OpsError(
             "engine_managed",
-            f"{SIDECAR_SUFFIX} files are history sidecars the engine writes; edit the note "
+            ".history.yaml files are history sidecars the engine writes; edit the note "
             "(its history is stamped for you) and read history from the milestones view with query",
         )
     if all(is_mutator_path(candidate) for candidate in canonical):

@@ -15,8 +15,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import history_sidecar as hs
-from .atomic_io import atomic_write_text
+from apo_engine.ext.history import history_sidecar as hs
+from apo_engine.atomic_io import atomic_write_text
 
 _HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$")
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -124,7 +124,7 @@ def _is_living(root: Path, rel: str) -> bool:
     """True when the contract classes the Markdown note at ``rel`` as living (its facts change)."""
     if not rel.lower().endswith(".md"):
         return False
-    from apo_engine.ext.okf.type_profiles import class_for_fm
+    from apo_engine.concepts import class_for_fm
 
     c = _contract_of(root)
     if c is None:
@@ -134,7 +134,7 @@ def _is_living(root: Path, rel: str) -> bool:
 
 
 def _has_dot(rel: str) -> bool:
-    from .note_format import has_blocked_dot_segment
+    from apo_engine.note_format import has_blocked_dot_segment
 
     return has_blocked_dot_segment(rel)
 
@@ -168,7 +168,7 @@ def resolve_cause(root: Path, cause: str) -> str:
         raise CauseError("cause must be a vault-relative note path")
     if hs.is_sidecar(rel):
         raise CauseError(f"cause {cause!r} is a history sidecar; name the note")
-    from .note_format import has_blocked_dot_segment
+    from apo_engine.note_format import has_blocked_dot_segment
 
     if has_blocked_dot_segment(rel):
         raise CauseError(f"cause {cause!r} names a hidden path; name a note")
@@ -207,7 +207,7 @@ def resolve_cause(root: Path, cause: str) -> str:
 
 def _split(text: str) -> tuple[dict[str, Any], str]:
     """(frontmatter, body). libyaml-backed parse: the stamper runs on every living write."""
-    from .content import _parse_frontmatter
+    from apo_engine.content import _parse_frontmatter
 
     fm = _parse_frontmatter(text)
     lines = text.split("\n")
@@ -268,7 +268,7 @@ def claim_parts(root: Path, rel: str, before: str, after: str) -> list[str]:
 
 
 def _contract_of(root: Path):
-    from apo_engine.ext.okf.type_profiles import _contract
+    from apo_engine.concepts import get_contract as _contract
 
     return _contract(root)
 
@@ -280,13 +280,13 @@ def cause_gate(cause: str | None, path: str, vault: str = "") -> tuple[str | Non
     """
     if cause is None or not str(cause).strip():
         return None, None
-    from . import ops_common
+    from apo_engine import ops_common
 
     try:
         b, _ = ops_common._resolve_binding_and_rel(path, vault)
     except ops_common.OpsError as e:
         return None, {"ok": False, "path": path, "error": e.code, "message": e.message}
-    from . import vaults as vaults_mod
+    from apo_engine import vaults as vaults_mod
 
     _, bindings = vaults_mod.load_bindings()
     try:
@@ -304,7 +304,7 @@ def cause_gate(cause: str | None, path: str, vault: str = "") -> tuple[str | Non
 
 def _vault_prefixed(cause: str, bindings: dict[str, Any]) -> tuple[str, str] | None:
     """(vault_id, rel) when ``cause`` is ``vault_id:rel`` (or ``[[vault_id:rel]]``) for a registered vault."""
-    from .path_ref import PathRefError, peel_path_ref
+    from apo_engine.path_ref import PathRefError, peel_path_ref
 
     raw = cause.strip()
     if raw.startswith("[[") and raw.endswith("]]"):
@@ -370,7 +370,7 @@ def _normalized(root: Path, rel: str, text: str) -> str:
     writer's claim change. The pipeline is idempotent.
     """
     try:
-        from apo_engine.ext.okf.stamp import process_concept
+        from apo_engine.concepts import process_concept
 
         r = process_concept(vault_root=root, rel_path=rel, content=text)
         return r.content if r.ok and r.content else text
@@ -404,7 +404,7 @@ def sidecar_after_write(root: Path, rel: str, before: str | None, after: str) ->
         return None, None
     side_rel = hs.sidecar_for(rel)
     try:
-        from apo_engine.ext.okf.type_profiles import class_for_fm
+        from apo_engine.concepts import class_for_fm
 
         c = _contract_of(root)
         if c is None:

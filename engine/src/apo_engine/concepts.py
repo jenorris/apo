@@ -49,7 +49,7 @@ def process_concept(*, vault_root: Path, rel_path: str, content: str, bump_times
 def get_contract(vault_root: Path) -> Any | None:
     """The vault's parsed OKF contract, or None (no OKF extension, or no contract)."""
     okf = _okf()
-    return okf.get_contract(vault_root) if okf is not None else None
+    return okf.get_contract(vault_root) if okf is not None and vault_root is not None else None
 
 
 def prepare_ops(root: Path | None, content: str, ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -83,3 +83,9 @@ def link_fields_fingerprint(contract: Any | None) -> str:
 def registered_types(contract: Any | None) -> set[str]:
     okf = _okf()
     return okf.registered_types(contract) if okf is not None else set()
+
+
+def class_for_fm(contract: Any | None, rel: str, fm: dict[str, Any]) -> str | None:
+    """A note's history class (``living`` / ``record``) from its OKF type profile, or None."""
+    okf = _okf()
+    return okf.class_for_fm(contract, rel, fm) if okf is not None else None

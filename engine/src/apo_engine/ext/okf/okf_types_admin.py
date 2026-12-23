@@ -288,7 +288,7 @@ def okf_types(vault: str = "", *, params: dict[str, Any] | None = None) -> dict[
     from apo_engine import vault_contracts
 
     vault_contracts.clear_yaml_cache()
-    from apo_engine.history_stamp import stamp_after_write
+    from apo_engine.note_history import stamp_after_write
     from apo_engine.ops_guard import _enqueue_index
 
     warnings = []

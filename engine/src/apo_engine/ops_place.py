@@ -359,7 +359,7 @@ def _copy_into_vault(
         except OSError as e:
             return _io_error(e, dst_full, dst, src=src_display, dst=dst)
         ops_guard._enqueue_index(b, dst_full)
-        from apo_engine.history_stamp import stamp_after_write
+        from apo_engine.note_history import stamp_after_write
 
         hist_warn = stamp_after_write(root, dst, prior, to_write)
 
@@ -450,7 +450,7 @@ def delete_note(
             return guard
         abs_path = str(full.resolve())
         full.unlink()
-        from apo_engine.history_stamp import remove_with_note
+        from apo_engine.note_history import remove_with_note
 
         hist_warn = remove_with_note(root, path)
         purged = ops_guard._enqueue_purge(b, full)
