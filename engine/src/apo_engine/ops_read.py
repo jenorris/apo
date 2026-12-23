@@ -688,7 +688,7 @@ def read_note(
                     f"note is {file_bytes} bytes: showing the intro and the {end} {preview.shown} of "
                     f"{preview.total} sections ({preview.titles[0]} … {preview.titles[-1]}). "
                     "mode=toc for the outline, heading= or chunk_hash= for a section, force=true for "
-                    "the whole body (needed before write_note replaces it). append_note needs no read."
+                    "the whole body (needed before write_note replaces it)."
                 )
                 partial = True
     hint = _history_hint(root, path_s, vault=b.name)
@@ -1373,7 +1373,8 @@ def _history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
                 target = f"{vault}:{rel}"
         except Exception:  # noqa: BLE001 - the hint is best effort
             pass
-    return f"{n} past change(s) to this note are recorded: history(path=\"{target}\") returns them with earlier values"
+    return (f"{n} past change(s) to this note are recorded: query the milestones view (path, old_value, new_value) "
+            f"or run `apo-local history --path {target}` for earlier values")
 
 
 def _parse_when(raw: Any) -> datetime | None:
@@ -1459,7 +1460,7 @@ def history(
     if (path or "").strip() and browse:
         return _err(
             error="bad_request",
-            message=(f"history(path=) returns one note's git log and takes no {', '.join(browse)}; "
+            message=(f"history with a path returns one note's git log and takes no {', '.join(browse)}; "
                      "drop them, or browse without path"),
         )
 
@@ -1488,7 +1489,7 @@ def history(
         if _hs.is_sidecar(rel_path):
             note = _hs.note_for(rel_path)
             return _err(path=rel_path, error="bad_request", suggestions=[note],
-                        message=f"{rel_path} is a history sidecar; pass the note: history(path={note!r})")
+                        message=f"{rel_path} is a history sidecar; pass the note: {note!r}")
         if not full.exists():
             return _err(path=rel_path, error="not_found", message=f"note not found: {rel_path}")
         milestones = _sidecar_milestones(root, rel_path, limit)

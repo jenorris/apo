@@ -146,7 +146,7 @@ class TypeRegistryWriteSignalsTest(OkfTypesAdminTest):
     def test_case_only_variant_gets_a_spelling_fix(self):
         out = ops.write_note("npcs/tam.md", "---\ntitle: Tam\nokf_type: character\ndescription: x\n---\n# Tam\n")
         flaw = next(f for f in out["flaws"] if f["code"] == "type.spelling")
-        self.assertEqual(flaw["suggested_op"]["ops"][0]["value"], "Character")
+        self.assertEqual(flaw["suggested_op"]["frontmatter_patch"], {"okf_type": "Character"})
 
     def test_registered_type_gets_no_flaw(self):
         out = ops.write_note("npcs/ok.md", "---\ntitle: Ok\nokf_type: Character\ndescription: x\n---\n# Ok\n")

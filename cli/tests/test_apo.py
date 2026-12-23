@@ -832,6 +832,18 @@ class TransportTest(unittest.TestCase):
             A.APO_BIN, A._http_tool_text = orig_bin, orig_http
 
 
+class FormatTypesTest(unittest.TestCase):
+    def test_retype_and_move_suggestions_are_shown(self):
+        flaw = {"code": "type.off_rule", "message": "off"}
+        out = A.format_types({"vault": "v", "notes_scanned": 2, "flaws": [
+            {**flaw, "path": "a.md", "suggested_op": {"tool": "edit_note", "path": "a.md",
+                                                      "frontmatter_patch": {"okf_type": "Journal"}}},
+            {**flaw, "path": "b.md", "suggested_op": {"tool": "move_note", "src": "b.md", "dst": "services/b.md"}},
+        ]})
+        self.assertIn("a.md: off  -> set okf_type = Journal", out)
+        self.assertIn("b.md: off  -> move to services/b.md", out)
+
+
 class McpTest(unittest.TestCase):
     def setUp(self):
         self.ops = A.Ops(A.Scope("grid", ["scratch/omp-trial"]))

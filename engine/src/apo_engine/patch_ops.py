@@ -270,12 +270,12 @@ TABLE_OPS = frozenset(
 )
 
 OPS_FIELD_DESC = (
-    "Note/section mutators; discriminated by op (table row ops → patch_table). "
+    "Note/section mutators; discriminated by op (table row ops → apo-local patch-table). "
     "Ops: set_field(field,value); delete_field(field); "
     "replace_text(find,replace,count=1|all,scope.heading|heading|chunk_hash; body only unless body_only=false); "
     "replace_section(heading|chunk_hash,text; use replace_text to rename headings); "
     "add_item(heading,item,position?): list/log item, date order kept; insert_after(after=line,text); "
-    "Prose add → append_note. One path per call."
+    "Prose add → append. One path per call."
 )
 
 TABLE_OPS_FIELD_DESC = (

@@ -8,15 +8,15 @@ it reaches the engine through the Go client `apo-remote` (`just client-install`)
 |---|---|---|
 | `apo search QUERY` | `search_notes` | find passages by meaning |
 | `apo read PATH [--heading H] [--outline]` | `read_note` | a note, one section, or its headings |
-| `apo replace PATH FIND REPLACE [-i] [--first] [--heading H]` | `patch_note` `replace_text` | exact wording swaps; counts occurrences itself (the engine has no replace-all) |
-| `apo insert PATH [--heading H] [--position start\|end] --text T` | `append_note` | add text under a heading or at the end; never removes anything |
-| `apo rewrite PATH HEADING --text T` | `patch_note` `replace_section` | replace one section's body; refuses empty text or a stray heading line |
+| `apo replace PATH FIND REPLACE [-i] [--first] [--heading H]` | `edit_note` `edits` | exact wording swaps; counts occurrences itself |
+| `apo insert PATH [--heading H] [--position start\|end] --text T` | `edit_note` `append` | add text under a heading or at the end; never removes anything |
+| `apo rewrite PATH HEADING --text T` | `write_note` | replace one section's body; refuses empty text or a stray heading line |
 | `apo read PATH -n [--heading H]` | `read_note` | fields, numbered body lines (for `lines`), and each dated list's direction |
 | `apo lines PATH START [END] --text T` / `--delete` | `write_note` | replace or delete body lines by number (frontmatter kept byte-identical) |
-| `apo insert PATH --after LINE --text T` | `patch_note` `insert_after` | add text after the one line matching LINE, no heading needed (after a list item it becomes the next item, renumbered) |
-| `apo add PATH HEADING --text ITEM [--position auto\|first\|last]` | `patch_note` `add_item` | add an item to the list or table under HEADING; dated lists keep their order (see below) |
-| `apo field PATH [NAME [VALUE]] [--add] [--remove]` | `patch_note` `set_field` | show fields; set one (VALUE parsed as JSON when it can be); `--add` appends to a list |
-| `apo ls FOLDER [QUERY] [-f FIELD ...]` | `filter_notes` | list a folder's notes (recursively), grouped by folder, with chosen fields |
+| `apo insert PATH --after LINE --text T` | `edit_note` `edits` (`after`) | add text after the one line matching LINE, no heading needed (after a list item it becomes the next item, renumbered) |
+| `apo add PATH HEADING --text ITEM [--position auto\|first\|last]` | `edit_note` `append` | add an item to the list or table under HEADING; dated lists keep their order (see below) |
+| `apo field PATH [NAME [VALUE]] [--add] [--remove]` | `edit_note` `frontmatter_patch` | show fields; set one (VALUE parsed as JSON when it can be); `--add` appends to a list |
+| `apo ls FOLDER [QUERY] [-f FIELD ...]` | `query` | list a folder's notes (recursively), grouped by folder, with chosen fields |
 | `apo vault` | | which vault apo would use here, and why |
 
 `--text -` (or omitting `--text`) reads stdin. Deliberately absent: whole-note
@@ -24,7 +24,7 @@ overwrite, moves, deletes, frontmatter, tables, graph and admin; those are
 `apo-local` (in-process note verbs) and `apo-engine` (admin, plus raw MCP via
 `apo-engine call|tools`).
 
-Every write reads the note first, passes its mtime as `expected_modified` (a
+Every write reads the note first, passes its `etag` as `if_match` (a
 concurrent edit fails rather than being clobbered), reads it back, and prints
 the **actual** body diff (frontmatter bumps stripped), or `NO CHANGE`.
 

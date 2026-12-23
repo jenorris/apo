@@ -41,9 +41,10 @@ type_authority:
   Journal:       { authority: diary,         verify: false }
 
 # 2. Purpose clusters — "for this question, query this okf_type, in this
-# order." `entry.where` reuses the filter_notes `where=` dialect verbatim
+# order." `entry.where` uses the `apo-local filter --where` dialect
 # (field -> scalar, or {$eq,$ne,$lt,$lte,$gt,$gte,$contains,$exists,$in,
-# $elemMatch}) so a consumer can pass it straight through — declarative,
+# $elemMatch}) so a consumer can pass it straight through (on MCP,
+# turn it into a `query` WHERE clause) — declarative,
 # executable, no expression language of its own (mirrors okf-contract
 # path_rules: structured match/enforcement fields, not free prose).
 # Per-vault overrideable; first-match-wins semantics mirror path_rules when

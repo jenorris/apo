@@ -1,7 +1,7 @@
 # Typed links
 
 The index stores every outbound link of a note as a typed, resolved row in
-`backlinks` table. `graph_neighbors` and the search link boosts read it.
+`backlinks` table. The `links` view of `query`, `apo-local graph-neighbors` and the search link boosts read it.
 One extractor (`engine/src/apo_engine/links.py`) produces the rows.
 
 ## What counts as a link
@@ -154,9 +154,9 @@ SELECT vault, source, kind FROM links
 WHERE target_vault = 'compliance' AND target = 'obligations/pci.md';
 ```
 
-The CLI keeps `graph_neighbors`:
+The CLI has a graph walk too:
 
-- `graph_neighbors(path, kinds=[...])` returns edges with `kind` and `status`.
-- `apo-local graph-neighbors PATH --kind related --kind md_link` is the CLI form.
-- `graph_neighbors(path, direction="in")` returns inbound links of every kind,
+- `apo-local graph-neighbors PATH --kind related --kind md_link` returns edges with
+  `kind` and `status`.
+- `apo-local graph-neighbors PATH --direction in` returns inbound links of every kind,
   including links to notes that do not exist yet (`status: dangling`).

@@ -74,7 +74,7 @@ safety:
 
 ## Agent remediation
 
-1. `patch_note` `set_field` on **src** (`status`, `archived_at` ISO now) from `evidence.set_fields`
+1. `edit_note(frontmatter_patch=)` on **src** (`status`, `archived_at` ISO now) from `evidence.set_fields`
 2. `move_note` via `suggested_op` (`{tool: "move_note", src, dst}`; src → mirror under `archives/`)
 
 `suggested_op` is fully concrete for `archive.eligible` — apply without inventing taxonomy.

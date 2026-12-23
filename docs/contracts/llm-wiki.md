@@ -78,7 +78,7 @@ Engine **`flaws[]`** (broken links, dialect, OKF soft) are library-scribe findin
 
 ### 5. Raw immutability
 
-Never `write_note` / `patch_note` under `raw/` except creating a human-requested stub pointer. Corrections to *understanding* go in `wiki/` or `audit/`.
+Never `write_note` / `edit_note` under `raw/` except creating a human-requested stub pointer. Corrections to *understanding* go in `wiki/` or `audit/`.
 
 ## Apo wiring
 
@@ -86,7 +86,7 @@ Never `write_note` / `patch_note` under `raw/` except creating a human-requested
 - Scope tools: `folder=wiki/`, `folder=raw/` as appropriate.
 - Prefer `search_notes` over re-reading entire `raw/` for queries once compiled.
 - Land new sources under `raw/` (human) via defuddle/copy + `write_note`; keep **immutable** semantics for `raw/`.
-- Surgical updates to wiki pages: `patch_note` / `append_note`; log lines: `append_note` on the day log.
+- Surgical updates to wiki pages: `edit_note`; log lines: `edit_note(append=)` on the day log.
 
 Install engine via [../quickstart.md](../quickstart.md). Use [../onboard-prompt.md](../onboard-prompt.md) to emit host rules that encode these ops — or point Cursor/Claude at this file + your schema.
 

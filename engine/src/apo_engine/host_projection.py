@@ -34,15 +34,15 @@ from apo_engine.vault_project import (
 # usage-contract ``write_habits`` id of the same name (one source, no drift).
 _NO_DIRECT_FS_MUTATE_LINE = (
     "- **Never mutate vault files directly** (host FS write/edit/shell under any Apo vault "
-    "root) — go through `write_note` / `append_note` / `patch_note` / `patch_table`. Direct "
-    "writes bypass the write guard, contract checks, `expected_modified`, and telemetry."
+    "root) — go through `write_note` / `edit_note` / `edit_table` / `move_note`. Direct "
+    "writes bypass the `if_match` write guard, contract checks, history, and telemetry."
 )
 
 
 # Deterministic lines for usage-contract ``write_habits`` ids (projected into apo-desk).
 _WRITE_HABIT_LINES: dict[str, str] = {
     "prefer_append_patch": (
-        "- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `move_note`."
+        "- Prefer `edit_note` over full-file rewrites; archive via `move_note`."
     ),
     "folder_on_search": (
         "- **Hard gate:** first `search_notes` in a turn **must** include `folder=` when PARA "
@@ -50,21 +50,22 @@ _WRITE_HABIT_LINES: dict[str, str] = {
         "Target ≥80% `folder_set/search_notes` in 7d rollups (`vault(request={action: \"stats\"})`)."
     ),
     "expected_mtime_on_followup": (
-        "- On **second+** write to the same path in one session, pass `expected_modified` from the "
-        "prior reply's float `modified`; on `stale_write`, re-read and reapply."
+        "- Every read and write returns an `etag`: pass the latest one as `if_match` on the next "
+        "write to that path; on `stale_write`, re-read and reapply."
     ),
     "filter_okf_type": (
         "- When a vault has an OKF contract: stamp `okf_type` / `description` / `timestamp` on "
-        "concept writes; prefer `filter_notes(where={\"okf_type\": \"…\"}, folder=…)`."
+        "concept writes; list typed notes with `query(sql=\"SELECT path, title FROM notes WHERE okf_type='…'\")`."
     ),
     "patch_note_wire": (
-        "- **`patch_note` wire:** every op needs `\"op\"`; `set_field` uses `field=` not `path`; "
-        "`replace_text` uses `find`/`replace` not `old_text`/`new_text`; section ops use `text=` "
-        "not `content=`; one call per path (no MCP `items=` batch)."
+        "- **`edit_note` wire:** `frontmatter_patch={field: value}` sets fields (null deletes, lists "
+        "are replaced whole); `edits=[{old, new}]` replaces text that matches once, `[{after, new}]` "
+        "inserts after a line; `append=` adds text, under `heading=` when given. One call per path; "
+        "`edit_notes(items=[…])` changes many notes, all or nothing."
     ),
     "chunk_hash_surgical": (
-        "- Search → write via `chunk_hash` / `heading` from hits — skip `read_note` when an "
-        "anchor exists (`append_note(chunk_hash=…)` or patch with `chunk_hash`)."
+        "- Search → `read_note(chunk_hash=…)` → `edit_note(heading=…)`: read only the hit's section; "
+        "that reply carries the `etag` the edit needs."
     ),
     "dedupe_search": (
         "- **One** `search_notes` per distinct query per turn — no parallel duplicate searches; "
@@ -81,12 +82,12 @@ _WRITE_HABIT_LINES: dict[str, str] = {
     ),
     "session_audit_telemetry_only": (
         "- Session audit is **automatic OTel** (Cursor hooks → Jaeger via otlp-mcp) — do **not** "
-        "`append_note` to `vault=sessions` unless desk `dual_write.enabled` is explicitly true."
+        "write to `vault=sessions` unless desk `dual_write.enabled` is explicitly true."
     ),
     "address_flaws_on_write": (
         "- After successful writes / `vault(request={action: \"lint\"})`, inspect **`flaws[]`** (corpus quality — "
         "not `tip`/`warning`). For `remediation: llm`, apply `suggested_op` once per finding per "
-        "turn (`value: null` means supply content). For `human`, surface to operator. "
+        "turn (`needs` lists the keys you must write a value for). For `human`, surface to operator. "
         "Stop if the same `code`+`path`+`evidence` reappears. Soft OKF may dual-emit prose "
         "`warnings` during the compat window — prefer branching on `flaws[].code`."
     ),
@@ -102,10 +103,10 @@ _WRITE_HABIT_LINES: dict[str, str] = {
     "filter_memory_type": (
         "- When a vault tags notes by `memory_type` instead of `okf_type`: stamp "
         "`memory_type` / `description` / `timestamp` on concept writes; prefer "
-        "`filter_notes(where={\"memory_type\": \"…\"}, folder=…)`."
+        "`query(sql=\"SELECT path, title FROM notes WHERE memory_type='…'\")`."
     ),
     "mutator_note_types_only": (
-        "- Mutators (`write_note` / `patch_note` / `append_note` / `delete_note` / `move_note` / `import_note`) "
+        "- Mutators (`write_note` / `edit_note` / `edit_table` / `delete_note` / `move_note` / `import_note`) "
         "accept only note suffixes listed in Contribution `note_types` (engine floor "
         "`.md` / `.yaml` / `.yml` / `.mmd`). Scripts and config files → host filesystem, not Apo."
     ),
@@ -774,13 +775,13 @@ def _provenance_line(merge: dict[str, Any]) -> str | None:
 
 _MEMORY_VERB_MAP: list[tuple[str, str]] = [
     ("recall / meaning search", "`search_notes` (+ `folder=`; `explain=true` for rank breakdown)"),
-    ("catalog / typed lookup", "`filter_notes(where={…})`"),
+    ("catalog / typed lookup", "`query(sql=\"SELECT … FROM notes WHERE …\")`"),
     ("read known path", "`read_note(path=…)`"),
-    ("append fact", "`append_note`"),
-    ("surgical edit", "`patch_note`"),
+    ("append fact", "`edit_note(append=…, heading=…)`"),
+    ("surgical edit", "`edit_note(frontmatter_patch=…, edits=[{old, new}])`"),
     ("new note", "`write_note`"),
-    ("inbound links", "`graph_neighbors(path=…, direction=\"in\")`"),
-    ("link graph", "`graph_neighbors(path=…, depth=1..3)`"),
+    ("inbound links", "`query(sql=\"SELECT source, kind FROM links WHERE target_name='…'\")`"),
+    ("link graph", "`query` over `links`, `within` and `edges`"),
     ("registry / contracts", "`vault(request={action: project, vaults: [id]})`"),
 ]
 
@@ -823,7 +824,7 @@ def render_desk_index(merge: dict[str, Any]) -> str:
     lines.append("")
     lines.append(
         "Full policy / engine API: skill **`mcp-apo`**. Habit check: "
-        '`vault(request={"action": "stats", "days": 7})` (folder scoping, expected_modified). '
+        '`vault(request={"action": "stats", "days": 7})` (folder scoping, error rate). '
         "Return-only — re-run after `~/.apo/desk.yaml` or vault `system/contracts/` changes."
     )
     lines.append("")
@@ -855,7 +856,7 @@ def render_desk_index(merge: dict[str, Any]) -> str:
         "per-vault globs via the tool call above."
     )
     lines.append(
-        "- `delete_note` is irreversible: pass `expected_modified`; never auto-allow it."
+        "- `delete_note` is irreversible: pass `if_match`; never auto-allow it."
     )
     lines.append("")
 
@@ -1067,12 +1068,12 @@ def render_desk_body(merge: dict[str, Any]) -> str:
     lines.append("## Write workflow")
     lines.append("")
     lines.append(
-        "1. `search_notes` / `filter_notes`, scoped with `folder=` set to "
+        "1. `search_notes` (or `query` for typed lookups), scoped with `folder=` set to "
         "one of the exact folder names in the layout table above (not a "
         "guessed name), for an existing note before creating a new one."
     )
     lines.append(
-        "2. `write_note` (new) or `append_note`/`patch_note` (existing), "
+        "2. `write_note` (new) or `edit_note` (existing), "
         "preserving prior content."
     )
     lines.append(
@@ -1080,9 +1081,8 @@ def render_desk_body(merge: dict[str, Any]) -> str:
         "frontmatter floor (above, if set)."
     )
     lines.append(
-        "4. On any follow-up edit to a note you already read this session, pass "
-        "`expected_modified` from the last read/write response to avoid clobbering "
-        "concurrent changes."
+        "4. Pass the `etag` from the last read/write response as `if_match` on every "
+        "edit, so concurrent changes are not clobbered."
     )
     lines.append("")
     lines.append("</vault-directives>")
@@ -1155,7 +1155,7 @@ def render_desk_body(merge: dict[str, Any]) -> str:
         lines.append("")
         lines.append(
             f"On consequential turns (and new durable facts when enabled): domain note in the owning vault "
-            f"({domain_s}); **also** `append_note(..., vault=\"{sv}\")` on `{sp}` → `## {sh}` "
+            f"({domain_s}); **also** `edit_note(append=…, heading=\"{sh}\", vault=\"{sv}\")` on `{sp}` "
             f"with `YYYY-MM-DD HH:MM` local time (process turns: `Tooling:`). "
             f"Do not write session logs into another vault's daily notes."
         )
@@ -1164,7 +1164,7 @@ def render_desk_body(merge: dict[str, Any]) -> str:
         lines.append("")
         lines.append(
             "Session working memory is **automatic OTel** (Cursor hooks → Jaeger via otlp-mcp). "
-            "Do **not** `append_note` to `vault=sessions` on consequential turns."
+            "Do **not** write to `vault=sessions` on consequential turns."
         )
         lines.append("")
         lines.append(
@@ -1198,10 +1198,10 @@ def render_desk_body(merge: dict[str, Any]) -> str:
                 "violation, not a wrap-up step skipped for later."
             )
         if habits.get("prefer_append_patch", True):
-            lines.append("- Prefer `append_note` / `patch_note` over full-file rewrites; archive via `move_note`.")
+            lines.append("- Prefer `edit_note` over full-file rewrites; archive via `move_note`.")
         if habits.get("filter_okf_type", True):
             lines.append(
-                "- When a vault has an OKF contract: stamp `okf_type` / `description` / `timestamp` on concept writes; prefer `filter_notes(where={\"okf_type\": \"…\"}, folder=…)`."
+                "- When a vault has an OKF contract: stamp `okf_type` / `description` / `timestamp` on concept writes; list typed notes with `query(sql=\"SELECT path, title FROM notes WHERE okf_type='…'\")`."
             )
         # Opt-in (desk.yaml `habits.no_direct_fs_mutate: true`) — the key was read
         # from desk.yaml but never rendered, so hosts never saw the rule.
@@ -1279,7 +1279,7 @@ def render_desk_body(merge: dict[str, Any]) -> str:
 
     lines.append("## Safety")
     lines.append("")
-    lines.append("- `delete_note` is irreversible: pass `expected_modified`; never auto-allow it.")
+    lines.append("- `delete_note` is irreversible: pass `if_match`; never auto-allow it.")
     lines.append("- Do not substitute Apo for repo Grep/Glob or hosted Confluence/Jira/Slack/Gmail/Calendar.")
     lines.append("")
 

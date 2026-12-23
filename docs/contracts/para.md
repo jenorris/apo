@@ -54,7 +54,7 @@ Markdown files here are source of truth. Use Apo MCP for search and surgical wri
 | `archives/` | Finished or inactive |
 | `system/` | Templates and agent config |
 
-Search before creating notes. Prefer `append_note` / `patch_note` over full-file rewrites.
+Search before creating notes. Prefer `edit_note` over full-file rewrites.
 Contract behaviors: see apo `docs/contracts/para.md` (or paste Behaviors section into your Cursor/Claude rules).
 ```
 
@@ -106,8 +106,8 @@ Optional but high-leverage: a daily note under `inbox/daily/YYYY-MM-DD.md` with 
 ### 3. Surgical writes
 
 - New note → `write_note`
-- Log / History / additive → `append_note` (`heading`, `position`)
-- Frontmatter or targeted replace → `patch_note`
+- Log / History / additive → `edit_note(append=)` (`heading`, `position`)
+- Frontmatter or targeted replace → `edit_note` (`frontmatter_patch`, `edits`)
 - Rename / archive → `move_note` (never read→write→delete)
 
 Always check tool `ok`. After successful mutate, inspect **`flaws[]`** when present: address `remediation: llm` via `suggested_op` (one pass per finding per turn) before the end-of-turn gate; surface `human`; never overload `tip`/`warning` as corpus quality. See [library-scribe.md](../library-scribe.md).
@@ -125,7 +125,7 @@ Completed projects and dead areas → `archives/` via `move_note`, which carries
 | Need | Tool |
 |------|------|
 | Semantic recall | `search_notes` |
-| Status / field sweeps | `filter_notes` |
+| Status / field sweeps | `query` over the `notes` view |
 | Known path | `read_note` |
 | Health | `just watch-status` + a real `search_notes` (or `apo_admin` → `status`) |
 

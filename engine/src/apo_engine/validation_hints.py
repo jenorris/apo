@@ -16,7 +16,7 @@ _OPS_HINT = (
     'Each ops[] item needs "op". '
     "Ops: set_field(field,value); replace_text(find,replace,scope.heading|heading); "
     "replace_section(heading,text); add_item(heading,item); "
-    "insert_after(after,text) (prose add → append_note; list item → add_item)."
+    "insert_after(after,text) (prose add → append; list item → add_item)."
 )
 
 
@@ -153,7 +153,7 @@ def _input_keys(err: dict[str, Any]) -> list[str]:
 
 
 def _op_models() -> dict[str, Any]:
-    """op name → pydantic model, for every patch_note / patch_table op."""
+    """op name → pydantic model, for every note and table patch op."""
     from typing import get_args
 
     from apo_engine.patch_ops import PatchOp
@@ -231,10 +231,10 @@ def format_tool_validation_error(
         is_ops_tag = etype == "union_tag_not_found" or (
             "discriminator" in msg.lower() and "ops" in loc_str
         )
-        if is_ops_tag and (name == "patch_note" or "ops" in loc_str):
+        if is_ops_tag and (name == "patch" or "ops" in loc_str):
             keys = _input_keys(err)
             extra = f" Got keys {keys}." if keys else ""
-            hints.append(f'patch_note ops missing required "op". {_OPS_HINT}{extra}')
+            hints.append(f'patch: ops missing required "op". {_OPS_HINT}{extra}')
             continue
 
         if etype in ("unexpected_keyword_argument", "extra_forbidden") and loc_tail:
@@ -254,7 +254,7 @@ def format_tool_validation_error(
             if loc_tail in tool_map and ops_loc is None:
                 hints.append(tool_map[loc_tail])
                 continue
-            if name == "patch_note" and loc_tail in ("old", "new", "key", "value") and "ops" in str(
+            if name == "patch" and loc_tail in ("old", "new", "key", "value") and "ops" in str(
                 err.get("loc") or ()
             ):
                 hints.append(_OPS_HINT)
@@ -295,28 +295,6 @@ def format_tool_validation_error(
                         "read_note missing path= — pass vault-relative path or chunk_hash= from search_notes."
                     )
                 continue
-            if name == "append_note" and loc_tail == "text":
-                # Dual-error case: content=/body= present → prefer alias hint over generic missing.
-                for peer in errors:
-                    keys = _input_keys(peer)
-                    if "content" in keys or (
-                        peer.get("type") == "unexpected_keyword_argument"
-                        and _loc_tail(peer) == "content"
-                    ):
-                        hints.append(_TOOL_PARAM_HINTS["append_note"]["content"])
-                        break
-                    if "body" in keys or (
-                        peer.get("type") == "unexpected_keyword_argument"
-                        and _loc_tail(peer) == "body"
-                    ):
-                        hints.append(_TOOL_PARAM_HINTS["append_note"]["body"])
-                        break
-                else:
-                    hints.append(
-                        "append_note missing required argument 'text' "
-                        "(alias content= also accepted)."
-                    )
-                continue
             if name == "write_note" and loc_tail == "content":
                 for peer in errors:
                     keys = _input_keys(peer)
@@ -332,31 +310,26 @@ def format_tool_validation_error(
                         "(alias text= also accepted)."
                     )
                 continue
-            if name == "patch_note" and loc_tail == "path" and "items" in loc_str:
+            if name == "patch" and loc_tail == "path" and "items" in loc_str:
                 hints.append(
-                    "patch_note items[] entries each need path= and ops=[…]. "
-                    "Single-path mode: top-level path= + ops= (not items=)."
+                    "patch: each --items entry needs path and ops. "
+                    "For one note pass PATH OPS instead of --items."
                 )
                 continue
-            if name == "patch_note" and loc_tail == "ops":
-                hints.append(f"patch_note requires ops=[…]. {_OPS_HINT}")
-                continue
-            if name == "filter_notes" and loc_tail in ("where",):
-                hints.append(
-                    "filter_notes requires where= (use where={} to list a folder)."
-                )
+            if name == "patch" and loc_tail == "ops":
+                hints.append(f"patch requires ops. {_OPS_HINT}")
                 continue
             hints.append(f"{name} missing required argument {loc_tail!r}.")
             continue
 
         if etype == "missing" and loc_tail:
             # Pydantic v2 field-required on nested models
-            if name == "patch_note" and loc_tail == "op":
-                hints.append(f"patch_note ops missing required \"op\". {_OPS_HINT}")
+            if name == "patch" and loc_tail == "op":
+                hints.append(f"patch: ops missing required \"op\". {_OPS_HINT}")
                 continue
-            if name == "patch_note" and loc_tail in ("field", "find", "text"):
+            if name == "patch" and loc_tail in ("field", "find", "text"):
                 hints.append(
-                    f"patch_note op missing {loc_tail!r}. "
+                    f"patch: op missing {loc_tail!r}. "
                     "set_field→field; replace_text→find; replace_section→text/heading."
                 )
                 continue

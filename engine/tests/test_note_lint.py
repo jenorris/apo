@@ -47,7 +47,10 @@ class NoteLintUnitTests(unittest.TestCase):
         self.assertEqual(len(flaws), 1)
         self.assertEqual(flaws[0]["code"], "okf.missing_field")
         self.assertEqual(flaws[0]["remediation"], "llm")
-        self.assertEqual(flaws[0]["suggested_op"]["ops"][0]["field"], "description")
+        self.assertEqual(
+            flaws[0]["suggested_op"],
+            {"tool": "edit_note", "path": "areas/threads/t.md", "needs": {"frontmatter_patch": ["description"]}},
+        )
 
     def test_broken_and_ambiguous_links(self):
         with tempfile.TemporaryDirectory() as tmp:

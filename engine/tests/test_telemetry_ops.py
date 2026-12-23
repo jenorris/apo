@@ -31,7 +31,7 @@ class TelemetryOpsTest(unittest.TestCase):
             )
             tool_metrics.record_call(
                 collection="eff",
-                tool="patch_note",
+                tool="edit_note",
                 ok=False,
                 error="validation_error",
                 flags={"error_shape": ["missing:op"]},
@@ -44,6 +44,15 @@ class TelemetryOpsTest(unittest.TestCase):
             self.assertEqual(eff["search_notes"]["folder_scoped_pct"], 40.0)
             self.assertGreater(len(eff["tips"]), 0)
             self.assertGreaterEqual(eff["read_patterns"]["read_note_chunk_calls"], 1)
+
+    def test_write_habits_count_the_10_edit_tools(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "metrics.sqlite"
+            for tool, args in (("edit_note", {"if_match": "1.0"}), ("edit_table", {"if_match": "1.0"}), ("edit_note", {})):
+                tool_metrics.record_call(collection="wh", tool=tool, ok=True, path=db_path,
+                                         flags=tool_metrics.extract_arg_flags(args, tool=tool))
+            habits = telemetry_ops.compute_efficiency(tool_metrics.read_events("wh", path=db_path))["write_habits"]
+            self.assertEqual(habits, {"edit_calls": 3, "expected_modified_set": 2})
 
     def test_telemetry_bad_action(self):
         out = telemetry_ops.telemetry("nope")

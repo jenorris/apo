@@ -58,6 +58,21 @@ class Flaw:
         return out
 
 
+def suggest_fields(path: str, *, values: dict[str, Any] | None = None, needs: list[str] | None = None) -> dict[str, Any]:
+    """``suggested_op`` that sets frontmatter: an ``edit_note`` call without its ``if_match``.
+
+    ``values`` are known and go in ``frontmatter_patch`` as they are. ``needs`` names keys the
+    caller must write a value for. They are listed apart because a null in a merge patch
+    deletes the key, so an unfilled suggestion must not look like a finished call.
+    """
+    op: dict[str, Any] = {"tool": "edit_note", "path": path}
+    if values:
+        op["frontmatter_patch"] = dict(values)
+    if needs:
+        op["needs"] = {"frontmatter_patch": list(needs)}
+    return op
+
+
 def flaws_from_okf(
     okf_result: Any,
     *,
@@ -94,10 +109,6 @@ def flaws_from_okf(
         )
         code = "okf.type_mismatch" if is_type_mismatch else "okf.missing_field"
         rem: Remediation = "human" if is_type_mismatch and enf == "hard" else "llm"
-        suggested = {
-            "tool": "patch_note",
-            "ops": [{"op": "set_field", "field": fld, "value": None}],
-        }
         msg = (
             f"okf_type mismatch (expected {expected})"
             if is_type_mismatch
@@ -111,7 +122,7 @@ def flaws_from_okf(
                 vault=vault or None,
                 evidence={"field": fld, "expected": expected},
                 remediation=rem,
-                suggested_op=suggested,
+                suggested_op=suggest_fields(path, needs=[fld]),
                 message=msg,
             )
         )
@@ -162,10 +173,7 @@ def flaws_from_okf_report(
                         vault=vault or None,
                         evidence={"enforcement": enf},
                         remediation="llm",
-                        suggested_op={
-                            "tool": "patch_note",
-                            "ops": [{"op": "set_field", "field": "okf_type", "value": None}],
-                        },
+                        suggested_op=suggest_fields(path, needs=["okf_type"]),
                         message="no frontmatter; any Apo write stamps the concept fields",
                     )
                 )
@@ -178,10 +186,7 @@ def flaws_from_okf_report(
                 vault=vault or None,
                 evidence={"field": fld, "expected": expected, "enforcement": enf},
                 remediation="llm",
-                suggested_op={
-                    "tool": "patch_note",
-                    "ops": [{"op": "set_field", "field": fld, "value": None}],
-                },
+                suggested_op=suggest_fields(path, needs=[fld]),
                 message=f"missing {fld} (expected {expected})",
             )
         )
@@ -790,10 +795,7 @@ def detect_usage_frontmatter_floor(
                     vault=vault or None,
                     evidence={"field": k, "expected": "non-empty"},
                     remediation="llm",
-                    suggested_op={
-                        "tool": "patch_note",
-                        "ops": [{"op": "set_field", "field": k, "value": None}],
-                    },
+                    suggested_op=suggest_fields(path, needs=[k]),
                     message=f"usage frontmatter_floor missing {k}",
                 )
             )
@@ -1090,16 +1092,7 @@ def detect_broken_links(
                             "resolved_vault": vid,
                             "suggested_target": new_target,
                         },
-                        remediation="auto",
-                        suggested_op={
-                            "ops": [
-                                {
-                                    "op": "replace_wikilink",
-                                    "from": raw_target,
-                                    "to": new_target,
-                                }
-                            ]
-                        },
+                        remediation="auto",  # hygiene applies evidence.suggested_target
                         message=f"orphan wikilink [[{raw_target}]] → prefix [[{new_target}]]",
                     )
                 )

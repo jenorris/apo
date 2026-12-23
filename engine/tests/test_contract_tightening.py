@@ -592,7 +592,8 @@ class VaultLintContractParityTest(unittest.TestCase):
         t1 = [f for f in flaws if f["path"] == "areas/threads/t1.md" and f["code"] == "okf.missing_field"]
         fields = {f["evidence"]["field"] for f in t1}
         self.assertEqual(fields, {"description", "title"})
-        self.assertTrue(all(f["suggested_op"]["ops"][0]["op"] == "set_field" for f in t1))
+        for f in t1:
+            self.assertEqual(f["suggested_op"]["needs"], {"frontmatter_patch": [f["evidence"]["field"]]})
         hard = next(f for f in flaws if f["path"] == "projects/hard/h.md")
         self.assertEqual(hard["severity"], "error")
 

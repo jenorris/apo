@@ -6,7 +6,7 @@ Use when the vault is (or should be) a **git checkout** with an off-machine remo
 
 Encode the live contract in the vault (`system/config/git.md` prose + `system/contracts/git-contract.schema.yaml`). This file is a **template** to copy — not live Apo config.
 
-**Runtime:** Apo loads the YAML to (1) gate `history(path=…)` file-level git log and (2) optionally run **git sync** when `sync.enabled: true` (write-debounce commit+push; idle scheduled `pull --ff-only`; MCP `git_sync`). Gateway `GitRemote` stays out of scope.
+**Runtime:** Apo loads the YAML to (1) gate the file-level git log (`apo-local history --path`) and (2) optionally run **git sync** when `sync.enabled: true` (write-debounce commit+push; idle scheduled `pull --ff-only`; MCP `git_sync`). Gateway `GitRemote` stays out of scope.
 
 ## Stance
 
@@ -47,8 +47,8 @@ Fill `remote` / `host` for *this* vault. Keep `never_commit` aligned with the va
 4. Tool-triggered `git_sync` `action=run` should pass an agent `message` (subject). Empty message / auto commits use `sync.commit_message_template` with `{iso_local}` → `YYYY-MM-DD HH:MM <tz>` (local zone, or `APO_TIMEZONE`), plus path tokens `{path_count}`, `{top_folders}` / `{paths_summary}`. A capped `Paths:` body trailer is always attached.
 5. When binaries are stored: use Git LFS if `lfs.enabled`; keep `.sha256` digest sidecars in **plain** git (not LFS pointers only).
 6. After a bare-metal restore: clone → point `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` (or legacy `APO_VAULTS` / `APO_NOTES_ROOT`) at the checkout → `just index --vault <id>` (or equivalent). Do not copy old `index.db` from backups unless debugging.
-7. **History:** prefer MCP `history`. Browse mode (no `path`) = index mtime with optional `since`/`until`, `preview=first\|last`, `heading=`, `exclude=`, `fields=` (returns `chunk_hash`). With `path=` and this contract active (YAML + `.git`), Apo returns **file-level** `git log` commits.
-8. **`ref=` catalog (read-only):** `filter_notes(…, ref=)`, `read_note(path, ref=)`, and `search_notes(…, ref=)` project notes from a reachable git tip at the **vault registry root** (`git -C <vault.root>`). Catalog is frontmatter/YAML; search is FTS-only (no embeddings / no `chunk_hash`). Writes never take `ref=`.
+7. **History:** recent changes: `query` with `SELECT path, modified FROM notes ORDER BY modified DESC`; what a living note said before: the `milestones` view. **File-level** `git log` commits: `git log` in the vault, or `apo-local history --path <note>` with this contract active (YAML + `.git`).
+8. **`ref=` catalog (read-only):** `read_note(path, ref=)`, `search_notes(…, ref=)` and `apo-local filter --ref` project notes from a reachable git tip at the **vault registry root** (`git -C <vault.root>`). Catalog is frontmatter/YAML; search is FTS-only (no embeddings / no `chunk_hash`). Writes never take `ref=`.
 
 ## `ref=` semantics
 
@@ -56,7 +56,7 @@ Fill `remote` / `host` for *this* vault. Keep `never_commit` aligned with the va
 |--|--|
 | **Source** | Exported git ref (branch, bookmark → `refs/heads/*`, or commit OID) |
 | **Not source** | Dirty working tree / uncommitted jj workspace files |
-| **`filter_notes`** | Builds/caches `ref_files` by `tree_oid` (LRU 8); `sort=modified` = git last-touch, not the file's modified time |
+| **`apo-local filter --ref`** | Builds/caches `ref_files` by `tree_oid` (LRU 8); `sort=modified` = git last-touch, not the file's modified time |
 | **`read_note`** | Blob via `git cat-file`; `mode=toc` from ATX headings (no `chunk_hash`); no worktree `modified` / region hashes (uses `git_tip_modified` for display only); does not poison WT write CAS |
 | **`search_notes`** | FTS5 over note bodies at the tip (`ref_fts`, same LRU as catalog); no embeddings / hybrid / `chunk_hash`. Follow up with `read_note(path, ref=)` |
 | **Default when omitted** | Indexed **working tree** at the registry root (primary checkout) |
@@ -64,7 +64,6 @@ Fill `remote` / `host` for *this* vault. Keep `never_commit` aligned with the va
 **jj + colocated vaults (e.g. compliance):** commit → bookmark (`feature/COMP-…`) → colocated export makes `refs/heads/feature/COMP-…` visible on the primary `.git` (no fetch). Then:
 
 ```text
-filter_notes(where=…, folder=…, ref="feature/COMP-…", vault="compliance")
 search_notes("retention", folder=…, ref="feature/COMP-…", vault="compliance")
 read_note("policies/….md", ref="feature/COMP-…", vault="compliance")
 ```
@@ -77,8 +76,8 @@ Omit `ref=` only when intentionally querying the indexed primary working tree. A
 
 | Feature | Gate |
 |---------|------|
-| `history(path=)` git log | Contract YAML + work tree |
-| `filter_notes`/`read_note` `ref=` | Vault root is a git work tree; ref must resolve (`rev-parse`) |
+| `apo-local history --path` git log | Contract YAML + work tree |
+| `search_notes` / `read_note` `ref=`, `apo-local filter --ref` | Vault root is a git work tree; ref must resolve (`rev-parse`) |
 | Auto commit+push | `sync.enabled` + Apo write debounce (watcher) |
 | Auto pull | `sync.enabled` + idle schedule (`git pull --ff-only`) |
 | MCP `git_sync` | Contract active; `action=status\|run\|pull\|rebase\|clear_block` |

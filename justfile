@@ -65,14 +65,13 @@ lint:
     cd engine && .venv/bin/ruff check src tests
 
 # Everything CI checks, in one command: tests, CLI tests, lint, public facts,
-# stale vocabulary, filter_notes wire examples.
+# stale vocabulary.
 check:
     just test
     just cli-test
     just lint
     engine/.venv/bin/python scripts/check_public_facts.py
     engine/.venv/bin/python scripts/check_stale_vocabulary.py
-    ./scripts/check-filter-notes-wire.sh
 
 # Agent bench: every selected suite's reads and writes, one dated summary under
 # engine/benchmarks/sql_bakeoff/results/, a comparison with the previous summary, and a
@@ -156,10 +155,6 @@ desk-project-claude *ARGS:
 # Compact index → Cursor always-on apo-desk.mdc (~1.8KB). Same registry rule.
 desk-project-cursor *ARGS:
     ./scripts/write-cursor-rule.sh {{ARGS}}
-
-# Lint markdown for bad filter_notes({...}) wire examples (missing where=).
-check-filter-notes-wire:
-    ./scripts/check-filter-notes-wire.sh
 
 # OKF bundle: validate | fix | init | export | ingest | linkify | indexes.
 # `okf validate --profile okf` checks SPEC §11 conformance exactly;

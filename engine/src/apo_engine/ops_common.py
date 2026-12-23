@@ -181,7 +181,7 @@ def _require_note_path(
         raise OpsError(
             "engine_managed",
             f"{SIDECAR_SUFFIX} files are history sidecars the engine writes; edit the note "
-            "(its history is stamped for you) and read history with history(path=<note>)",
+            "(its history is stamped for you) and read history from the milestones view with query",
         )
     if all(is_mutator_path(candidate) for candidate in canonical):
         return

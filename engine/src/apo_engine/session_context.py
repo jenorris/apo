@@ -40,23 +40,6 @@ _generation_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "apo_generation_id", default=None
 )
 
-# Cursor MCP tool names (server-agnostic — inject via preToolUse on these names).
-APO_MCP_TOOL_NAMES = frozenset(
-    {
-        "search_notes",
-        "read_note",
-        "write_note",
-        "append_note",
-        "patch_note",
-        "filter_notes",
-        "graph_neighbors",
-        "history",
-        "vault",
-        "apo_admin",
-    }
-)
-
-
 def _meta_dict(meta: Any) -> dict[str, Any]:
     if meta is None:
         return {}

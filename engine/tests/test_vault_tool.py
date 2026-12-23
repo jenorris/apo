@@ -109,7 +109,8 @@ class WriteHabitsProjectTest(unittest.TestCase):
         )
         self.assertEqual(len(lines), 3)
         self.assertIn("folder=", lines[0])
-        self.assertIn("patch_note", lines[1])
+        self.assertIn("edit_note", lines[1])
+        self.assertNotIn("patch_note", lines[1])
         self.assertIn("request={action:", lines[2])
 
     def test_render_write_habit_lines_dialect_specific_ids(self):
@@ -348,9 +349,9 @@ class WriteHabitsProjectTest(unittest.TestCase):
         body = host_projection.render_desk_body(merge)
         self.assertIn("## Write workflow", body)
         self.assertIn("search_notes", body)
-        self.assertIn("expected_modified", body)
+        self.assertIn("if_match", body)
         # Sequential, not just enumerable — steps are numbered in order.
-        self.assertLess(body.index("1. `search_notes`"), body.index("4. On any follow-up"))
+        self.assertLess(body.index("1. `search_notes`"), body.index("4. Pass the `etag`"))
 
     def test_render_desk_body_omits_examples_section(self):
         merge = {

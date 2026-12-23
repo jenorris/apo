@@ -32,9 +32,6 @@ CORE_HIDDEN_PARAMS: dict[str, tuple[str, ...]] = {
     "search_notes": ("folders", "vaults", "offset", "exclude", "ref", "expand", "intent", "explain", "snippet_chars"),
     "read_note": ("raw", "force", "fields", "sibling", "siblings", "lint", "ref", "format", "start_line", "end_line"),
 }
-CORE_PATCH_OPS: frozenset[str] = frozenset()
-CORE_PATCH_OPS_DESC = ""
-_OP_HIDDEN_KEYS: tuple[str, ...] = ()
 
 MORE_DESC = (
     "Find a specialized Apo tool and get its schema: move_note, edit_table (table rows via SQL), "
@@ -79,7 +76,7 @@ def resolve_toolset(argv_value: str | None = None) -> str:
 
 
 def trim_core_schema(name: str, schema: dict[str, Any]) -> dict[str, Any]:
-    """The schema ``core`` advertises for tool ``name``: hidden params dropped, fewer patch ops."""
+    """The schema ``core`` advertises for tool ``name``: hidden params dropped."""
     hidden = CORE_HIDDEN_PARAMS.get(name)
     if not hidden:
         return schema
@@ -87,27 +84,6 @@ def trim_core_schema(name: str, schema: dict[str, Any]) -> dict[str, Any]:
     props = s.get("properties") or {}
     for k in hidden:
         props.pop(k, None)
-    if name == "patch_note" and isinstance(props.get("ops"), dict):
-        ops = props["ops"]
-        defs = s.get("$defs") or {}
-
-        def _resolve(v: dict[str, Any]) -> dict[str, Any]:
-            ref = v.get("$ref", "")
-            return defs.get(ref.rsplit("/", 1)[-1], {}) if ref.startswith("#/$defs/") else v
-
-        def _op(v: dict[str, Any]) -> str:
-            return ((_resolve(v).get("properties") or {}).get("op") or {}).get("const", "")
-
-        items = ops.get("items") or {}
-        kept = [_resolve(v) for v in (items.get("oneOf") or []) if _op(v) in CORE_PATCH_OPS]
-        for v in kept:
-            for k in _OP_HIDDEN_KEYS:
-                (v.get("properties") or {}).pop(k, None)
-        items.pop("discriminator", None)
-        items["oneOf"] = kept
-        ops["items"] = items
-        ops["description"] = CORE_PATCH_OPS_DESC
-        s.pop("$defs", None)  # the kept variants are inlined; patch_note has no other refs
     return s
 
 

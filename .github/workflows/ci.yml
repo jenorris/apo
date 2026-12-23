@@ -86,9 +86,6 @@ jobs:
       - name: Check stale vocabulary
         run: engine/.venv/bin/python scripts/check_stale_vocabulary.py
 
-      - name: Check filter_notes wire examples
-        run: ./scripts/check-filter-notes-wire.sh
-
   docker:
     # The root image is documented in README and the Dockerfile; build it so a
     # broken image fails here, not on a user's machine.

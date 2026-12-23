@@ -1,6 +1,6 @@
 # History sidecars: current state in the body, history beside it
 
-**Status:** shipped for 1.0 (plan S0–S2b and S4a–S4c; benches B1–B5 run, results in the plan §8). S2c (vault migration) needs operator review of each folder's bundle. The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and `history(path)` returns the milestones. Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
+**Status:** shipped for 1.0 (plan S0–S2b and S4a–S4c; benches B1–B5 run, results in the plan §8). S2c (vault migration) needs operator review of each folder's bundle. The engine reads the classes (`type_profiles.class_for`), lints body history and sidecar shape, stamps a milestone on each claim change to a living note, and the `milestones` view of `query` returns the milestones (`apo-local history --path` too). Plan: [../plans/1.0-history-sidecar.md](../plans/1.0-history-sidecar.md). File format: [history-sidecar.schema.yaml](./history-sidecar.schema.yaml).
 
 One rule for notes that change over time: the **body says what is true now**, and the history of how it got there lives in `<stem>.history.yaml` next to the note. Search and `read_note` then see one current value instead of a body full of "previously", "Correction:" and "as of" prose.
 
@@ -14,7 +14,7 @@ One rule for notes that change over time: the **body says what is true now**, an
 
 A vault opts in through its OKF contract. With no `class` anywhere, nothing changes.
 
-**Markdown notes only.** Sidecars belong to `.md` notes. A `class` that matches a YAML or JSON note has no effect: such notes are never stamped, and `move_note`, `delete_note` and `history(path)` on them never touch a sidecar (`x.yaml` and `x.md` would otherwise share `x.history.yaml`).
+**Markdown notes only.** Sidecars belong to `.md` notes. A `class` that matches a YAML or JSON note has no effect: such notes are never stamped, and `move_note`, `delete_note` and history reads on them never touch a sidecar (`x.yaml` and `x.md` would otherwise share `x.history.yaml`).
 
 ## Where the class comes from
 
@@ -51,7 +51,7 @@ A rule with only `match`, `class`, `types` and `notes` is a **class rule**: it d
 ## The sidecar file
 
 - Path: `<dir>/<stem>.history.yaml` beside `<dir>/<stem>.md`, created on the first stamped change.
-- Never indexed: `*.history.yaml` is in the default ignore, so sidecars never show up in search. Read them with `history(path=<note>)`.
+- Never indexed: `*.history.yaml` is in the default ignore, so sidecars never show up in search. Read them through the `milestones` view of `query`.
 - Written by the engine only. The write tools refuse sidecar paths (`error: engine_managed`). `move_note` moves the sidecar with its note and rewrites `document`; `delete_note` deletes it with the note (git keeps both).
 - Shape: `history_version: "0.2"`, `document` (vault-relative path of the note), `milestones` oldest first. Each milestone: `id`, `source` (`apo` for engine stamps), `version`, `date`, `author`, `reviewer` (empty for engine stamps), `summary` (one sentence on what changed in the note's claims), `git_anchor` (null for engine stamps, which happen before git-sync commits; for imported milestones, the commit that added the line when the vault is in git), and optionally `cause` (vault-relative path of the record note that caused the change) and `as_of` (free text; reserved, never written by the 1.0 engine).
 - Versions: `"0.2"` adds only the optional `cause` and `as_of`. Readers and lint accept `"0.1"` and `"0.2"`; the first stamp on a `"0.1"` file rewrites its header to `"0.2"`. Moving a note keeps its sidecar's version.
@@ -60,7 +60,7 @@ The format matches the history-sidecar contract used by other Markdown corpora, 
 
 ## Stamping
 
-After `write_note` (overwrite), `append_note`, `patch_note`, `patch_notes` or a table op on a **living** note, the engine compares the note before and after the write, inside the same write lock:
+After `write_note` (overwrite), `edit_note`, `edit_notes`, `edit_table` or an `apo-local` write on a **living** note, the engine compares the note before and after the write, inside the same write lock:
 
 | Change | Stamps? |
 |---|---|
@@ -93,14 +93,14 @@ The note is written first. A stamp that fails (a sidecar that does not parse, a 
 
 ## Reading history
 
-`history(path=<note>)` adds `milestones` (the newest `limit`, oldest first; empty fields dropped) next to `commits` (git contract) or the `modified` metadata, plus `milestones_total` when `limit` cut some off. A sidecar that does not parse gives `milestones_error` and the call still succeeds. `history(path=<x>.history.yaml)` is refused with the note's path as a suggestion. `read_note` does not include history.
+On MCP, `query` the `milestones` view: one row per changed field, with `path`, `date`, `author`, `summary`, `field`, `old_value`, `new_value` and `cause`.
 
-"What was X before?" is a `history` question; search only sees current facts.
+`apo-local history --path <note>` adds `milestones` (the newest `limit`, oldest first; empty fields dropped) next to `commits` (git contract) or the `modified` metadata, plus `milestones_total` when `limit` cut some off. A sidecar that does not parse gives `milestones_error` and the call still succeeds. A sidecar path is refused with the note's path as a suggestion. `read_note` does not include history.
 
-`read_note` on a note with milestones adds a line to `tip` with the count and the
-`history(path=…)` call. Bench B2 showed agents on the core toolset did not look for
-`history` (it sits behind `more_tools`); with the hint they answered "what was it
-before?" questions 9/9 instead of 4/9. Tool schemas are unchanged.
+"What was X before?" is a `milestones` question; search only sees current facts.
+
+`read_note` on a note with milestones adds a line to `tip` with the count and
+where to read them (dropped on MCP, whose replies carry no `tip` for reads).
 
 In git mode each returned milestone also carries `commit_after`: the note's first
 commit at or after the milestone's date, paired when `history` runs (nothing is

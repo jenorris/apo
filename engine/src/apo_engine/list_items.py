@@ -637,4 +637,4 @@ def append_order_tip(lines: list[str], heading_line: int, body_end: int, text: s
     if not wrong:
         return None
     return (f"this section's {kind} runs {ORDERS[order]} and the item landed out of order; "
-            "patch_note add_item places dated items in order")
+            "the add_item op (apo-local patch) places dated items in order")

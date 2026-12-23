@@ -31,7 +31,7 @@ from typing import Any, Callable, Iterable
 
 import yaml
 
-from .note_lint import Flaw
+from .note_lint import Flaw, suggest_fields
 
 SKILL_CONTRACT_ID = "skill-contract"
 
@@ -171,7 +171,7 @@ def skill_flaws(
                     path=rel,
                     message=f"{name!r} has no upstream; link an Upstream note or set `local`",
                     evidence={"name": name, "upstream": upstream or None},
-                    suggested_op={"op": "set_field", "field": "upstream", "value": "local"},
+                    suggested_op=suggest_fields(rel, values={"upstream": "local"}),
                     vault=vault or None,
                 )
             )

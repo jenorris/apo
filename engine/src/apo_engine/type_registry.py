@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from apo_engine.note_lint import Flaw
+from apo_engine.note_lint import Flaw, suggest_fields
 
 
 def registered_types(contract: Any) -> set[str]:
@@ -41,7 +41,7 @@ def flaw_unregistered_type(okf_type: str | None, contract: Any, *, path: str, va
             vault=vault or None,
             evidence={"okf_type": okf_type, "registered": same},
             remediation="llm",
-            suggested_op={"tool": "patch_note", "ops": [{"op": "set_field", "field": "okf_type", "value": same}]},
+            suggested_op=suggest_fields(path, values={"okf_type": same}),
             message=f"okf_type {okf_type!r} is registered as {same!r}; use that spelling",
         ).as_dict()
     listed = ", ".join(sorted(known))

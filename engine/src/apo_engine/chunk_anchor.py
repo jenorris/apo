@@ -212,7 +212,7 @@ def materialize_ops_chunk_hashes(
                 "error": "bad_request",
                 "message": (
                     f"op[{i}] {kind!r} does not accept chunk_hash "
-                    "(use replace_section or replace_text; append_note takes chunk_hash for additions)"
+                    "(use replace_section or replace_text; append takes chunk_hash for additions)"
                 ),
                 "path": note_path,
                 "op_index": i,

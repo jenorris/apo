@@ -87,7 +87,7 @@ def _resolve_send_src(src: str, vault_root: Path) -> Path:
         raise OpsError(
             "use_move_note",
             "src is already inside the vault; use move_note for rename/archive "
-            "(or write_note / patch_note to edit in place)",
+            "(or edit_note / write_note to edit in place)",
         )
 
     allowed = False

@@ -42,6 +42,10 @@ RELEASE_PATTERNS = (
     re.compile(r"\bmode:\s*git\|mtime\b"),
     re.compile(r"\bAPO_MCP_LIST_ALIASES\b"),
 )
+# MCP tools 1.0 removed. docs/mcp-1.0.md holds the old -> new table.
+TOOL_DIRS = RELEASE_DIRS + ("client/README.md", "scripts/")
+TOOL_ALLOWLIST = RELEASE_ALLOWLIST | {"docs/mcp-1.0.md"}
+TOOL_PATTERN = re.compile(r"\b(?:patch_notes?|append_note|patch_table|filter_notes|graph_neighbors)\b|\bhistory\(")
 SUFFIXES = {".md", ".py", ".go", ".yaml", ".yml", ".toml", ".sh"}
 SKIP_DIRS = {".git", ".venv", "__pycache__", "node_modules", "graphify-out"}
 # Dated audits and reviews record what was true when written.
@@ -50,10 +54,10 @@ RELEASE_SKIP_PREFIXES = ("docs/audits/", "docs/reviews/", "docs/archive/", "docs
 MIGRATION_NOTE = re.compile(r"\b(renamed|removed|refuse[sd]?|ignored|retired|no longer)\b", re.IGNORECASE)
 
 
-def _release_scope(rel: str) -> bool:
-    if rel in RELEASE_ALLOWLIST or rel.startswith(RELEASE_SKIP_PREFIXES):
+def _in_scope(rel: str, dirs: tuple[str, ...], allow: set[str]) -> bool:
+    if rel in allow or rel.startswith(RELEASE_SKIP_PREFIXES):
         return False
-    return any(rel == d or rel.startswith(d) for d in RELEASE_DIRS)
+    return any(rel == d or rel.startswith(d) for d in dirs)
 
 
 def findings() -> list[str]:
@@ -66,14 +70,17 @@ def findings() -> list[str]:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         rpc = path.suffix.lower() in SUFFIXES and rel not in ALLOWLIST
-        release = _release_scope(rel)
-        if not (rpc or release):
+        release = _in_scope(rel, RELEASE_DIRS, RELEASE_ALLOWLIST)
+        tools = _in_scope(rel, TOOL_DIRS, TOOL_ALLOWLIST)
+        if not (rpc or release or tools):
             continue
         for number, line in enumerate(text.splitlines(), 1):
             if rpc and any(p.search(line) for p in PATTERNS):
                 out.append(f"{rel}:{number}: {line.strip()}")
-            elif (release and any(p.search(line) for p in RELEASE_PATTERNS)
-                  and not MIGRATION_NOTE.search(line)):
+            elif not MIGRATION_NOTE.search(line) and (
+                (release and any(p.search(line) for p in RELEASE_PATTERNS))
+                or (tools and TOOL_PATTERN.search(line))
+            ):
                 out.append(f"{rel}:{number}: (removed in 1.0) {line.strip()}")
     return out
 

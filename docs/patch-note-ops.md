@@ -1,39 +1,35 @@
-# patch_note ops (agent UX)
+# Patch ops (`apo-local patch`)
 
 Discriminated union on `op`. Files are source of truth; this document is the
-wire contract for MCP clients.
+contract for the ops JSON that `apo-local patch PATH OPS` takes. Over MCP, agents
+use `edit_note` and `edit_table` instead: see [mcp-1.0.md](mcp-1.0.md#writes).
 
-**Alias freeze:** keep existing aliases. Op keys: top-level
-`heading`≡`scope.heading`. Tool params (`arg_coercion._RENAMES`): `limit` ←
-`k`/`max_results`/`num_results` on `search_notes` and `filter_notes`; `ops` ←
-`operations`/`edits`/`updates` on `patch_note`; `content` ← `body`/`text` on
-`write_note`; `text` ← `content`/`body` on `append_note`. Do **not** add new
-aliases without an agent-success regression and a docs bump.
+**Alias freeze:** keep existing aliases: top-level `heading`≡`scope.heading`. Do
+**not** add new ones without an agent-success regression and a docs bump.
 
-## Write routing (append paths)
+## Write routing
 
-| Need | Tool |
-|------|------|
-| Prose under a heading / post-search add | **`append_note`** |
-| One list item or dated log entry | **`patch_note`** `add_item` (keeps date order, renumbers, skips duplicates) |
-| Text after a specific line | **`patch_note`** `insert_after` (`after` = a copy of the line) |
-| Frontmatter + section mutate in one call | **`patch_note`** (`set_field`, `replace_*`, …) |
-| Create / full overwrite | `write_note` (overwrite needs `expected_modified` or `overwrite=true`) — **no** `append` param (use `append_note`) |
-| JSON / YAML catalog (`.json`, `.yaml`) | `write_note` (raw, no OKF wrapper for `.json`) / **`patch_note`** `set_field` / `delete_field` only; CAS via `expected_modified` |
-| Dual-write (domain + daily) | **Parallel** `append_note` / `patch_note` in one turn |
-| Multi-path patch-only (N≥2) | One **`patch_note`** call per path (no MCP batch); scripts use `apo-local patch --items @file.json` |
-| Move within a vault | **`move_note(src, dst, overwrite?, expected_modified?)`** |
-| Host promote / cross-vault copy | `apo_admin` `import_note` (`confirm=true`): copies a host `.md` or `other_vault:path` into the vault; never moves |
-| Status / frontmatter sweeps | `filter_notes(where=…, fields=["status","okf_type","last_checked","title"])` |
-| Browse by mtime / file git log | `history` (`since`/`until`, `preview=first\|last`, `heading=`, `exclude=`, `fields=`, `chunk_hash`; `path=` + git contract → commits) — status sweeps still use `filter_notes` |
+| Need | CLI | MCP |
+|------|-----|-----|
+| Prose under a heading / post-search add | `apo-local append` (`--heading`, `--chunk-hash`) | `edit_note(append=, heading=)` |
+| One list item or dated log entry | `patch` `add_item` (keeps date order, renumbers, skips duplicates) | `edit_note(append="- …", heading=)` |
+| Text after a specific line | `patch` `insert_after` (`after` = a copy of the line) | `edit_note(edits=[{after, new}])` |
+| Frontmatter + section change in one call | `patch` (`set_field`, `replace_*`, …) | `edit_note(frontmatter_patch=, edits=)` |
+| Create / full overwrite | `apo-local write` (overwrite needs `--expected-modified` or `--overwrite`) | `write_note` (overwrite needs `if_match`) |
+| JSON / YAML catalog (`.json`, `.yaml`) | `patch` `set_field` / `delete_field` only | `edit_note(frontmatter_patch=)` |
+| Many notes | `patch --items @file.json` | `edit_notes(items=[…])` |
+| Table rows | `apo-local patch-table` (see [tables.md](tables.md)) | `edit_table(sql=)` |
+| Move within a vault | — | `move_note(src, dst, if_match, overwrite?)` |
+| Host promote / cross-vault copy | — | `apo_admin` `import_note` (`confirm=true`): copies a host `.md` or `other_vault:path` into the vault; never moves |
+| Status / frontmatter sweeps | `apo-local filter --where … --fields …` | `query` over `notes` |
+| Recent changes / file git log | `apo-local history` (`--path` + git contract → commits) | `query` over `notes` / `milestones` |
 
-Thread `modified` from read/write into **`expected_modified`** on the next mutate for
-the same path (`move_note` guards **src**).
-When file mtime advanced from an *unrelated* edit, scoped writes may still proceed if
-**`expected_frontmatter_hash` / `expected_body_hash` / `expected_content_hash`** match
-(or a same-process prior `read_note` (including `chunk_hash=`) left a region snapshot). Reads
-return those hashes. A search hit's `content_hash` hashes the chunk text: use it to
-spot change, not as a section precondition (take that from `read_note`).
+Pass `modified` from the last read or write as **`--expected-modified`** on the next
+one for the same path. When the file's mtime moved because of an *unrelated* edit, a
+scoped write still proceeds if **`--expected-frontmatter-hash` / `--expected-body-hash` /
+`--expected-content-hash`** match. Reads return those hashes. A search hit's
+`content_hash` hashes the chunk text: use it to spot change, not as a section
+precondition (take that from `apo-local read`).
 
 ## Roles (not one overloaded “anchor”)
 
@@ -91,11 +87,11 @@ heading to re-send.
 
 **`text` is body only.** Pass the section via `heading` (or `chunk_hash`). A
 leading markdown heading that repeats the anchor title is stripped on
-`replace_section`, so clients that copy `read_note(..., heading=…)` into `text`
+`replace_section`, so callers that copy a section read into `text`
 do not write double headers.
 
 To add text (end or start of a section, or the end of the note), use
-`append_note(path, text, heading=…, position="end"|"start")`. Apo 1.0 removed the
+`apo-local append PATH TEXT --heading … --position end|start`. Apo 1.0 removed the
 `append`, `prepend` and `append_eof` patch ops and the `target` alias.
 
 Normalization (`ops_to_dicts` / apply path) strips aliases so the engine sees one
@@ -117,7 +113,7 @@ repr). String scalars stay strings (ISO timestamps are not coerced to dates).
 
 YAML catalog notes use the same path grammar (maps, indices, `[id=…]`).
 
-## `filter_notes` nested match (related)
+## `apo-local filter --where` nested match (related)
 
 - `$elemMatch` — at least one list dict satisfies all inner predicates (AND).
 - Dotted sugar — `{"todos.status": "pending"}` matches any element's field.
