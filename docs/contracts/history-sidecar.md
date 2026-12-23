@@ -100,7 +100,9 @@ On MCP, `query` the `milestones` view: one row per changed field, with `path`, `
 "What was X before?" is a `milestones` question; search only sees current facts.
 
 `read_note` on a note with milestones adds a line to `tip` with the count and
-where to read them (dropped on MCP, whose replies carry no `tip` for reads).
+the lookup to run: a `query` on the `milestones` view, or `apo-local history` on the
+CLI. In bench B2, agents without the hint answered "what was it before?" 4/9; with
+it, 9/9.
 
 In git mode each returned milestone also carries `commit_after`: the note's first
 commit at or after the milestone's date, paired when `history` runs (nothing is

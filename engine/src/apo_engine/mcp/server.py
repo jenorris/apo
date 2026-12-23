@@ -767,7 +767,7 @@ async def read_note(
         lint=lint,
         ref=ref,
     )
-    return ops_edit.slim(r)
+    return ops_edit.slim(r, keep_tip=True)
 
 
 @mcp.tool(annotations=_RO)

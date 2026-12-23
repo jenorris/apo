@@ -122,12 +122,16 @@ def test_git_mode_carries_milestones_beside_commits(vault):
     assert [m["version"] for m in out["milestones"]] == [1, 2]
 
 
-def test_read_note_hints_at_history(vault):
+def test_read_note_hints_at_history(vault, monkeypatch):
+    monkeypatch.delenv("APO_SURFACE", raising=False)
     assert "history_hint" not in ops.read_note("r/n.md")
     _milestones(vault, 3)
     out = ops.read_note("r/n.md")
     assert out["ok"] and out["tip"].startswith("3 past change(s)")
-    assert "milestones view" in out["tip"] and "apo-local history --path r/n.md" in out["tip"]
+    assert "FROM milestones WHERE path='r/n.md'" in out["tip"]
+    monkeypatch.setenv("APO_SURFACE", "cli")
+    assert out["tip"].split(";")[0] in ops.read_note("r/n.md")["tip"]
+    assert "apo-local history --path r/n.md" in ops.read_note("r/n.md")["tip"]
     (vault / "r/n.history.yaml").write_text("milestones: [", encoding="utf-8")
     assert "history_hint" not in ops.read_note("r/n.md")
 
