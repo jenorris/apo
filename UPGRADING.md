@@ -308,6 +308,11 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   the env names are ignored. Drop the arguments; plain `search_notes` is the
   same hybrid search. The `apo-query-expand` Ollama model can be removed
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
+- **D24 Extensions (S6).** No runtime change. Core no longer refuses writes to
+  `*.history.yaml` only when history is loaded: it refuses them always, so an
+  agent cannot plant a sidecar that history would later read. For test
+  authors: mark tests that need an extension with
+  `@pytest.mark.extensions(...)`; `just test-core` runs core alone.
 - **D24 Extensions (S5).** `history` is an extension. Modules moved:
   `history_sidecar`, `history_stamp`, `history_migrate` →
   `apo_engine.ext.history.*`; core asks through `apo_engine.note_history`.

@@ -1,47 +1,22 @@
-"""Core must not import extensions (D24). Ratchet until the allowlist is empty.
+"""Core must not import extensions (D24). Every import counts, lazy ones included.
 
-Every import counts, including lazy ``import`` statements inside functions:
-a lazy import still couples core to the extension's code.
+Extensions live under ``apo_engine.ext``; core reaches them only through the
+registry in :mod:`apo_engine.extensions` (hooks and services). S0–S5 ratcheted an
+allowlist of existing imports down to zero; S6 removed it.
 
-``EXTENSION_MODULES`` names the modules that belong to an extension family and
-have not moved to ``apo_engine.ext`` yet; anything under ``apo_engine.ext`` is an
-extension too. ``extension_boundary_allowlist.txt`` lists today's core → extension
-imports as ``core_module -> extension_module`` lines. The test fails when
-
-- a core module imports an extension and the pair is not allowlisted (new coupling:
-  go through a hook in ``apo_engine.extensions`` instead), or
-- an allowlisted pair no longer exists (delete the line, so the list only shrinks).
-
-Regenerate the list (only when moving modules, never to admit new coupling):
-``python tests/test_extension_boundary.py --write``.
+Also checks ``extension_requirements.txt``: every listed test still exists.
 """
 
 from __future__ import annotations
 
 import ast
 import re
-import sys
 import unittest
 from pathlib import Path
 
 ENGINE = Path(__file__).resolve().parents[1]
 PKG = ENGINE / "src" / "apo_engine"
-ALLOWLIST = Path(__file__).with_name("extension_boundary_allowlist.txt")
-
-# Family -> module-name pattern (relative to apo_engine). Mirrors the D24 plan;
-# a family's line goes when its modules move under apo_engine.ext.
-EXTENSION_MODULES = {
-    "okf": r"okf(\..*)?|okf_cli|okf_types_admin|type_registry|type_discovery|type_profiles",
-    "lint": r"note_lint|hygiene_apply|archival_contract|skill_registry",
-    "git": r"git_sync|git_contract|git_catalog|ref_catalog",
-    "history": r"history_sidecar|history_stamp|history_migrate",
-    "mermaid": r"mermaid_\w+",
-    "projection": r"host_projection|vault_project|vault_desk",
-    "telemetry": r"tool_metrics\w*|metrics_backend|otlp_backend|telemetry_ops",
-    "rerank": r"rerank|search_eval",
-    "auth": r"mcp_auth",
-}
-_EXT_RE = re.compile(r"^(ext(\..*)?|" + "|".join(f"(?:{p})" for p in EXTENSION_MODULES.values()) + r")$")
+REQUIREMENTS = Path(__file__).with_name("extension_requirements.txt")
 
 
 def _module_names() -> dict[str, Path]:
@@ -55,7 +30,7 @@ def _module_names() -> dict[str, Path]:
 
 
 def is_extension(module: str) -> bool:
-    return bool(_EXT_RE.match(module))
+    return module == "ext" or module.startswith("ext.")
 
 
 def _resolve_from(name: str, path: Path, node: ast.ImportFrom) -> str:
@@ -81,64 +56,40 @@ def core_to_extension_imports() -> set[tuple[str, str]]:
                 base = _resolve_from(name, path, node)
                 if base == "\0":
                     continue
-                for alias in node.names:
-                    sub = f"{base}.{alias.name}".strip(".")
-                    targets.append(sub if sub in mods else base)
+                targets = [f"{base}.{a.name}".strip(".") for a in node.names] + [base]
             elif isinstance(node, ast.Import):
                 targets = [a.name[len("apo_engine.") :] for a in node.names if a.name.startswith("apo_engine.")]
             for t in targets:
-                while t and t not in mods:  # apo_engine.ext.okf.contract.x -> okf.contract
-                    t = t.rpartition(".")[0]
-                if t and t != name and is_extension(t):
+                if t and is_extension(t):
                     pairs.add((name, t))
     return pairs
 
 
-def read_allowlist() -> set[tuple[str, str]]:
-    out = set()
-    for line in ALLOWLIST.read_text(encoding="utf-8").splitlines():
-        line = line.split("#", 1)[0].strip()
-        if line:
-            src, _, dst = line.partition("->")
-            out.add((src.strip(), dst.strip()))
-    return out
-
-
-def write_allowlist(pairs: set[tuple[str, str]]) -> None:
-    header = (
-        "# Core -> extension imports that exist today (D24). This list only shrinks:\n"
-        "# route the call through apo_engine.extensions, then delete the line.\n"
-        "# Checked by tests/test_extension_boundary.py.\n"
-    )
-    ALLOWLIST.write_text(header + "".join(f"{a} -> {b}\n" for a, b in sorted(pairs)), encoding="utf-8")
-
-
 class ExtensionBoundaryTest(unittest.TestCase):
-    def test_no_new_core_to_extension_imports(self):
-        new = core_to_extension_imports() - read_allowlist()
+    def test_core_imports_no_extension(self):
+        found = core_to_extension_imports()
         self.assertFalse(
-            new,
-            "core imports an extension (use a hook in apo_engine.extensions):\n"
-            + "\n".join(f"  {a} -> {b}" for a, b in sorted(new)),
+            found,
+            "core imports an extension (use a hook or service in apo_engine.extensions):\n"
+            + "\n".join(f"  {a} -> {b}" for a, b in sorted(found)),
         )
 
-    def test_allowlist_has_no_stale_entries(self):
-        stale = read_allowlist() - core_to_extension_imports()
-        self.assertFalse(
-            stale,
-            "these allowlisted imports are gone; delete them from "
-            f"{ALLOWLIST.name}:\n" + "\n".join(f"  {a} -> {b}" for a, b in sorted(stale)),
-        )
-
-    def test_extensions_registry_is_core(self):
+    def test_registry_is_core(self):
         self.assertFalse(is_extension("extensions"))
-        self.assertTrue(is_extension("ext.history"))
-        self.assertTrue(is_extension("okf.contract"))
+        self.assertTrue(is_extension("ext.history.history_stamp"))
 
+    def test_requirements_list_only_existing_tests(self):
+        stale = []
+        for line in REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+            if line.startswith("#") or "->" not in line:
+                continue
+            node = line.rpartition(" -> ")[0]
+            file_part, *names = node.split("::")
+            src = ENGINE / file_part
+            text = src.read_text(encoding="utf-8") if src.is_file() else ""
+            if not names or not re.search(rf"\bdef {re.escape(names[-1])}\b", text):
+                stale.append(node)
+        self.assertFalse(stale, "listed tests no longer exist:\n" + "\n".join(stale))
 
 if __name__ == "__main__":
-    if "--write" in sys.argv:
-        write_allowlist(core_to_extension_imports())
-        print(f"wrote {ALLOWLIST}")
-    else:
-        unittest.main()
+    unittest.main()

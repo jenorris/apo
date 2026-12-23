@@ -31,8 +31,13 @@ os.environ["USERPROFILE"] = str(_SESSION_HOME)
 # and config reads it at import. Clear every APO_*/OTEL_* name first; tests that
 # need one set it themselves. APO_UPDATE_REPLY_SHAPES is a test switch, not config:
 # keep it so `APO_UPDATE_REPLY_SHAPES=1 just test tests/test_reply_shapes.py` works.
-for _key in [k for k in os.environ if k.startswith(("APO_", "OTEL_")) and k != "APO_UPDATE_REPLY_SHAPES"]:
+# APO_TEST_EXTENSIONS is the same kind of switch: the core-only CI job runs the
+# suite with APO_TEST_EXTENSIONS=none, which becomes APO_EXTENSIONS here (D24 S6).
+_TEST_EXTENSIONS = os.environ.get("APO_TEST_EXTENSIONS")
+for _key in [k for k in os.environ if k.startswith(("APO_", "OTEL_")) and k not in ("APO_UPDATE_REPLY_SHAPES", "APO_TEST_EXTENSIONS")]:
     del os.environ[_key]
+if _TEST_EXTENSIONS is not None:
+    os.environ["APO_EXTENSIONS"] = _TEST_EXTENSIONS
 os.environ["APO_INDEX"] = str(_SESSION_HOME / "default-index.db")
 os.environ["APO_NOTES_ROOT"] = str(_SESSION_HOME / "default-notes")
 
@@ -119,3 +124,42 @@ def _isolated_apo_runtime(tmp_path, tmp_path_factory, monkeypatch):
     yield
     # Queued metrics events must land (or be dropped) before the runtime redirect is undone.
     tool_metrics.flush()
+
+
+# --------------------------------------------------------------------------- #
+# Extension requirements (D24 S6): skip a test whose extensions are not loaded,
+# so `APO_TEST_EXTENSIONS=none` runs core alone. Sources: the marker
+# @pytest.mark.extensions("okf", ...) and tests/extension_requirements.txt.
+# --------------------------------------------------------------------------- #
+
+_REQUIREMENTS = Path(__file__).with_name("extension_requirements.txt")
+
+
+def _load_requirements() -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    for line in _REQUIREMENTS.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip() if line.lstrip().startswith("#") else line.strip()
+        if not line or "->" not in line:
+            continue
+        node, _, exts = line.rpartition(" -> ")
+        out[node.strip()] = {e.strip() for e in exts.split(",") if e.strip()}
+    return out
+
+
+def pytest_configure(config) -> None:
+    config.addinivalue_line("markers", "extensions(*names): the test needs these Apo extensions loaded")
+
+
+def pytest_collection_modifyitems(config, items) -> None:
+    from apo_engine import extensions as apo_extensions
+
+    loaded = set(apo_extensions.registry().names())
+    apo_extensions.reset()  # tests build their own registry views
+    requirements = _load_requirements()
+    for item in items:
+        need = set(requirements.get(item.nodeid.split("[", 1)[0], ()))
+        for mark in item.iter_markers("extensions"):
+            need.update(mark.args)
+        missing = sorted(need - loaded)
+        if missing:
+            item.add_marker(pytest.mark.skip(reason=f"needs extension(s) {', '.join(missing)}"))
