@@ -364,9 +364,13 @@ def test_send_note_overwrite_stamps_a_living_note(vault, tmp_path):
     assert doc and len(doc["milestones"]) == 1
 
 
-def test_edit_notes_stamps_sidecars_in_its_transaction(vault):
+def test_edit_notes_stamps_sidecars_in_its_transaction(vault, monkeypatch):
     from apo_engine import ops_edit, ops_edit_batch
+    from apo_engine.okf import stamp
 
+    # Both edits stamp `timestamp` to the second; pin it so the two files compare equal
+    # even when the edits straddle a second (CI flake, PR 143 run 51236428188).
+    monkeypatch.setattr(stamp, "utc_now", lambda: "2026-12-23T00:00:00Z")
     (vault / "resources/copy.md").write_text(REF, encoding="utf-8")
     one = ops_edit.edit_note("resources/copy.md", if_match=ops_edit.slim(ops.read_note("resources/copy.md"))["etag"],
                              frontmatter_patch={"owner": "Blake"})
