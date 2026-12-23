@@ -12,6 +12,12 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Changed (breaking)
 
+- **Query expansion removed** (D19). `search_notes` drops `expand` and
+  `intent`; `apo-local search` drops `--expand` and `--intent`;
+  `APO_QUERY_EXPAND*` and `just setup-query-expand-model` are gone, along with
+  `core.expand_query` and `core.search_expanded`. It was never enabled on the
+  maintainer's install, and the two parameters cost every host 224 schema chars
+  (all tools: 15,002 → 14,778). `search_lex_only` and `search_vector_only` stay.
 - **`patch_note` is strict by default** (D1). A failed op rolls back the call;
   the rows of ops that had applied say `rolled_back`. Pass `strict=false`
   (`--no-strict`) for best-effort. Reply shapes: new case

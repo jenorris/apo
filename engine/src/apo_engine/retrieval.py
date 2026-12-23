@@ -6,10 +6,8 @@ import fnmatch
 import json
 import re
 import sqlite3
-import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from contextvars import ContextVar, copy_context
+from contextvars import ContextVar
 from functools import cmp_to_key
 from operator import itemgetter
 from typing import Any
@@ -433,9 +431,8 @@ def _hits_for_ids(
 ) -> list[Hit]:
     """Materialize ``Hit`` rows for a caller-ranked chunk id list, preserving order.
 
-    No RRF, no boosts, no rerank — building block for a caller doing its own fusion
-    across several ranked lists (:func:`search_expanded`); :func:`search` does its
-    fusion/boosts inline instead of going through this.
+    No RRF, no boosts, no rerank; :func:`search` does its fusion/boosts inline
+    instead of going through this.
     """
     if not ids:
         return []
@@ -519,11 +516,7 @@ def search_lex_only(
     snippet_chars: int = 0,
     exclude: list[str] | None = None,
 ) -> list[Hit]:
-    """Pure BM25/FTS5 ranked hits — no vector fusion.
-
-    Building block for typed query-expansion routing (:func:`search_expanded`): a
-    ``lex`` sub-query should hit FTS only, not contaminate the vector pool.
-    """
+    """Pure BM25/FTS5 ranked hits — no vector fusion."""
     db = index_db.reader_connect()
     folder_prefix = folder.replace("\\", "/").strip("/")
     excl_prefixes, excl_globs = _compile_excludes(exclude)
@@ -583,8 +576,6 @@ def search_vector_only(
 ) -> list[Hit]:
     """Pure dense-KNN ranked hits — no FTS fusion.
 
-    Building block for typed query-expansion routing (:func:`search_expanded`): a
-    ``vec``/``hyde`` sub-query should hit the vector index only.
     """
     db = index_db.reader_connect()
     folder_prefix = folder.replace("\\", "/").strip("/")
@@ -617,236 +608,6 @@ def search_vector_only(
         out.append(h)
         if len(out) >= k:
             break
-    return out
-
-
-_EXPAND_LINE_RE = re.compile(r"^\s*(lex|vec|hyde)\s*:\s*(.+?)\s*$", re.IGNORECASE)
-
-
-def _parse_qmd_expansion(text: str, original_query: str) -> list[dict[str, Any]]:
-    """Parse qmd-query-expansion-1.7B's native ``lex:``/``vec:``/``hyde:`` line output.
-
-    The model may emit multiple lines of the same type (unlike a generic JSON-object
-    prompt, which can only carry one of each) and sometimes emits a stray/unclosed
-    ``<think>`` line despite being trained on ``/no_think`` — scan every line for a
-    typed prefix and ignore everything else rather than trying to strip a
-    ``<think>...</think>`` block, which isn't reliably well-formed in practice.
-    """
-    out: list[dict[str, Any]] = []
-    lowered_query = original_query.strip().lower()
-    for line in text.splitlines():
-        m = _EXPAND_LINE_RE.match(line)
-        if not m:
-            continue
-        qtext = m.group(2).strip()
-        if qtext and qtext.lower() != lowered_query:
-            out.append({"type": m.group(1).lower(), "query": qtext, "weight": 1.0})
-    return out
-
-
-def expand_query(query: str, *, intent: str = "") -> list[dict[str, Any]]:
-    """Typed sub-query expansion (``lex``/``vec``/``hyde``) via a local Ollama model.
-
-    Uses qmd (github.com/tobi/qmd)'s own fine-tuned expansion model
-    (``tobil/qmd-query-expansion-1.7B``, trained specifically for this task — not a
-    general chat model prompted for JSON) — see ``docs/models/qmd-query-expansion.md``
-    for the one-time ``ollama pull`` + ``ollama create`` setup. Its prompt format is
-    fixed by its own SFT training (``/no_think Expand this search query: {query}``,
-    baked into the Ollama Modelfile's TEMPLATE) — ``intent`` has no dedicated slot,
-    so it's appended inline as parenthetical context.
-
-    The original query is always searched on both backends first (mirrors qmd's own
-    README: "The original query is sent to both backends"); the model's typed
-    sub-queries (if generation is enabled and succeeds) are added on top, each meant
-    for exactly one backend once :func:`search_expanded` routes them. Disabled by
-    default (``APO_QUERY_EXPAND``); on any failure — model down, timeout — falls back
-    to just the two base entries. Never raises.
-    """
-    base: list[dict[str, Any]] = [
-        {"type": "lex", "query": query, "weight": 2.0},
-        {"type": "vec", "query": query, "weight": 2.0},
-    ]
-    if not config.QUERY_EXPAND:
-        return base
-    try:
-        prompt_query = f"{query} (context: {intent})" if intent else query
-        payload = json.dumps(
-            {
-                "model": config.QUERY_EXPAND_MODEL,
-                "prompt": prompt_query,
-                "stream": False,
-                "think": False,  # belt-and-suspenders alongside the model's own
-                # /no_think training — a stray <think> line was still observed once
-                "keep_alive": config.QUERY_EXPAND_KEEP_ALIVE,
-            }
-        ).encode()
-        req = urllib.request.Request(
-            f"{config.OLLAMA_URL}/api/generate",
-            data=payload,
-            headers={"Content-Type": "application/json"},
-        )
-        with urllib.request.urlopen(req, timeout=config.QUERY_EXPAND_TIMEOUT) as resp:
-            data = json.load(resp)
-        extra = _parse_qmd_expansion(data.get("response", "") or "", query)
-    except (
-        urllib.error.HTTPError,
-        urllib.error.URLError,
-        TimeoutError,
-        ValueError,
-        OSError,
-    ):
-        return base
-    return base + extra
-
-
-def search_expanded(
-    query: str = "",
-    *,
-    queries: list[dict[str, Any]] | None = None,
-    intent: str = "",
-    k: int = 8,
-    folder: str = "",
-    snippet_chars: int = 0,
-    exclude: list[str] | None = None,
-    explain: bool = False,
-) -> list[Hit]:
-    """RRF-fuse typed sub-queries, each routed to exactly one backend.
-
-    ``lex`` -> :func:`search_lex_only`; ``vec``/``hyde`` -> embed + :func:`search_vector_only`
-    (any other/missing type is treated as ``lex``). Pass ``queries`` for caller-supplied
-    typed sub-queries (pre-expanded, e.g. from an MCP client — same shape qmd's ``query``
-    tool takes); otherwise ``query`` is auto-expanded via :func:`expand_query`.
-
-    Distinct from :func:`search`'s single-query internal FTS+vector fusion — this fuses
-    *across several independently-ranked sub-query result lists*, keyed by ``chunk_hash``
-    (RRF only needs each input's rank order, not how it was produced). One refinement
-    on top of plain RRF, adapted from qmd's own fusion (its architecture doc, not just
-    its README — a deeper pass than the ``folder_context``/transport features):
-
-    - **Top-rank bonus**: a chunk that ranks #1 in *any* sub-query's own list gets a
-      flat bonus on its fused score (+0.05 of the pool's top score; #2-3 get +0.02).
-      Protects an exact match for the original query from being diluted when the
-      expanded variants disagree with it.
-
-    Position-aware rerank blending — reranking weighted by retrieval rank tier
-    instead of fully overriding fused order — is shared with :func:`search`'s
-    reranking now (both call :func:`rerank.rerank_scores`), not exclusive to this
-    function. The **top-rank bonus stayed exclusive to this function**: measured with
-    ``just search-eval`` against a 24-query labeled set (``docs/search-quality.md``),
-    it *hurt* :func:`search`'s plain 2-list (FTS + vector) single-query fusion
-    (MRR@5 0.861 → 0.854) — "#1 in either list" is a much weaker agreement signal for
-    one query than "#1 in several independently-generated sub-query variants," which
-    is what the bonus is actually validated for here.
-    """
-    if queries is None:
-        queries = expand_query(query, intent=intent)
-    folder_prefix = folder.replace("\\", "/").strip("/")
-    excl_prefixes, excl_globs = _compile_excludes(exclude)
-    db = index_db.reader_connect()
-    total_chunks = 0 if folder_prefix else int(db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0] or 0)
-    pool_n, _ = _hybrid_candidate_pools(
-        k,
-        exclude=bool(exclude),
-        folder_prefix=folder_prefix,
-        total_chunks=total_chunks,
-    )
-    pool_n = max(pool_n, k * 3, config.SEARCH_CANDIDATES)
-    fused: dict[str, float] = {}
-    best_rank: dict[str, int] = {}
-    hit_by_hash: dict[str, Hit] = {}
-    full_texts: dict[str, str] = {}
-    # Embedding is the slow step: start every vec/hyde embed up front on the shared pool.
-    # The per-sub-query SQL below stays on this thread (reader connections are thread-local).
-    embed_futs: dict[str, Any] = {}
-    for sq in queries[:10]:
-        qtext = str(sq.get("query") or "").strip()
-        if (
-            qtext
-            and str(sq.get("type") or "lex").strip().lower() != "lex"
-            and qtext not in embed_futs
-        ):
-            # Own context copy per task: the active-vault binding is a ContextVar.
-            embed_futs[qtext] = _search_pool.submit(copy_context().run, embeddings.query_embed, qtext)
-    for sq in queries[:10]:
-        qtype = str(sq.get("type") or "lex").strip().lower()
-        qtext = str(sq.get("query") or "").strip()
-        if not qtext:
-            continue
-        weight = float(sq.get("weight", 1.0))
-        if qtype == "lex":
-            sub_hits = search_lex_only(
-                qtext,
-                k=pool_n,
-                folder=folder,
-                snippet_chars=0,
-                exclude=exclude,
-            )
-        else:
-            qvec = embed_futs[qtext].result()
-            if qvec is None:
-                continue
-            sub_hits = search_vector_only(
-                qvec,
-                k=pool_n,
-                folder=folder,
-                snippet_chars=0,
-                exclude=exclude,
-            )
-        for rank, h in enumerate(sub_hits):
-            fused[h.chunk_hash] = fused.get(h.chunk_hash, 0.0) + weight / (RRF_K + rank)
-            if rank < best_rank.get(h.chunk_hash, rank + 1):
-                best_rank[h.chunk_hash] = rank
-            hit_by_hash.setdefault(h.chunk_hash, h)
-            full_texts.setdefault(h.chunk_hash, h.text)
-    if not fused:
-        return []
-
-    top = max(fused.values())
-    for chash, rank in best_rank.items():
-        if rank == 0:
-            fused[chash] += 0.05 * top
-        elif rank <= 2:
-            fused[chash] += 0.02 * top
-
-    ranked = sorted(fused, key=lambda ch: fused[ch], reverse=True)
-    rerank_on = config.RERANK and k > 0
-    collect_n = max(k, config.RERANK_POOL) if rerank_on else k
-    scan = ranked if exclude else (ranked[:collect_n] if collect_n > 0 else ranked)
-    top = max(fused.values())  # re-max after the bonus so 1.0 still means "pool best"
-    primary_query = (query or "").strip() or str((queries[0] or {}).get("query") or "")
-    out: list[Hit] = []
-    for chash in scan:
-        h = hit_by_hash[chash]
-        h.score = round(fused[chash] / top, 4)
-        if exclude and _path_excluded(h.path, excl_prefixes, excl_globs):
-            continue
-        if snippet_chars > 0 and not _fits_whole(h.text, snippet_chars):
-            h.text = _truncate_word_boundary(h.text, snippet_chars)
-        if explain:
-            h.explain = {
-                "fused": round(fused[chash] / top, 4),
-                "subquery_best_rank": best_rank.get(chash),
-            }
-        out.append(h)
-        if len(out) >= collect_n:
-            break
-
-    out = ranking._apply_path_boosts_to_hits(out, primary_query, explain=explain, folder=folder)
-
-    if rerank_on and out:
-        rerank_query = str((queries[0] or {}).get("query") or query)
-        texts = [full_texts.get(h.chunk_hash, h.text) for h in out]
-        scores, status = rerank.rerank_scores(rerank_query, texts)
-        if scores is not None:
-            lo, hi = min(scores), max(scores)
-            span = hi - lo
-            for rrf_rank, h in enumerate(out):
-                rr_norm = (scores[rrf_rank] - lo) / span if span > 0 else 1.0
-                w = 0.75 if rrf_rank < 3 else 0.60 if rrf_rank < 10 else 0.40
-                h.score = round(w * h.score + (1 - w) * rr_norm, 4)
-            out.sort(key=lambda h: h.score, reverse=True)
-        _search_rerank.set(status)
-        out = out[:k] if k > 0 else out
     return out
 
 

@@ -134,8 +134,6 @@ def _search_one_vault(
     exclude: list[str] | None,
     hybrid: bool,
     stamp_vault: bool,
-    expand: bool = False,
-    intent: str = "",
     explain: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str], bool, list[str] | None]:
     """Run hybrid search in one vault. Returns (rows, warnings, reranked, default_exclude)."""
@@ -148,26 +146,15 @@ def _search_one_vault(
         query=query,
     )
     with vaults.bind(b):
-        if expand:
-            hits = core.search_expanded(
-                query,
-                intent=intent,
-                k=k,
-                folder=folder_clean,
-                snippet_chars=snippet_chars,
-                exclude=effective_exclude,
-                explain=explain,
-            )
-        else:
-            hits = core.search(
-                query,
-                k=k,
-                folder=folder_clean,
-                snippet_chars=snippet_chars,
-                exclude=effective_exclude,
-                hybrid=hybrid,
-                explain=explain,
-            )
+        hits = core.search(
+            query,
+            k=k,
+            folder=folder_clean,
+            snippet_chars=snippet_chars,
+            exclude=effective_exclude,
+            hybrid=hybrid,
+            explain=explain,
+        )
         layout = vaults.read_usage_layout(root)
         results = shape_search_hits(hits, layout=layout, explain=explain)
         rr = core.last_search_rerank()
@@ -384,16 +371,9 @@ def search(
     limit: int | None = None,
     offset: int = 0,
     ref: str = "",
-    expand: bool = False,
-    intent: str = "",
     explain: bool = False,
 ) -> dict[str, Any]:
     ref_s = (ref or "").strip()
-    if ref_s and expand:
-        return _err(
-            error="bad_request",
-            message="search_notes ref= does not support expand= (git-tip search is FTS-only already)",
-        )
     if ref_s and vaults:
         return _err(
             error="bad_request",
@@ -468,8 +448,6 @@ def search(
                 exclude=exclude,
                 hybrid=hybrid,
                 stamp_vault=fanout_vaults or fanout_folders,
-                expand=expand,
-                intent=intent,
                 explain=explain,
             )
         except SystemExit as e:

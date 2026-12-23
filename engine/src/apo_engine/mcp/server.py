@@ -823,11 +823,6 @@ async def search_notes(
             ),
         ),
     ] = "",
-    expand: Annotated[
-        bool,
-        Field(description="RRF-fuse lex+vec sub-queries (+ LLM hyde if APO_QUERY_EXPAND=1). No ref="),
-    ] = False,
-    intent: Annotated[str, Field(description="Disambiguation context for expand=")] = "",
     explain: Annotated[
         bool,
         Field(
@@ -854,8 +849,6 @@ async def search_notes(
         offset=offset,
         exclude=exclude,
         ref=ref,
-        expand=expand,
-        intent=intent,
         explain=explain,
     )
     if isinstance(out, dict) and isinstance(out.get("results"), list) and not explain:

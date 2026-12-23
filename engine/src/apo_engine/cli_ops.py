@@ -358,8 +358,6 @@ def _cmd_search(args: argparse.Namespace) -> int:
         limit=args.limit,
         offset=args.offset,
         ref=args.ref,
-        expand=args.expand,
-        intent=args.intent,
         explain=args.explain,
     )
     return _emit("search", result, args)
@@ -615,8 +613,6 @@ def main(argv: list[str] | None = None) -> int:
         help="keyword-only (BM25) — skip vector fusion and query embed",
     )
     ps.add_argument("--ref", default="", help="FTS-only search at a git tip (no embeddings)")
-    ps.add_argument("--expand", action="store_true", help="RRF-fuse lex+vec sub-queries")
-    ps.add_argument("--intent", default="", help="disambiguation context for --expand")
     ps.add_argument("--explain", action="store_true", help="per-hit fusion breakdown")
     ps.set_defaults(func=_cmd_search)
 

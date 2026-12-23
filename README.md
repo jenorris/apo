@@ -118,7 +118,6 @@ Everything below is **off unless you turn it on**, either with a vault contract 
 | Multi-vault | Several vaults behind one engine; foreign OKF bundles as read-only vaults | [multi-vault.md](docs/multi-vault.md) |
 | HTTP, Docker, remote client | One shared server for many clients; containerized engine; Go `apo-remote` | [transport.md](docs/transport.md) |
 | Reranker | Local cross-encoder rescoring (`.[rerank]`) | [search-quality.md](docs/search-quality.md) |
-| Query expansion | lex/vec/hyde sub-queries via an Ollama model | [qmd-query-expansion.md](docs/models/qmd-query-expansion.md) |
 | Other embedders | Ollama `bge-m3` or ONNX `fastembed` instead of EmbeddingGemma | [configuration.md](docs/configuration.md#embeddings) |
 | Search eval | Labeled hit@k / MRR harness (`just search-eval`) | [search-quality.md](docs/search-quality.md) |
 | Telemetry | OTLP span export (`.[otlp]`), tool-use metrics | [telemetry.md](docs/contracts/telemetry.md) |

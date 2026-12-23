@@ -2,7 +2,7 @@
 
 Each class keeps a verbatim copy of the pre-optimization behavior as an oracle and
 compares it with the live implementation: ``filter_notes`` frontmatter matching,
-folder-scoped search helpers, the bounded ranking caches, ``search_expanded`` embed
+folder-scoped search helpers, the bounded ranking caches, embed
 concurrency, and ``search_at_ref`` paging.
 """
 
@@ -226,7 +226,7 @@ class FilterNotesPrefilterParityTest(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------- #
-# Index-backed fixtures (folder search, caches, search_expanded)
+# Index-backed fixtures (folder search, caches)
 # --------------------------------------------------------------------------- #
 @contextlib.contextmanager
 def _indexed_vault(root: Path, files: dict[str, str], name: str):
@@ -476,88 +476,6 @@ class BoostCacheTest(_IndexedTestCase):
             self.assertEqual(ranking._backlink_count(path), 0)
         with _indexed_vault(self.tmp, files_a, "va"):
             self.assertEqual(ranking._frontmatter_boost_fields(path)["title"], "Title From A")
-
-
-class _InlinePool:
-    """Runs submitted work immediately on the caller thread (the pre-change serial order)."""
-
-    def submit(self, fn, *args):
-        fut: Future = Future()
-        try:
-            fut.set_result(fn(*args))
-        except BaseException as exc:  # noqa: BLE001 - mirror Executor.submit
-            fut.set_exception(exc)
-        return fut
-
-
-class SearchExpandedEmbedConcurrencyTest(_IndexedTestCase):
-    SUBQUERIES = [
-        {"type": "lex", "query": "directory scim", "weight": 2.0},
-        {"type": "vec", "query": "directory scim provisioning", "weight": 2.0},
-        {"type": "hyde", "query": "a note about widget keyword content", "weight": 1.0},
-        {"type": "vec", "query": "directory scim provisioning", "weight": 1.0},  # repeated text
-        {"type": "vec", "query": "gamma points at alpha", "weight": 1.0},
-        {"type": "lex", "query": "widget", "weight": 1.0},
-        {"type": "vec", "query": "   ", "weight": 1.0},  # blank: skipped
-    ]
-    LATENCY = 0.05
-
-    def _slow_embed(self, text):
-        time.sleep(self.LATENCY)
-        return _fake_embed([text])[0]
-
-    def _run(self, pool):
-        calls = []
-        lock = threading.Lock()
-
-        def embed(text):
-            with lock:
-                calls.append(text)
-            return self._slow_embed(text)
-
-        with (
-            mock.patch.object(embeddings, "query_embed", embed),
-            mock.patch.object(retrieval, "_search_pool", pool),
-            mock.patch.object(config, "RERANK", False),
-        ):
-            start = time.perf_counter()
-            hits = core.search_expanded(queries=self.SUBQUERIES, k=8, explain=True)
-            elapsed = time.perf_counter() - start
-        return hits, elapsed, calls
-
-    def test_same_fused_output_and_embeds_overlap(self):
-        self.index()
-        serial_hits, serial_s, serial_calls = self._run(_InlinePool())
-        pool_hits, pool_s, pool_calls = self._run(retrieval.ThreadPoolExecutor(max_workers=4))
-
-        def key(hits):
-            return [(h.chunk_hash, h.path, h.score, h.text, h.explain) for h in hits]
-
-        self.assertTrue(serial_hits)
-        self.assertEqual(key(pool_hits), key(serial_hits))
-        self.assertEqual(sorted(set(pool_calls)), sorted(set(serial_calls)))
-        self.assertEqual(len(pool_calls), 3)  # repeated sub-query text embeds once
-        self.assertLess(pool_s, serial_s * 0.75, (pool_s, serial_s))
-
-    def test_embed_failure_propagates(self):
-        self.index()
-        with (
-            mock.patch.object(embeddings, "query_embed", side_effect=RuntimeError("boom")),
-            self.assertRaises(RuntimeError),
-        ):
-            core.search_expanded(queries=[{"type": "vec", "query": "x y", "weight": 1.0}], k=3)
-
-    def test_unavailable_embedding_skips_subquery(self):
-        self.index()
-        with mock.patch.object(embeddings, "query_embed", return_value=None):
-            out = core.search_expanded(
-                queries=[
-                    {"type": "vec", "query": "directory", "weight": 1.0},
-                    {"type": "lex", "query": "directory scim", "weight": 1.0},
-                ],
-                k=3,
-            )
-        self.assertTrue(out)
 
 
 # --------------------------------------------------------------------------- #

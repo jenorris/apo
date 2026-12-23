@@ -46,9 +46,8 @@ def rerank_scores(query: str, texts: list[str]) -> tuple[list[float] | None, dic
     """Raw cross-encoder scores for ``texts`` against ``query``, aligned by index.
 
     No reordering, no normalization — the building block :func:`rerank_hits` is built
-    on, and what a caller doing its own score blending (e.g. :func:`core.search_expanded`'s
-    position-aware retrieval/reranker blend) needs instead of the reorder-and-overwrite
-    behavior. Returns ``(None, status)`` on any failure — model unavailable, scoring
+    on, and what a caller doing its own score blending needs instead of the
+    reorder-and-overwrite behavior. Returns ``(None, status)`` on any failure — model unavailable, scoring
     error, or a length mismatch — same failure shape as :func:`rerank_hits`.
     """
     enc, err = _get_encoder()

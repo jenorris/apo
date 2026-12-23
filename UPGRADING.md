@@ -300,6 +300,14 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
     header on the next stamp, so nothing needs migrating. A 0.45 engine's lint
     reports a `"0.2"` sidecar as `history.sidecar_invalid`: do not run 0.45
     against a vault a 1.0 engine has stamped.
+- **D19 Query expansion removed** (no 0.45 warning). `search_notes` no longer
+  takes `expand` or `intent`: a call that sends either fails schema validation
+  (a protocol-level `ToolError`). `apo-local search --expand/--intent`,
+  `APO_QUERY_EXPAND`, `APO_QUERY_EXPAND_MODEL`, `APO_QUERY_EXPAND_TIMEOUT`,
+  `APO_QUERY_EXPAND_KEEP_ALIVE` and `just setup-query-expand-model` are gone;
+  the env names are ignored. Drop the arguments; plain `search_notes` is the
+  same hybrid search. The `apo-query-expand` Ollama model can be removed
+  (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
 - The `query` description is up to 52 chars longer (stop rule names an
   evidence budget). Hosts that cap total tool-schema size: the 1.0 surface
   stays under 15,500 chars. No call changes.

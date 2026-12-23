@@ -1,6 +1,6 @@
 """config.env_bool: one settled truthy/falsy word set for every boolean env var.
 
-Three call sites (APO_WATCH_EVENTS, APO_RERANK, APO_QUERY_EXPAND) used to each
+Call sites (APO_WATCH_EVENTS, APO_RERANK, ...) used to each
 hand-roll their own word list and drifted — APO_WATCH_EVENTS didn't accept
 "off" and didn't strip whitespace, so `APO_WATCH_EVENTS=off` (a form that
 works for APO_RERANK) silently no-opped instead of disabling anything.
