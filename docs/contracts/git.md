@@ -91,12 +91,26 @@ Network ops never prompt (`GIT_TERMINAL_PROMPT=0`) and abort stalled transfers (
 | State | Cause | What sync does |
 |---|---|---|
 | `ok` / `idle` | Last op succeeded | Normal debounce + idle pull |
-| `offline` | Remote unreachable (DNS, connect refused/timeout, dropped link) | Keeps committing locally. Retries pull then push of the backlog at 60s × 2^n, capped at `pull_interval_seconds`. Clears itself when the remote answers. No `on_block_command`. |
-| `blocked` | Conflict, non-fast-forward, auth/permission, unsafe tree | Stops until `git_sync action=clear_block` (or `rebase`). Fires `on_block_command` once. |
+| `offline` | Remote unreachable (DNS, connect refused/timeout, dropped link) | Keeps committing locally. Retries pull then push of the backlog at 60s × 2^n, capped at `pull_interval_seconds`. Clears itself when the remote answers. Does not run the block hook. |
+| `blocked` | Conflict, non-fast-forward, auth/permission, unsafe tree | Stops until `git_sync action=clear_block` (or `rebase`). Runs the block hook once. |
 
 `action=rebase` is the explicit recovery when `pull` (ff-only) blocks because local commits exist the remote doesn't (another session's sync won the race): fetch, then replay local commits onto `origin/<default_branch>` so the follow-up push stays a fast-forward. It is never run implicitly — only on explicit tool call. On a rebase conflict, Apo aborts the rebase immediately (working tree never carries `<<<<<<<` markers into a note) and blocks same as any other failure; still no content auto-resolve.
 
-`blocked` is sticky: every later commit and pull returns early until `git_sync action=clear_block`. Nothing else surfaces it, so set `sync.on_block_command` to get told — it fires once per block episode (not per tick) with `$APO_SYNC_ERROR` and `$APO_VAULT_ROOT` exported, and a failing hook never masks the block.
+`blocked` is sticky: every later commit and pull returns early until `git_sync action=clear_block`. Nothing else surfaces it, so set a block hook to get told.
+
+### Block hook
+
+Set `APO_GIT_SYNC_ON_BLOCK_ARGV` in the watcher's environment (for example in `.env`, which `watch.sh` and `launchd-watch.sh` export). The value is a JSON array: the program and its arguments. Apo runs it without a shell, in the vault root, once per block episode (not per tick, and never for `offline`). It exports `$APO_VAULT_ROOT` and `$APO_SYNC_ERROR` (first 800 characters), stops it after 20 seconds, and ignores its exit status, so a failing hook never masks the block. A malformed value is ignored with a warning.
+
+macOS notification:
+
+```bash
+APO_GIT_SYNC_ON_BLOCK_ARGV='["osascript", "-e", "display notification (system attribute \"APO_SYNC_ERROR\") with title \"Apo sync blocked\""]'
+```
+
+There is no shell, so `$VAR` inside the array is not expanded. Read the variables from the program itself, as above, or make the array `["sh", "-c", "…"]`.
+
+The vault contract's `sync.on_block_command` is **ignored** (deprecated): a contract is vault data, and vault data must not choose a command for the host to run. If it is still set, sync warns once and runs nothing. Move the command to `APO_GIT_SYNC_ON_BLOCK_ARGV` and delete the key.
 
 ## Suggested `.gitignore` floor
 
