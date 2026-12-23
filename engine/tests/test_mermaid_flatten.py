@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import unittest
 
-from apo_engine import mermaid_index as mi
-from apo_engine import mermaid_parse as mp
+from apo_engine.ext.mermaid import mermaid_index as mi
+from apo_engine.ext.mermaid import mermaid_parse as mp
 from apo_engine.ext.rerank.search_eval import _score_hit
 
 

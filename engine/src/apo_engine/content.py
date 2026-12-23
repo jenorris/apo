@@ -123,9 +123,12 @@ def note_catalog_json(text: str, rel: str, mtime: float | None = None) -> str | 
     )
 
     if is_mmd_note(rel):
-        from apo_engine.mermaid_index import merge_frontmatter_for_mmd
+        from apo_engine import extensions as apo_extensions
 
-        return json.dumps(merge_frontmatter_for_mmd(text, rel, mtime=mtime), default=str)
+        mermaid = apo_extensions.service("mermaid")
+        if mermaid is None:  # no diagram catalog without the Mermaid extension
+            return "{}"
+        return json.dumps(mermaid.merge_frontmatter_for_mmd(text, rel, mtime=mtime), default=str)
     if is_yaml_note(rel):
         fm = parse_yaml_document(text)
         if fm is None:

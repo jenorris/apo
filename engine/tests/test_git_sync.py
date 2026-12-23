@@ -14,7 +14,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from apo_engine import config, git_sync, ops
+from apo_engine import config, ops
+from apo_engine.ext.git import git_sync
 
 
 def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:

@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from apo_engine import content, git_catalog, okf_cli, watch
+from apo_engine import content, okf_cli, watch
+from apo_engine.ext.git import git_catalog
 from apo_engine.note_format import DEFAULT_YAML_IGNORE, HISTORY_SIDECAR_GLOB
 
 IGNORED = [

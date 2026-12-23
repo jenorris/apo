@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from apo_engine import okf, okf_cli, vaults
-from apo_engine.git_contract import resolve_git_contract_path
+from apo_engine.ext.git.git_contract import resolve_git_contract_path
 from apo_engine.search_contract import resolve_search_contract_path
 
 _DISCOVERY_ENV = (

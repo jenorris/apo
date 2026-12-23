@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from apo_engine.mermaid_validate import validate_mermaid_text
+from apo_engine.ext.mermaid.mermaid_validate import validate_mermaid_text
 
 
 class MermaidValidateTest(unittest.TestCase):

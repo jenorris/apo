@@ -25,7 +25,8 @@ from functools import cmp_to_key
 from pathlib import Path
 from unittest import mock
 
-from apo_engine import config, core, link_index, ranking, ref_catalog, retrieval, vaults
+from apo_engine import config, core, link_index, ranking, retrieval, vaults
+from apo_engine.ext.git import ref_catalog
 from apo_engine import embeddings
 
 _DIM = 16

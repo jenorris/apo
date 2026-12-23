@@ -67,6 +67,8 @@ apo-mcp = "apo_engine.mcp.server:main"
 # them through apo_engine.extensions, never by import. APO_EXTENSIONS selects.
 [project.entry-points."apo.extensions"]
 auth = "apo_engine.ext.auth:AuthExtension"
+git = "apo_engine.ext.git:GitExtension"
+mermaid = "apo_engine.ext.mermaid:MermaidExtension"
 rerank = "apo_engine.ext.rerank:RerankExtension"
 projection = "apo_engine.ext.projection:ProjectionExtension"
 telemetry = "apo_engine.ext.telemetry:TelemetryExtension"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from apo_engine.mermaid_markdown import find_mermaid_fences
+from apo_engine.ext.mermaid.mermaid_markdown import find_mermaid_fences
 
 
 class MermaidMarkdownTest(unittest.TestCase):

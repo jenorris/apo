@@ -13,7 +13,7 @@ from pathlib import Path
 
 from apo_engine import config, core, ops
 from apo_engine import embeddings
-from apo_engine import git_contract
+from apo_engine.ext.git import git_contract
 
 _DIM = 16
 

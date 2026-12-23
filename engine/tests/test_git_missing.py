@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 from unittest import mock
 
-from apo_engine import git_sync
+from apo_engine.ext.git import git_sync
 
 
 def test_missing_git_binary_returns_127(tmp_path: Path):

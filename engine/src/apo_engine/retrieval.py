@@ -19,7 +19,7 @@ try:
 except ImportError:
     _np = None
 
-from . import config, ref_catalog, table_markdown, vaults
+from . import config, table_markdown, vaults
 from . import extensions as apo_extensions
 from . import ranking, search_recency
 from .content import _FM_KEY_SAFE
@@ -1368,7 +1368,7 @@ def filter_notes_at_ref(
     order: str = "desc",
 ) -> tuple[int, list[tuple[float, str, dict]]]:
     """Like ``filter_notes`` but over the ``ref_files`` catalog for ``tree_oid``."""
-    db = ref_catalog.reader_connect()
+    db = apo_extensions.service("git").ref_reader_connect()  # callers checked the git service
     return _filter_notes_from_table(
         db,
         "ref_files",
@@ -1399,7 +1399,7 @@ def search_at_ref(
     match = fts_query(query)
     if not match:
         return [], 0
-    db = ref_catalog.reader_connect()
+    db = apo_extensions.service("git").ref_reader_connect()  # callers checked the git service
     prefixes, globs = _compile_excludes(exclude)
     folder_prefix = folder.replace("\\", "/").strip("/")
     where = ["tree_oid = ?", "ref_fts MATCH ?"]

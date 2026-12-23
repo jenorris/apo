@@ -7,7 +7,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from apo_engine import config, git_sync, ops
+from apo_engine import config, ops
+from apo_engine.ext.git import git_sync
 from apo_engine import ops_place
 from apo_engine.atomic_io import atomic_write_text
 

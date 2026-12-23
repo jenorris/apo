@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from apo_engine.mermaid_parse import parse_mermaid
+from apo_engine.ext.mermaid.mermaid_parse import parse_mermaid
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FIX = FIXTURES / "standard-data-flow.mmd"

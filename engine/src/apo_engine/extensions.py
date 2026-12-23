@@ -83,6 +83,15 @@ class Extension:
 
     # --- Engine ---
 
+    def services(self) -> dict[str, Any]:
+        """``{service_name: facade}``: the functions core calls, behind a name.
+
+        Core asks :func:`service` for a facade instead of importing the
+        extension's modules; with the extension off the service is absent and
+        core takes its fallback (or refuses with ``extension_disabled``).
+        """
+        return {}
+
     def contract_checkers(self) -> dict[str, Any]:
         """``{contract_id: check_contract(data) -> findings}`` for contracts this extension reads."""
         return {}
@@ -260,6 +269,15 @@ def reset(registry_: Registry | None = None) -> None:
         _registry = registry_
 
 
+def service(name: str) -> Any | None:
+    """The facade a loaded extension provides under ``name``, else None."""
+    for ext in registry():
+        svc = ext.services().get(name)
+        if svc is not None:
+            return svc
+    return None
+
+
 # Frozen 1.0 surface that belongs to a built-in extension: when that extension
 # is not loaded, core refuses with ``extension_disabled`` naming it, instead of
 # a generic "unknown". Keys are ``(kind, name)``.
@@ -268,6 +286,10 @@ OWNERS: dict[tuple[str, str], str] = {
     ("vault_action", "merge"): "projection",
     ("vault_action", "project"): "projection",
     ("vault_action", "grammar"): "projection",
+    ("admin", "git_sync"): "git",
+    ("admin", "list_refs"): "git",
+    ("param", "ref"): "git",
+    ("param", "format=node"): "mermaid",
 }
 
 

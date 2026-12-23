@@ -234,7 +234,7 @@ def test_git_tip_reads_cross_vault_roots_that_share_a_repo(tmp_path):
     becomes vault-relative this test fails; VaultScopeMiddleware can then allow ref= again."""
     import subprocess
 
-    from apo_engine import git_catalog
+    from apo_engine.ext.git import git_catalog
 
     (tmp_path / "family").mkdir()
     (tmp_path / "private").mkdir()

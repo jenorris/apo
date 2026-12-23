@@ -308,6 +308,15 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   the env names are ignored. Drop the arguments; plain `search_notes` is the
   same hybrid search. The `apo-query-expand` Ollama model can be removed
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
+- **D24 Extensions (S2).** `git` and `mermaid` are extensions. Modules moved:
+  `git_sync`, `git_contract`, `git_catalog`, `ref_catalog` →
+  `apo_engine.ext.git.*`; `mermaid_contract`, `mermaid_index`,
+  `mermaid_markdown`, `mermaid_parse`, `mermaid_validate` →
+  `apo_engine.ext.mermaid.*`. Without `git`: `ref=` on `read_note` and
+  `search_notes`, and `apo_admin` `git_sync` / `list_refs`, refuse with
+  `extension_disabled`; the watcher runs no git sync. Without `mermaid`: diagram
+  rows are not indexed (reindex after changing it), `.mmd` notes index as plain
+  text, `format=node` warns.
 - **D24 Extensions (S1).** `auth`, `rerank`, `telemetry` and `projection` are
   extensions, loaded by default. Their modules moved: `apo_engine.mcp_auth`,
   `token_admin`, `token_admin_http` → `apo_engine.ext.auth.*`; `rerank`,

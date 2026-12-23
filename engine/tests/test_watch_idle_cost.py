@@ -13,7 +13,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from apo_engine import git_contract, git_sync, vault_contracts
+from apo_engine import vault_contracts
+from apo_engine.ext.git import git_contract, git_sync
 from apo_engine.ext.projection import vault_project
 
 
