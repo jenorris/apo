@@ -809,6 +809,21 @@ class ComputedFieldsTest(unittest.TestCase):
         self.assertIn("1 note(s)", self.ops.list_notes("loras", "BAR", ["activation"]))
         self.assertIn("No notes", self.ops.list_notes("loras", "nothing"))
 
+    def test_list_notes_asks_only_for_the_named_fields(self):
+        # The engine cuts the whole-frontmatter `fm` cell at 600 chars, and a cut
+        # JSON value cannot be parsed: LoRA notes with civitai metadata hit that.
+        seen = []
+        orig = A.apo_call
+        A.apo_call = lambda tool, args: (seen.append(args.get("sql", "")), orig(tool, args))[1]
+        try:
+            self.ops.list_notes("loras", fields=["activation"])
+            with self.assertRaises(A.ApoError):
+                self.ops.list_notes("loras", fields=["x') --"])
+        finally:
+            A.apo_call = orig
+        self.assertNotIn("SELECT path, fm ", seen[0])
+        self.assertIn("""json_object('activation', json(fm -> '$."activation"'))""", seen[0])
+
 
 class TransportTest(unittest.TestCase):
     def test_http_used_when_apo_remote_is_missing(self):
@@ -867,6 +882,17 @@ class McpTest(unittest.TestCase):
         with self.assertRaises(A.ApoError):
             A.check_args("search", {"query": "x", "limit": "--5"})
         self.assertEqual(A.check_args("search", {"query": "x", "limit": "3"})["limit"], 3)
+
+    def test_an_unexpected_error_is_a_tool_error_not_a_crash(self):
+        orig = A.dispatch
+        A.dispatch = lambda ops, name, args: json.loads("{")
+        try:
+            r = A.mcp_handle(self.ops, {"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                                        "params": {"name": "read", "arguments": {}}})
+        finally:
+            A.dispatch = orig
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("JSONDecodeError", r["result"]["content"][0]["text"])
 
     def test_unknown_argument_is_refused_with_the_valid_ones(self):
         r = A.mcp_handle(self.ops, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {

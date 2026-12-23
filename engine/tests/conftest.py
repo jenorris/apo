@@ -8,6 +8,7 @@ from __future__ import annotations
 import atexit
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -44,6 +45,36 @@ from apo_engine import (  # noqa: E402
     tool_metrics,
     vaults,
 )
+
+
+def engine_modules() -> dict:
+    return {n: m for n, m in sys.modules.items() if n == "apo_engine" or n.startswith("apo_engine.")}
+
+
+def restore_engine_modules(saved: dict) -> None:
+    """Put back the ``saved`` engine modules and drop copies a re-import left behind.
+
+    A module that is not in ``saved`` stays if it was imported normally: then its
+    parent package has it as an attribute. A re-import builds new packages, so its
+    leftovers are not on the original ones, and they hold references to other copies.
+    """
+    sys.modules.update(saved)
+    for name, mod in engine_modules().items():
+        parent, _, leaf = name.rpartition(".")
+        if name not in saved and getattr(sys.modules.get(parent), leaf, None) is not mod:
+            del sys.modules[name]
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _original_engine_modules():
+    """Some files re-import apo_engine to load the server under another environment.
+
+    Left in place, the copies split later files: ``mock.patch`` and an import inside a
+    test hit the copy, while names bound at collection still point at the original.
+    """
+    saved = engine_modules()
+    yield
+    restore_engine_modules(saved)
 
 
 @pytest.fixture(autouse=True)
