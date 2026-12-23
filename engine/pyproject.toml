@@ -56,12 +56,8 @@ apo-engine = "apo_engine.cli:main"
 # requires this package installed and the vault reachable on local disk. NOT
 # the admin engine CLI above.
 #
-# Named apo-local, not apo: `apo` was reserved for the standalone Go client
-# (../client/) that speaks MCP over HTTP to a *running* apo-engine server
-# (e.g. a containerized one) with no local vault access and none of this
-# package's dependencies (sqlite-vec, ...). One release (0.27.0)
-# shipped this console script as `apo`; renamed in 0.28.0 before the name had
-# any real adoption, once the network client made the naming conflict real.
+# Named apo-local, not apo: `apo` is the vault CLI (cli/apo.py). One release
+# (0.27.0) shipped this console script as `apo`; renamed in 0.28.0.
 apo-local = "apo_engine.cli_ops:main"
 # The MCP server itself — same backend, stdio/http transport instead of
 # in-process. `uv tool install`'d onto PATH alongside apo-engine/apo-local.

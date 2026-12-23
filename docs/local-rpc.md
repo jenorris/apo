@@ -16,7 +16,7 @@ removal: `git show b9e6be6:docs/local-rpc.md` (apo repo, `main`).
 
 For new work, use:
 - **`apo-mcp`'s HTTP transport** (FastMCP, default `:8878`) — the same tool
-  surface as stdio MCP, over HTTP, plus the Go `apo-remote` client as a ready
+  surface as stdio MCP, over HTTP, with `apo-engine call|tools` as a ready
   CLI.
 - **`apo-local`** (or the unified `apo` bare-verb dispatch) for in-process
   calls with no daemon at all.

@@ -1,4 +1,4 @@
-# Transport, Docker and the remote client
+# Transport and Docker
 
 The default is the stdio transport, which is local-only. This page covers the optional shared-server modes.
 
@@ -23,8 +23,8 @@ bind-mounted, not baked in. `docker build -t apo-engine .` then see the
 Dockerfile's header comment for a full `docker run` example (vault mount,
 persistent `~/.apo` state volume, optional `APO_MCP_AUTH=google`).
 
-## Remote client
+## Remote calls
 
-[`client/`](../client/README.md) is a single static Go binary (`apo-remote`) that talks
-to whichever host/port the server or container publishes, with no local vault access
-and none of this repo's Python dependencies.
+`apo-engine call <tool> [--args '<json>']` and `apo-engine tools` talk MCP over
+HTTP to whichever server `--server-url` or `$APO_MCP_URL` names, with no local
+vault access, so they work against a container too. See [cli.md](cli.md).

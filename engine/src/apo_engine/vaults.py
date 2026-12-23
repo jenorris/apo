@@ -697,7 +697,7 @@ def apply_discovery_argv(argv: list[str] | None = None) -> list[str]:
     Note: this is the *only* place in the codebase where bare ``--vault`` means
     an explicit filesystem root. Everywhere else — ``apo-engine``/``apo-local``'s
     ``add_discovery_arguments`` (which already uses ``--vault-path`` for this),
-    subcommand ``--vault``, ``okf_cli.py``, ``client/main.go`` — ``--vault`` means
+    subcommand ``--vault``, ``okf_cli.py`` — ``--vault`` means
     a registered ``vault_id`` *name*. ``--vault-path`` is the preferred spelling
     here for that reason; the bare ``--vault`` alias is kept only so an existing
     ``apo-mcp --vault <path>`` launch command doesn't break.

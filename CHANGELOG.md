@@ -12,6 +12,12 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Changed (breaking)
 
+- **Go client removed** (D22). `apo-engine call` and `apo-engine tools` speak
+  MCP over stdlib HTTP (`apo_engine.remote`) with the flags, env, output and
+  `isError` exit code `apo-remote` had; the vault CLI always uses its own HTTP
+  client. `client/` (`apo-remote`, its image), the `go-client` CI job,
+  `just client-install`, the setup build and `APO_REMOTE_BIN` are gone. Setup
+  no longer needs Go.
 - **Deprecated config removed** (D23). A git contract's `sync.on_block_command`
   is not read (0.45 ignored it with a warning; use `APO_GIT_SYNC_ON_BLOCK_ARGV`);
   contract lint reports it as an unknown key, and `vault(action=project)` stops

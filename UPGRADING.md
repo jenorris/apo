@@ -67,7 +67,7 @@ Breaking: 13 tools become 10.
 - **Folder-scoped link fields follow moves:** `move_note` now rewrites `under:` / `folder_note:` ids, and refuses a move that takes the note out of the field's folder (`link_rewrite_failed`) instead of leaving the id dangling.
 - **`move_note(overwrite=true)`** now keeps the replaced note's history sidecar, merged with the moved note's. Tooling that expected the old sidecar to vanish should read the merged one.
 
-Deploy the vault CLI and `apo-remote` from the same release: both now call the 1.0 tools.
+Deploy the vault CLI from the same release: it calls the 1.0 tools.
 Migration table and rationale: [docs/mcp-1.0.md](docs/mcp-1.0.md).
 
 ### Scoped personas and read-only scopes (D18)
@@ -147,7 +147,7 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   toc rows' `chunk_kind` when it is `section`. Read a missing key as its default.
 - **D7** A refused call (`ok: false`) also sets the MCP `isError` flag. The
   reply body is unchanged, so its `error`, `message` and recovery fields still
-  arrive. `apo-remote call` already exits 1 on `isError` after printing the
+  arrive. `apo-engine call` exits 1 on `isError` after printing the
   reply; the vault CLI reads the reply either way.
 - **D8** Unscoped `replace_text` edits the body only. Text found only in the
   frontmatter is `match_not_found` with a pointer to `set_field`;
@@ -222,7 +222,7 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   - `patch_note` ops `append`, `prepend`, `append_eof`: use
     `append_note(path, text, heading=…, position="end"|"start")`.
   - The `target` alias for `heading` on `replace_section`.
-- **D13 `apo-remote` (Go client)** refuses `--server`, `--token`,
+- **D13 `apo-engine call|tools`** (the Go `apo-remote` until D22) refuses `--server`, `--token`,
   `APO_SERVER_URL` and `APO_TOKEN` with the new name (`--server-url`,
   `--bearer-token`, `APO_MCP_URL`, `APO_MCP_TOKEN`), as the engine does (D9b).
 - **Errors that are not `{ok:false}`.** A retired tool name, an argument the
@@ -308,6 +308,13 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   the env names are ignored. Drop the arguments; plain `search_notes` is the
   same hybrid search. The `apo-query-expand` Ollama model can be removed
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
+- **D22 Go client removed.** `apo-remote`, `client/`, its Docker image and
+  `just client-install` are gone, and `APO_REMOTE_BIN` is not read.
+  `apo-engine call <tool> [--args '<json>']` and `apo-engine tools` do the same
+  job over stdlib HTTP, with the same flags (`--server-url`, `--bearer-token`),
+  env (`APO_MCP_URL`, `APO_MCP_TOKEN`), JSON output and exit 1 on `isError`.
+  `apo-remote search|read|append` → `apo search`, `apo read`, `apo insert`, or `apo-engine call`.
+  Delete the old binary: `rm ~/.local/bin/apo-remote`.
 - **D21 `APO_VAULTS` is supported.** No change to how it loads: it is still
   read only when `APO_VAULTS_ROOT` and `APO_VAULT_PATHS` find nothing. It no
   longer prints a stderr note, and docs stop calling it a legacy shim.
@@ -432,7 +439,8 @@ apo-engine contracts migrate --vault-path <vault> --apply
 
 0.45 warns once per process for each deprecated `APO_*` name and lists them
 under `deprecated_env` in `apo_admin status`; rename them before 1.0 (D9b).
-`apo-remote` (Go) is optional for the vault CLI, which talks HTTP itself.
+The Go client `apo-remote` is gone (D22): `apo-engine call|tools` and the vault CLI
+speak HTTP themselves.
 
 ### Rollback
 

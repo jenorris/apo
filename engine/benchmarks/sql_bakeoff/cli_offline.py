@@ -1,9 +1,9 @@
 """Offline check of the vault CLI (``cli/apo.py``) against the bench's base fixture. Not an LLM bench.
 
-The CLI reaches the engine through ``apo_call`` (apo-remote or HTTP). Here ``apo_call`` is pointed at the
+The CLI reaches the engine through ``apo_call`` (HTTP). Here ``apo_call`` is pointed at the
 in-process MCP server built on a temp copy of the base fixture, so ``apo --vault campaign …`` runs for real
-against the same vaults the bench uses, with no server, no network and no model. The remote paths
-(``apo-remote`` and the HTTP client themselves) are not covered: they need a running engine.
+against the same vaults the bench uses, with no server, no network and no model. The HTTP
+client itself is not covered: they need a running engine.
 
     cd engine && PYTHONPATH=src .venv/bin/python benchmarks/sql_bakeoff/cli_offline.py
 

@@ -116,7 +116,7 @@ Everything below is **off unless you turn it on**, either with a vault contract 
 | Extension | What it adds | Docs |
 |-----------|--------------|------|
 | Multi-vault | Several vaults behind one engine; foreign OKF bundles as read-only vaults | [multi-vault.md](docs/multi-vault.md) |
-| HTTP, Docker, remote client | One shared server for many clients; containerized engine; Go `apo-remote` | [transport.md](docs/transport.md) |
+| HTTP, Docker | One shared server for many clients; containerized engine; `apo-engine call` against either | [transport.md](docs/transport.md) |
 | Reranker | Local cross-encoder rescoring (`.[rerank]`) | [search-quality.md](docs/search-quality.md) |
 | Other embedders | Ollama `bge-m3` or ONNX `fastembed` instead of EmbeddingGemma | [configuration.md](docs/configuration.md#embeddings) |
 | Search eval | Labeled hit@k / MRR harness (`just search-eval`) | [search-quality.md](docs/search-quality.md) |

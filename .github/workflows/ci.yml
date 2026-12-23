@@ -7,18 +7,6 @@ on:
   pull_request:
 
 jobs:
-  go-client:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.25.x"
-          cache-dependency-path: client/go.sum
-      - name: Test Go client
-        working-directory: client
-        run: go test ./...
-
   test:
     runs-on: ${{ matrix.os }}
     # macOS arm64 hosted runners are often unavailable (job "not acquired by Runner"); keep them informational.

@@ -4,10 +4,9 @@
 reinstalls the [apo-optima](https://github.com/jenorris/apo-optima) watch-hook
 plugin (editable, from `APO_OPTIMA_DIR`, default `../optima`) when that checkout
 exists, links `apo-engine`, `apo-local` and `apo-mcp` from `engine/.venv/bin`
-and the vault CLI `cli/apo.py` as `apo` into `~/.local/bin`, and builds the Go
-client `apo-remote` when `go` is on PATH. Ensure `~/.local/bin` is on `PATH`.
-`apo-engine call|tools` need `apo-remote`; the vault CLI uses it when present
-and otherwise talks to the server over HTTP itself (`APO_MCP_URL`).
+and the vault CLI `cli/apo.py` as `apo` into `~/.local/bin`. Ensure
+`~/.local/bin` is on `PATH`. `apo-engine call|tools` and the vault CLI talk to
+the running server over HTTP (`APO_MCP_URL`, default `http://127.0.0.1:8878/mcp`).
 
 ## Which command does what
 
@@ -16,8 +15,9 @@ and otherwise talks to the server over HTTP itself (`APO_MCP_URL`).
   `--vault` / `$APO_VAULT`; it never falls back to the server's default vault). Every
   write returns the actual diff. `apo mcp` serves the same ops to agent harnesses.
 - **`apo-engine`**: admin and index ops, plus raw MCP access to the running server
-  (`apo-engine tools`, `apo-engine call <tool> --args '<json>'`, via the Go client
-  `apo-remote` from `just client-install`).
+  (`apo-engine tools`, `apo-engine call <tool> --args '<json>'`; `--server-url`
+  and `--bearer-token` override `APO_MCP_URL` / `APO_MCP_TOKEN`; exit 1 when the
+  result is an error).
 - **`apo-local`**: the full note-verb set in-process, JSON out, no server needed.
 
 ```bash

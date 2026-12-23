@@ -43,7 +43,7 @@ RELEASE_PATTERNS = (
     re.compile(r"\bAPO_MCP_LIST_ALIASES\b"),
 )
 # MCP tools 1.0 removed. docs/mcp-1.0.md holds the old -> new table.
-TOOL_DIRS = RELEASE_DIRS + ("client/README.md", "scripts/")
+TOOL_DIRS = RELEASE_DIRS + ("scripts/",)
 TOOL_ALLOWLIST = RELEASE_ALLOWLIST | {"docs/mcp-1.0.md"}
 TOOL_PATTERN = re.compile(r"\b(?:patch_notes?|append_note|patch_table|filter_notes|graph_neighbors)\b|\bhistory\(")
 SUFFIXES = {".md", ".py", ".go", ".yaml", ".yml", ".toml", ".sh"}
