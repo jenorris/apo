@@ -1,4 +1,4 @@
-"""``/admin/clients``: the HTTP face of :class:`apo_engine.token_admin.TokenRegistry`.
+"""``/admin/clients``: the HTTP face of :class:`apo_engine.ext.auth.token_admin.TokenRegistry`.
 
 Only on a token-auth instance (``APO_MCP_AUTH=token``), and only for admin
 clients (an ``admin`` policy in the tokens file). Every route authenticates
@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from apo_engine.token_admin import AdminError, TokenRegistry
+from apo_engine.ext.auth.token_admin import AdminError, TokenRegistry
 
 logger = logging.getLogger(__name__)
 

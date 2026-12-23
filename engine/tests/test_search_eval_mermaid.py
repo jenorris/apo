@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from apo_engine.search_eval import _score_hit
+from apo_engine.ext.rerank.search_eval import _score_hit
 
 
 class SearchEvalMermaidTest(unittest.TestCase):

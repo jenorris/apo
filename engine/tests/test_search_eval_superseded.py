@@ -11,7 +11,8 @@ from unittest import mock
 import pytest
 import yaml
 
-from apo_engine import config, core, okf, search_eval, vaults
+from apo_engine import config, core, okf, vaults
+from apo_engine.ext.rerank import search_eval
 from apo_engine import embeddings
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "history_sidecar"))

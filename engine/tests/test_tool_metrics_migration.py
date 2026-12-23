@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from apo_engine import tool_metrics
+from apo_engine.ext.telemetry import tool_metrics
 
 
 class ToolMetricsMigrationTest(unittest.TestCase):

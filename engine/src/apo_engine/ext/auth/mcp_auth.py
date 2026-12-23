@@ -384,7 +384,7 @@ class StaticBearerTokenVerifier(TokenVerifier):
     enforced by :class:`apo_engine.vault_scope.VaultScopeMiddleware`.
     Entries without ``vaults`` are unscoped, exactly as before.
 
-    An entry with an ``admin`` policy (see :mod:`apo_engine.token_admin`) is
+    An entry with an ``admin`` policy (see :mod:`apo_engine.ext.auth.token_admin`) is
     an *admin* client: it is accepted only by :meth:`verify_admin` (the
     ``/admin/clients`` API) and refused on ``/mcp``, so an admin token is never
     also an unscoped MCP client.
@@ -541,7 +541,7 @@ def load_token_scopes(tokens_path: Path) -> dict[str, dict]:
 
 def load_token_admins(tokens_path: Path) -> dict[str, Any]:
     """Admin clients: ``{name: AdminPolicy}`` for entries with an ``admin`` policy."""
-    from apo_engine.token_admin import AdminPolicy
+    from apo_engine.ext.auth.token_admin import AdminPolicy
 
     admins: dict[str, Any] = {}
     for name, entry in _read_token_clients(tokens_path).items():

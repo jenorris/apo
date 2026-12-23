@@ -13,7 +13,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from apo_engine import git_contract, git_sync, vault_contracts, vault_project
+from apo_engine import git_contract, git_sync, vault_contracts
+from apo_engine.ext.projection import vault_project
 
 
 def _reset_reproject_state() -> None:

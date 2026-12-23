@@ -209,11 +209,12 @@ def test_watch_one_registers_factory_hooks_and_survives_a_raising_factory():
         return (("plug", lambda **kw: None),)
 
     names = _watch_one_registrations((raising, fine))
-    assert names == [watch_health.DESK_REPROJECT, watch_health.GIT_SYNC, "plug"]
+    # Built-in git sync, then extension hooks (projection), then apo.watch_hooks factories.
+    assert names == [watch_health.GIT_SYNC, watch_health.DESK_REPROJECT, "plug"]
 
 
 def test_watch_one_with_no_factories_registers_only_builtin_hooks():
-    assert _watch_one_registrations(()) == [watch_health.DESK_REPROJECT, watch_health.GIT_SYNC]
+    assert _watch_one_registrations(()) == [watch_health.GIT_SYNC, watch_health.DESK_REPROJECT]
 
 
 def test_run_watch_passes_entry_point_factories_to_the_vault_watcher():

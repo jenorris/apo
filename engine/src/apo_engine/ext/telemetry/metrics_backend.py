@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from apo_engine import telemetry_contract as tc
+from apo_engine.ext.telemetry import telemetry_contract as tc
 from apo_engine.config import ENV_FALSY
 
 log = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ class EmbeddedSqliteBackend:
 
     @property
     def path(self) -> Path:
-        from apo_engine.tool_metrics import metrics_db_path
+        from apo_engine.ext.telemetry.tool_metrics import metrics_db_path
 
         return metrics_db_path(self._path)
 
@@ -117,7 +117,7 @@ class EmbeddedSqliteBackend:
         }
 
     def record(self, collection: str, event: dict[str, Any]) -> None:
-        from apo_engine import tool_metrics as tm
+        from apo_engine.ext.telemetry import tool_metrics as tm
 
         tm._embedded_record(collection, event, self._path)
 
@@ -129,7 +129,7 @@ class EmbeddedSqliteBackend:
         tool: str | None = None,
         conversation_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        from apo_engine import tool_metrics as tm
+        from apo_engine.ext.telemetry import tool_metrics as tm
 
         return tm._embedded_read_events(
             collection,
@@ -145,7 +145,7 @@ _backend_config: StoreConfig | None = None
 
 
 def _build_backend(cfg: StoreConfig) -> MetricsBackend:
-    from apo_engine.otlp_backend import FanoutBackend, OtlpBackend
+    from apo_engine.ext.telemetry.otlp_backend import FanoutBackend, OtlpBackend
 
     if cfg.backend == "otlp":
         return OtlpBackend(cfg.endpoint)

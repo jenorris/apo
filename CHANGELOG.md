@@ -75,6 +75,14 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **First built-in extensions** (D24, S1). `auth`, `rerank` (with search eval),
+  `telemetry` and `projection` moved under `apo_engine/ext/` and load through
+  the registry; core reaches them only through hooks (`auth_provider`,
+  `mcp_middleware`, `mcp_setup`, `contract_checkers`, `vault_actions`,
+  `cli_commands`, `on_event`, `rerank`, `watch_hooks`, `on_contracts_changed`).
+  Turned off, their vault actions refuse with `extension_disabled`, and
+  `APO_MCP_AUTH` without `auth` stops the server instead of serving open.
+  The core → extension allowlist drops from 67 to 55.
 - **Extension registry** (D24, S0). `apo_engine.extensions` loads extensions
   from the `apo.extensions` entry-point group, selected by `APO_EXTENSIONS`
   (`all`, `none`, or names) and ordered by `requires`; `apo_admin status` lists

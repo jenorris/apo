@@ -10,7 +10,8 @@ from typing import Any, Callable
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
-from apo_engine import config, tool_metrics
+from apo_engine import config
+from apo_engine.ext.telemetry import tool_metrics
 from apo_engine.session_context import request_conversation_id
 
 

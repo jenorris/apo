@@ -62,6 +62,58 @@ class Extension:
         """A fragment appended to the MCP server instructions. Empty adds nothing."""
         return ""
 
+    # --- MCP server ---
+
+    def auth_provider(self) -> Any | None:
+        """A FastMCP auth provider when this extension's env asks for one, else None."""
+        return None
+
+    def mcp_middleware(self, slot: str, **ctx: Any) -> list[Any]:
+        """Middleware for one slot of the server's stack.
+
+        ``observe``: after caller identity, before argument coercion and
+        validation (sees what the agent sent; records validation rejects).
+        ``ctx`` carries server helpers: ``vault_resolver(args) -> (vault_id, root, collection)``.
+        """
+        del slot, ctx
+        return []
+
+    def mcp_setup(self, mcp: Any, *, vault_names: Any) -> None:
+        """Called once after the server is built (extra HTTP routes and the like)."""
+
+    # --- Engine ---
+
+    def contract_checkers(self) -> dict[str, Any]:
+        """``{contract_id: check_contract(data) -> findings}`` for contracts this extension reads."""
+        return {}
+
+    def vault_actions(self) -> dict[str, Any]:
+        """``{action: handler(**vault_op kwargs) -> reply}`` for ``vault(action=...)``."""
+        return {}
+
+    def cli_commands(self, subparsers: Any) -> None:
+        """Add ``apo-engine`` subcommands (argparse ``set_defaults(func=...)``)."""
+
+    def on_event(self, name: str, payload: dict[str, Any]) -> None:
+        """Core events: ``tool_call`` (a CLI or MCP tool call finished)."""
+
+    def reranks(self) -> bool:
+        """True when this extension will rerank search candidates (its switch is on)."""
+        return False
+
+    def rerank(self, query: str, texts: list[str]) -> tuple[list[float] | None, dict[str, Any]] | None:
+        """``(scores aligned with texts or None, status)``; only called when :meth:`reranks`."""
+        del query, texts
+        return None
+
+    def watch_hooks(self, binding: Any, *, verbose: bool = False) -> list[tuple[str, Any]]:
+        """``[(hook_name, hook(*, index_busy))]`` run on the watcher's tick for one vault."""
+        del binding, verbose
+        return []
+
+    def on_contracts_changed(self, reason: str, *, verbose: bool = False) -> None:
+        """A vault's ``system/contracts`` (or ``system/config``) files changed."""
+
 
 @dataclass(frozen=True)
 class Skipped:
@@ -206,6 +258,108 @@ def reset(registry_: Registry | None = None) -> None:
     global _registry
     with _lock:
         _registry = registry_
+
+
+# Frozen 1.0 surface that belongs to a built-in extension: when that extension
+# is not loaded, core refuses with ``extension_disabled`` naming it, instead of
+# a generic "unknown". Keys are ``(kind, name)``.
+OWNERS: dict[tuple[str, str], str] = {
+    ("vault_action", "stats"): "telemetry",
+    ("vault_action", "merge"): "projection",
+    ("vault_action", "project"): "projection",
+    ("vault_action", "grammar"): "projection",
+}
+
+
+def disabled(kind: str, name: str) -> dict[str, Any] | None:
+    """The ``extension_disabled`` refusal for surface owned by an unloaded extension, else None."""
+    owner = OWNERS.get((kind, name))
+    if owner is None or owner in registry():
+        return None
+    return {
+        "ok": False,
+        "error": "extension_disabled",
+        "extension": owner,
+        "message": (
+            f"{name} needs the {owner} extension, which is not loaded "
+            f"(APO_EXTENSIONS={registry().selection})"
+        ),
+    }
+
+
+def vault_action(name: str) -> Any | None:
+    """The handler a loaded extension registered for ``vault(action=name)``, else None."""
+    for ext in registry():
+        handler = ext.vault_actions().get(name)
+        if handler is not None:
+            return handler
+    return None
+
+
+def contract_checker(cid: str) -> Any | None:
+    for ext in registry():
+        fn = ext.contract_checkers().get(cid)
+        if fn is not None:
+            return fn
+    return None
+
+
+def auth_provider() -> Any | None:
+    """The first auth provider a loaded extension builds from its env, else None."""
+    for ext in registry():
+        provider = ext.auth_provider()
+        if provider is not None:
+            return provider
+    return None
+
+
+def mcp_middleware(slot: str, **ctx: Any) -> list[Any]:
+    return [m for ext in registry() for m in ext.mcp_middleware(slot, **ctx)]
+
+
+def mcp_setup(mcp: Any, *, vault_names: Any) -> None:
+    for ext in registry():
+        ext.mcp_setup(mcp, vault_names=vault_names)
+
+
+def cli_commands(subparsers: Any) -> None:
+    for ext in registry():
+        ext.cli_commands(subparsers)
+
+
+def emit(name: str, payload: dict[str, Any]) -> None:
+    """Send a core event to every loaded extension; a failing handler is logged, never raised."""
+    for ext in registry():
+        try:
+            ext.on_event(name, payload)
+        except Exception:  # noqa: BLE001 - observers must not break the call they observe
+            logger.exception("extension %s failed on event %s", ext.name, name)
+
+
+def reranker() -> Extension | None:
+    """The first loaded extension whose reranker is switched on, else None."""
+    for ext in registry():
+        if ext.reranks():
+            return ext
+    return None
+
+
+def watch_hooks(binding: Any, *, verbose: bool = False) -> list[tuple[str, Any]]:
+    out: list[tuple[str, Any]] = []
+    for ext in registry():
+        try:
+            out.extend(ext.watch_hooks(binding, verbose=verbose))
+        except Exception:  # noqa: BLE001 - one extension's failure must not stop the watcher
+            logger.exception("extension %s failed to build watch hooks", ext.name)
+    return out
+
+
+def contracts_changed(reason: str, *, verbose: bool = False) -> None:
+    for ext in registry():
+        try:
+            ext.on_contracts_changed(reason, verbose=verbose)
+        except Exception as e:  # noqa: BLE001 - one extension's failure must not stop indexing
+            logger.warning("extension %s failed on contracts change (%s): %s", ext.name, reason, e)
 
 
 def instructions(core_text: str) -> str:

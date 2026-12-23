@@ -21,7 +21,7 @@ from fastmcp.server.auth import AccessToken
 from apo_engine import caller_middleware, history_sidecar as hs, history_stamp, ops, ops_edit, sql_read
 from apo_engine.caller_middleware import CallerIdentityMiddleware, caller_from_token
 from apo_engine.history_stamp import cause_gate, stamp_context
-from apo_engine.mcp_auth import AuthConfigError, load_persona_config
+from apo_engine.ext.auth.mcp_auth import AuthConfigError, load_persona_config
 from apo_engine.okf.contract import check_contract
 
 from test_history_stamp import REF, vault  # noqa: F401 - fixture

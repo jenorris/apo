@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from apo_engine import metrics_backend as mb
-from apo_engine import otlp_backend as ob
+from apo_engine.ext.telemetry import metrics_backend as mb
+from apo_engine.ext.telemetry import otlp_backend as ob
 
 
 @pytest.fixture(autouse=True)

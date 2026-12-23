@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
-from apo_engine import tool_metrics
-from apo_engine.tool_metrics_middleware import ToolMetricsMiddleware
+from apo_engine.ext.telemetry import tool_metrics
+from apo_engine.ext.telemetry.tool_metrics_middleware import ToolMetricsMiddleware
 
 
 class ToolMetricsMiddlewareResolveTest(unittest.TestCase):

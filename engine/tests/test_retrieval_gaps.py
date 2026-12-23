@@ -188,7 +188,7 @@ class RetrievalGapsTest(unittest.TestCase):
 
     def test_thread_eval_fixture_hit_rate(self):
         """CI gate: embedded thread eval must stay at 100% on the mini corpus."""
-        from apo_engine import search_eval
+        from apo_engine.ext.rerank import search_eval
 
         fixture = self.tmp / "search-eval-mini.yaml"
         fixture.write_text(

@@ -12,8 +12,8 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from apo_engine.mcp_auth import AuthConfigError, StaticBearerTokenVerifier
-from apo_engine.token_admin import AdminError, AdminPolicy, TokenRegistry
+from apo_engine.ext.auth.mcp_auth import AuthConfigError, StaticBearerTokenVerifier
+from apo_engine.ext.auth.token_admin import AdminError, AdminPolicy, TokenRegistry
 
 from test_mcp_auth_google import _HEADERS, _INIT_BODY
 from test_patch_note_schema import _list_tools_lean

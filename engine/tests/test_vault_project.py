@@ -1,4 +1,4 @@
-"""First-class coverage for apo_engine.vault_project's pure logic and
+"""First-class coverage for apo_engine.ext.projection.vault_project's pure logic and
 change-detection helpers that aren't already exercised by test_vault_tool.py
 (rendering) or test_watch_idle_cost.py (maybe_reproject's debounce timing,
 with _contracts_signature mocked out).
@@ -16,23 +16,24 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from apo_engine import host_projection, vault_project
+from apo_engine import vault_contracts
+from apo_engine.ext.projection import host_projection, vault_project
 
 
 class IsContractsRelTest(unittest.TestCase):
     def test_matches_dir_and_children(self):
-        self.assertTrue(vault_project.is_contracts_rel("system/contracts"))
-        self.assertTrue(vault_project.is_contracts_rel("system/contracts/git-contract.schema.yaml"))
-        self.assertTrue(vault_project.is_contracts_rel("/system/contracts/x.yaml"))
+        self.assertTrue(vault_contracts.is_contracts_rel("system/contracts"))
+        self.assertTrue(vault_contracts.is_contracts_rel("system/contracts/git-contract.schema.yaml"))
+        self.assertTrue(vault_contracts.is_contracts_rel("/system/contracts/x.yaml"))
 
     def test_normalizes_backslashes(self):
-        self.assertTrue(vault_project.is_contracts_rel("system\\contracts\\x.yaml"))
+        self.assertTrue(vault_contracts.is_contracts_rel("system\\contracts\\x.yaml"))
 
     def test_rejects_siblings_and_prefixed_lookalikes(self):
-        self.assertFalse(vault_project.is_contracts_rel("system/config/x.yaml"))
-        self.assertFalse(vault_project.is_contracts_rel("system/contracts-old/x.yaml"))
-        self.assertFalse(vault_project.is_contracts_rel(""))
-        self.assertFalse(vault_project.is_contracts_rel("areas/threads/system/contracts/x.yaml"))
+        self.assertFalse(vault_contracts.is_contracts_rel("system/config/x.yaml"))
+        self.assertFalse(vault_contracts.is_contracts_rel("system/contracts-old/x.yaml"))
+        self.assertFalse(vault_contracts.is_contracts_rel(""))
+        self.assertFalse(vault_contracts.is_contracts_rel("areas/threads/system/contracts/x.yaml"))
 
 
 class PointerHelpersTest(unittest.TestCase):

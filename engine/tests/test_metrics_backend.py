@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import metrics_backend as mb
+from apo_engine.ext.telemetry import metrics_backend as mb
 
 
 class MetricsBackendTest(unittest.TestCase):

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from apo_engine.note_format import NOTE_SUFFIXES
-from apo_engine.vault_project import (
+from apo_engine.ext.projection.vault_project import (
     _abs_pointer,
     _contract_data,
     _usage_contribution,

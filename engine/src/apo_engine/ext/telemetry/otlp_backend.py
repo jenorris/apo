@@ -81,7 +81,7 @@ def _build_tracer(endpoint: str, service_name: str) -> Any:
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-    from apo_engine.tool_metrics import engine_version
+    from apo_engine.ext.telemetry.tool_metrics import engine_version
 
     resource = Resource.create(
         {

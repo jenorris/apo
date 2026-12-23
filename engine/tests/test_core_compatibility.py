@@ -286,11 +286,11 @@ def test_module_wiring_injection_is_gone() -> None:
 # (review finding 11): split or trim before raising a cap.
 _LARGE_MODULE_CAPS = {
     "note_lint.py": 1605,
-    "host_projection.py": 1312,
+    "ext/projection/host_projection.py": 1312,
     "mcp/server.py": 1306,
     "git_sync.py": 1220,
     "okf_cli.py": 991,
-    "tool_metrics.py": 932,
+    "ext/telemetry/tool_metrics.py": 932,
     "git_catalog.py": 887,
     "vaults.py": 882,  # +8: VaultBinding remote/contracts (0.45.2); remotes moved to vault_remotes.py
     "link_rewrite.py": 502,  # +12: folder-scoped ids follow moves (0.45.2 link_scopes)

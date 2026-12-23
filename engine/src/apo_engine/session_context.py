@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import contextvars
+import json
 import os
 import uuid
 from contextlib import contextmanager
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 META_CONVERSATION_ID = "apo/conversation_id"
@@ -140,9 +142,7 @@ def explicit_conversation_id() -> str | None:
     cid = (_conversation_id.get() or "").strip()
     if cid:
         return cid
-    from apo_engine import telemetry_contract as tc
-
-    return tc.conversation_id_from_env() or None
+    return conversation_id_from_env() or None
 
 
 def request_conversation_id() -> str | None:
@@ -155,9 +155,7 @@ def request_conversation_id() -> str | None:
     cid = (_conversation_id.get() or "").strip()
     if cid:
         return cid
-    from apo_engine import telemetry_contract as tc
-
-    legacy = tc.conversation_id_from_env()
+    legacy = conversation_id_from_env()
     if legacy:
         return legacy
     return _PROCESS_SESSION_ID
@@ -188,3 +186,32 @@ def bind_request_session(
     finally:
         _conversation_id.reset(tok_c)
         _generation_id.reset(tok_g)
+
+
+# Legacy fallbacks: $APO_CONVERSATION_ID, else ~/.apo/active-session.json
+# (written by host hooks). Core: request attribution does not need telemetry.
+def conversation_id_from_active_session() -> str | None:
+    p = active_session_path()
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    raw = str(data.get("conversation_id") or data.get("session_id") or "").strip()
+    return raw or None
+
+
+def conversation_id_from_env() -> str | None:
+    raw = os.environ.get("APO_CONVERSATION_ID", "").strip()
+    if raw:
+        return raw
+    return conversation_id_from_active_session()
+
+
+def active_session_path() -> Path:
+    raw = os.environ.get("APO_DEFERRED_DIR", "").strip()
+    base = Path(raw).expanduser() if raw else Path.home() / ".apo"
+    return base / "active-session.json"

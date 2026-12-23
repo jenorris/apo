@@ -18,7 +18,8 @@ import os
 import unittest
 from pathlib import Path
 
-from apo_engine import config, deferred, metrics_backend, ops, tool_metrics, vaults
+from apo_engine import config, deferred, ops, vaults
+from apo_engine.ext.telemetry import metrics_backend, tool_metrics
 
 import conftest  # tests/conftest.py (rootdir/tests is on sys.path)
 

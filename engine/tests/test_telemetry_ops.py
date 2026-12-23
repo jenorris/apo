@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import telemetry_ops, tool_metrics
+from apo_engine.ext.telemetry import telemetry_ops, tool_metrics
 
 
 class TelemetryOpsTest(unittest.TestCase):

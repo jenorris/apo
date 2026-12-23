@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,7 +90,7 @@ def load_telemetry_contract(
 
 def _check_contract(data: dict[str, Any]) -> list[dict[str, str]]:
     """Shape findings for a parsed telemetry contract (advisory, never blocks)."""
-    from apo_engine.metrics_backend import _BACKEND_ALIASES, VALID_BACKENDS
+    from apo_engine.ext.telemetry.metrics_backend import _BACKEND_ALIASES, VALID_BACKENDS
 
     findings = vc.unknown_key_findings(data, KNOWN_TOP_KEYS)
     store = data.get("store")
@@ -216,30 +215,3 @@ def extract_note_context(
         if ch:
             out["chunk_hash"] = ch[:128]
     return out
-
-
-def conversation_id_from_active_session() -> str | None:
-    p = active_session_path()
-    if not p.is_file():
-        return None
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    raw = str(data.get("conversation_id") or data.get("session_id") or "").strip()
-    return raw or None
-
-
-def conversation_id_from_env() -> str | None:
-    raw = os.environ.get("APO_CONVERSATION_ID", "").strip()
-    if raw:
-        return raw
-    return conversation_id_from_active_session()
-
-
-def active_session_path() -> Path:
-    raw = os.environ.get("APO_DEFERRED_DIR", "").strip()
-    base = Path(raw).expanduser() if raw else Path.home() / ".apo"
-    return base / "active-session.json"

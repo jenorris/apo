@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from apo_engine import config, core, ops, rerank, search_eval
+from apo_engine import config, core, ops
+from apo_engine.ext.rerank import rerank, search_eval
 from apo_engine import embeddings
 
 _DIM = 16

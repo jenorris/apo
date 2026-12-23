@@ -22,8 +22,9 @@ from fastmcp import Client
 from fastmcp.server.auth import AccessToken
 from fastmcp.server.auth.providers.jwt import RSAKeyPair
 
-from apo_engine import sql_read, token_admin, vault_scope
-from apo_engine.mcp_auth import (
+from apo_engine import sql_read, vault_scope
+from apo_engine.ext.auth import token_admin
+from apo_engine.ext.auth.mcp_auth import (
     AuthConfigError,
     PersonaGoogleTokenVerifier,
     StaticBearerTokenVerifier,

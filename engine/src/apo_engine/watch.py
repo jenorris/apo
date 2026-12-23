@@ -14,7 +14,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
-from . import config, core, deferred, git_sync, watch_health, watch_hooks
+from . import config, core, deferred, git_sync, vault_contracts, watch_health, watch_hooks
+from . import extensions as apo_extensions
 from .note_format import ENGINE_STATE_DIR, is_note_path
 
 # Every watcher log line — and, via the "apo" logger hierarchy, `core.py`'s
@@ -227,8 +228,6 @@ def _contracts_event_rel(raw: str, root: Path) -> str | None:
     ``DEFAULT_YAML_IGNORE`` (they are not indexed as notes), so the ignore filter
     would drop exactly the events the contract hooks need.
     """
-    from . import vault_project
-
     if not raw:
         return None
     norm = str(raw).replace("\\", "/")
@@ -240,7 +239,7 @@ def _contracts_event_rel(raw: str, root: Path) -> str | None:
     for root_s in roots:  # fsevents reports real paths; root may be a symlink
         if norm.startswith(root_s):
             rel = norm[len(root_s):]
-            return rel if vault_project.is_contracts_rel(rel) else None
+            return rel if vault_contracts.is_contracts_rel(rel) else None
     return None
 
 
@@ -553,17 +552,13 @@ def _watch_one(
     hook_health = watch_health.HookHealthTracker(root)
     hooks = watch_hooks.WatchHooks(hook_health, verbose=verbose)
 
-    def desk_reproject(*, index_busy: bool):
-        del index_busy
-        from . import vault_project
-
-        return vault_project.maybe_reproject(reason="desk-poll", verbose=verbose)
-
-    hooks.register(watch_health.DESK_REPROJECT, desk_reproject)
     hooks.register(
         watch_health.GIT_SYNC,
         lambda *, index_busy: sync_ctl.tick(index_busy=index_busy),
     )
+    # Extension hooks (D24), then third-party apo.watch_hooks factories.
+    for name, hook in apo_extensions.watch_hooks(binding, verbose=verbose):
+        hooks.register(name, hook)
     for factory in hook_factories:
         try:
             for name, hook in factory(binding, verbose):
@@ -711,27 +706,15 @@ def _watch_one(
                     stats.indexed += _index_paths(
                         ready, verbose=verbose, retry=index_retry
                     )
-                    from . import vault_project
-
                     try:
                         contracts_changed = contracts_changed or any(
-                            vault_project.is_contracts_rel(p.relative_to(root).as_posix())
+                            vault_contracts.is_contracts_rel(p.relative_to(root).as_posix())
                             for p in ready
                         )
                     except ValueError:
                         pass
                 if contracts_changed:
-                    from . import vault_project
-
-                    try:
-                        vault_project.maybe_reproject(
-                            reason=f"contracts:{label}", verbose=verbose
-                        )
-                    except Exception as proj_err:
-                        if verbose:
-                            logger.warning(
-                                "[%s] desk-project error: %s", label, proj_err
-                            )
+                    apo_extensions.contracts_changed(f"contracts:{label}", verbose=verbose)
                     # OKF contract link_fields changed → re-extract links now, not
                     # at the next reconcile scan (index_vault runs the same check).
                     _backfill_links_if_needed(label, verbose=verbose)

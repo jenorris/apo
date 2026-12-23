@@ -43,9 +43,9 @@ from apo_engine import (  # noqa: E402
     config,
     deferred,
     ops,
-    tool_metrics,
     vaults,
 )
+from apo_engine.ext.telemetry import tool_metrics  # noqa: E402
 
 
 def engine_modules() -> dict:

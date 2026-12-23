@@ -54,7 +54,7 @@ BIKE = "requests/2026-12-16 bike.md"
 
 def scoped_claims(root: Path) -> dict:
     """Claims for SCOPE from a real tokens-file entry, so config parsing is exercised too."""
-    from apo_engine.mcp_auth import StaticBearerTokenVerifier
+    from apo_engine.ext.auth.mcp_auth import StaticBearerTokenVerifier
 
     p = root / "runtime" / "scoped-tokens.json"
     p.parent.mkdir(parents=True, exist_ok=True)
