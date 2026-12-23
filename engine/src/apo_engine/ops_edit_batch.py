@@ -22,7 +22,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from apo_engine import ops_edit
+from apo_engine import ops_edit, refusal_hints
 
 MAX_ITEMS = 500
 _ITEM_KEYS = frozenset({"path", "if_match", "frontmatter_patch", "edits", "append", "heading", "position"})
@@ -184,7 +184,8 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
         for it in prepared:
             assert it.full is not None
             if not it.full.exists():
-                failed.append(_fail(it.index, it.rel, "not_found", "note not found"))
+                failed.append({**_fail(it.index, it.rel, "not_found", "note not found"),
+                               **refusal_hints.missing_note(it.rel, b.name)})
                 continue
             if (guard := ops_guard._check_mtime(it.full, it.em, it.rel)):
                 failed.append(_fail(it.index, it.rel, guard["error"], guard["message"]))

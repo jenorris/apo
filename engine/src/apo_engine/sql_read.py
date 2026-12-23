@@ -35,6 +35,7 @@ from typing import Any
 import yaml
 
 from apo_engine import history_sidecar as hs
+from apo_engine import refusal_hints
 from apo_engine import vaults as vaults_mod
 
 BASE_TABLES = frozenset({"files", "backlinks", "chunks"})
@@ -766,7 +767,7 @@ def query(
             err: dict[str, Any] = {"ok": False, "error": "sql_error", "message": msg, "tip": _TIP}
             if "no such column" in msg or "syntax error" in msg:
                 err["frontmatter_columns"] = _fm_keys(db, len(names), alias)
-                err["hint"] = 'quote reserved-word columns: "from", "to"; or use props(key, value)'
+                err["hint"] = refusal_hints.sql_error(msg, VIEWS, err["frontmatter_columns"])
             return err
         columns = [d[0] for d in cur.description or []]
         truncated = len(rows) > cap

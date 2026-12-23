@@ -317,7 +317,8 @@
   "error": "string",
   "message": "string",
   "ok": "bool",
-  "path": "string"
+  "path": "string",
+  "tip": "string"
  },
  "read_note.toc": {
   "bytes": "number",

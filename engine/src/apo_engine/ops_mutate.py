@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from apo_engine import core, okf as apo_okf, vaults
+from apo_engine import core, okf as apo_okf, refusal_hints, vaults
 from apo_engine.agent_args import resolve_body_text
 from apo_engine import atomic_io
 from apo_engine.atomic_io import note_write_lock
@@ -1157,7 +1157,8 @@ def patch_note(
 
     with note_write_lock(full):
         if not full.exists():
-            return _err(path=path, error="not_found", message="note not found")
+            return _err(path=path, error="not_found", message="note not found",
+                        **refusal_hints.missing_note(path, b.name))
 
         content = full.read_text(encoding="utf-8")
         try:

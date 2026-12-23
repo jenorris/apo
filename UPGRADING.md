@@ -343,6 +343,11 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
 - `edit_note`, and a `write_note` overwrite, that change `title` add a
   `warning` counting the in-vault links that used the old title and now
   dangle, with a `tip`. No schema change.
+- Refusals carry recovery keys (all optional): `read_note`, `edit_note` and
+  `edit_notes` `not_found` (per item) add `tip` and, when a match exists,
+  `suggestions` (paths; another vault's as `vault:path`). `read_note(ref=)`
+  `not_found` adds `tip`. `query` `sql_error` keeps `hint` with more specific
+  text. Callers that compare whole refusal dicts should compare `error`.
 
 ### Write defaults
 
