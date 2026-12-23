@@ -44,7 +44,7 @@ from apo_engine.ops_common import (
     _stamp_qualified,
     OpsError,
 )
-from apo_engine import note_preview
+from apo_engine import note_preview, refusal_hints
 from apo_engine.ops_guard import _record_path_touch
 
 
@@ -590,7 +590,8 @@ def read_note(
     except ValueError as e:
         return _err(path=path_s, error="bad_path", message=str(e))
     if not full.exists():
-        return _err(path=path_s, error="not_found", message=f"note not found: {path_s}")
+        return _err(path=path_s, error="not_found", message=f"note not found: {path_s}",
+                    **refusal_hints.missing_note(path_s, b.name))
 
     text = full.read_text(encoding="utf-8")
     file_bytes = full.stat().st_size
@@ -765,7 +766,8 @@ def _read_note_at_ref(
         resolved = git_catalog.resolve_tree(root, ref)
         text = git_catalog.read_blob(root, resolved.commit_oid, path_s)
     except git_catalog.GitCatalogError as e:
-        return _err(path=path_s, error=e.code, message=e.message)
+        hint = refusal_hints.no_ref(path_s) if e.code == "not_found" else {}
+        return _err(path=path_s, error=e.code, message=e.message, **hint)
 
     file_bytes = len(text.encode("utf-8"))
     if mode == "toc" and heading is None:

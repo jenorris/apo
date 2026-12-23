@@ -29,8 +29,9 @@ os.environ["USERPROFILE"] = str(_SESSION_HOME)
 # Host configuration must not reach the suite: `just test` loads the checkout's
 # .env (embed backend, metrics backend, OTLP endpoint, strict deprecations, ...)
 # and config reads it at import. Clear every APO_*/OTEL_* name first; tests that
-# need one set it themselves.
-for _key in [k for k in os.environ if k.startswith(("APO_", "OTEL_"))]:
+# need one set it themselves. APO_UPDATE_REPLY_SHAPES is a test switch, not config:
+# keep it so `APO_UPDATE_REPLY_SHAPES=1 just test tests/test_reply_shapes.py` works.
+for _key in [k for k in os.environ if k.startswith(("APO_", "OTEL_")) and k != "APO_UPDATE_REPLY_SHAPES"]:
     del os.environ[_key]
 os.environ["APO_INDEX"] = str(_SESSION_HOME / "default-index.db")
 os.environ["APO_NOTES_ROOT"] = str(_SESSION_HOME / "default-notes")
