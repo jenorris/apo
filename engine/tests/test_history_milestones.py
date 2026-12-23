@@ -125,18 +125,23 @@ def test_git_mode_carries_milestones_beside_commits(vault):
     assert [m["version"] for m in out["milestones"]] == [1, 2]
 
 
+def _read_hints(path: str) -> list[dict]:
+    from apo_engine import hints
+
+    return hints.finalize(ops.read_note(path), tool="read_note").get("hints") or []
+
+
 def test_read_note_hints_at_history(vault, monkeypatch):
     monkeypatch.delenv("APO_SURFACE", raising=False)
-    assert "history_hint" not in ops.read_note("r/n.md")
+    assert not [h for h in _read_hints("r/n.md") if h["code"] == "history.recorded"]
     _milestones(vault, 3)
-    out = ops.read_note("r/n.md")
-    assert out["ok"] and out["tip"].startswith("3 past change(s)")
-    assert "FROM milestones WHERE path='r/n.md'" in out["tip"]
+    (h,) = [h for h in _read_hints("r/n.md") if h["code"] == "history.recorded"]
+    assert h["why"].startswith("3 past change(s)")
+    assert "FROM milestones WHERE path='r/n.md'" in h["why"] and "path='r/n.md'" in h["suggested_op"]["sql"]
     monkeypatch.setenv("APO_SURFACE", "cli")
-    assert out["tip"].split(";")[0] in ops.read_note("r/n.md")["tip"]
-    assert "apo-local history --path r/n.md" in ops.read_note("r/n.md")["tip"]
+    assert any("apo-local history --path r/n.md" in h["why"] for h in _read_hints("r/n.md"))
     (vault / "r/n.history.yaml").write_text("milestones: [", encoding="utf-8")
-    assert "history_hint" not in ops.read_note("r/n.md")
+    assert not [h for h in _read_hints("r/n.md") if h["code"] == "history.recorded"]
 
 
 def test_history_hint_survives_undecodable_sidecar(vault):

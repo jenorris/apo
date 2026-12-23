@@ -23,6 +23,24 @@ class HistoryExtension(Extension):
 
         return {"history": api}
 
+    def hints(self, ctx: dict[str, Any]) -> list[dict[str, Any]]:
+        if ctx.get("tool") != "read_note" or not ctx.get("path") or ctx["reply"].get("ok") is False:
+            return []
+        from apo_engine.ext.history.hints import history_hint
+        from apo_engine.ops_common import OpsError, _binding
+
+        vault = str(ctx.get("vault") or "")
+        path = str(ctx["path"])
+        try:
+            root = _binding(vault).resolved().root
+        except OpsError:
+            return []
+        why = history_hint(root, path, vault=vault)
+        if not why:
+            return []
+        return [{"code": "history.recorded", "why": why, "confidence": "medium", "source": "history",
+                 "suggested_op": _milestones_call(path, vault)}]
+
     def cli_commands(self, subparsers: Any) -> None:
         ph = subparsers.add_parser("history", help="history sidecars: migrate body history (review bundle, then --apply)")
         _history_cli_args(ph)
@@ -52,3 +70,16 @@ def _cmd_history(args) -> int:
         out = history_migrate.write_bundle(root, args.folder, Path(args.bundle))
     print(json.dumps(out, indent=2))
     return 0 if out.get("ok") else 1
+
+
+def _milestones_call(path: str, vault: str) -> dict[str, Any]:
+    quoted = path.replace("'", "''")
+    op: dict[str, Any] = {"tool": "query", "sql": f"SELECT date, field, old_value, new_value FROM milestones WHERE path='{quoted}'"}
+    try:
+        from apo_engine import vaults
+
+        if vault and vault != vaults.load_bindings()[0]:
+            op["vaults"] = [vault]
+    except Exception:  # noqa: BLE001 - the default vault is the fallback
+        pass
+    return op

@@ -1,6 +1,6 @@
 <div align="center">
   <img src="docs/assets/apo-wordmark.svg" alt="Apo" height="72" />
-  <p><strong>Local vault data for AI agents</strong></p>
+  <p><strong>Local vault data for agents, and the hints to tend it</strong></p>
   <p>Agents read, query and edit typed Markdown/YAML files in local vaults.<br />
   Files are the source of truth; the index is rebuildable.</p>
   <p>
@@ -21,6 +21,8 @@
 </div>
 
 ## Why Apo
+
+> **Apo is the data plane for agent-tended knowledge vaults.** It keeps a vault's files queryable and safe to edit, and with every reply it tells the agent what the vault needs next (what is stale, unlinked, misfiled or ready to archive), with the evidence and the exact call to fix it. Apo notices; the agent decides; the files stay the truth.
 
 Most “AI memory” stacks ask you to trust a second database. Apo treats a folder of **Markdown and YAML** you already own as a **local data plane** for agents: typed records, structured query, surgical writes, and hybrid search over the same files.
 
@@ -146,6 +148,7 @@ Everything below is **off unless you turn it on**, either with a vault contract 
 ## Boundaries
 
 - **Scope:** agents read, query and edit typed Markdown/YAML files in local vaults. Files are the truth; the index is rebuildable. A feature that does not serve this is an [extension](#extensions), off by default.
+- **Hints, not actions:** Apo suggests lifecycle actions and never takes them on its own. Every hint names its evidence and a ready-to-run call, and can be ignored ([docs/hints.md](docs/hints.md)).
 - **Runtime:** the engine runs on the machine that holds the vaults. HTTP and Docker share one engine between clients; they are not a cloud service.
 - **Embeddings:** the default needs `llama-server` + EmbeddingGemma 2 running locally. Other backends are opt-in, and none is a drop-in for another without a reindex.
 - **Conventions:** PARA, OKF and wiki layouts are optional vault contracts, not engine requirements. OKF is a contract Apo honors, not its identity.

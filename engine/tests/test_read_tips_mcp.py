@@ -1,4 +1,4 @@
-"""MCP reads keep their tip, and the history tip is a query that runs as written."""
+"""MCP reads carry hints[] (D25); the history hint's suggested_op is a query that runs as written."""
 
 from __future__ import annotations
 
@@ -68,11 +68,13 @@ def call(tmp_path, monkeypatch):
     {"path": "notes/o'a.md"}, {"path": "other:n/b.md"}, {"path": "n/b.md", "vault": "other"},
 ])
 def test_history_tip_is_a_query_that_runs(call, args):
-    tip = call("read_note", args)["tip"]
-    assert tip.startswith("1 past change(s)")
-    m = re.search(r'query\((?:vaults=(\[.*?\]), )?sql="(.*)"\)$', tip)
-    assert m, tip
-    query = {"sql": m[2], **({"vaults": json.loads(m[1])} if m[1] else {})}
+    reply = call("read_note", args)
+    assert "tip" not in reply
+    hint = next(h for h in reply["hints"] if h["code"] == "history.recorded")
+    assert hint["why"].startswith("1 past change(s)") and hint["source"] == "history"
+    op = hint["suggested_op"]
+    assert op["tool"] == "query"
+    query = {k: v for k, v in op.items() if k != "tool"}
     out = call("query", query)
     assert out["ok"], out
     assert [r[1:] for r in out["rows"]] == [["status", "new", "open"]]
@@ -80,9 +82,9 @@ def test_history_tip_is_a_query_that_runs(call, args):
 
 def test_a_shortened_read_says_how_to_get_the_rest(call):
     out = call("read_note", {"path": "notes/big.md"})
-    assert out["preview_truncated"] and "force=true" in out["tip"]
+    assert out["preview_truncated"] and any("force=true" in h["why"] for h in out["hints"])
 
 
 def test_a_plain_read_has_no_tip_and_no_hashes(call):
     out = call("read_note", {"path": "notes/plain.md"})
-    assert not {"tip", "body_hash", "content_hash", "modified"} & set(out)
+    assert not {"tip", "hints", "body_hash", "content_hash", "modified"} & set(out)

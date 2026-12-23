@@ -31,6 +31,8 @@ That conflates **how the agent uses tools** with **whether the vault is healthy*
 
 ## Channel split (normative)
 
+> **1.0 (D25):** on the wire, `tip` and `flaws` are now both delivered as `hints[]` ([hints.md](hints.md)). The split below still describes the engine's working vocabulary.
+
 | Field | Audience | Corpus quality? |
 |-------|----------|-----------------|
 | `tip` | Agent habits | No |

@@ -108,6 +108,14 @@ class Extension:
         del root, path, content
         return [], None
 
+    def hints(self, ctx: dict[str, Any]) -> list[dict[str, Any]]:
+        """``hints[]`` for one reply (D25). ``ctx``: ``tool``, ``reply``, ``path``, ``vault``.
+
+        Use what is in hand (the reply, the index); no new file walks. About 5 ms.
+        """
+        del ctx
+        return []
+
     def read_flaws(self, text: str, *, path: str, vault_root: Any, vault: str, vault_roots: Any) -> list[Any] | None:
         """``read_note(lint=true)``: corpus flaws for one note, or None if this extension does not lint."""
         del text, path, vault_root, vault, vault_roots

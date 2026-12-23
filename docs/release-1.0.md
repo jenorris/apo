@@ -1,6 +1,6 @@
 # Apo 1.0 release plan
 
-Status: D1–D9, D11, D12, D14 and the SQL surface merged on `develop`; D15–D18 (history identity, `history_every`, cause, scoped personas; added 2026-12-16) shipped, D18 after a maintainer security review; scope cuts D19–D23 decided 2026-12-23; D24 extension seam (S0–S6) done 2026-12-23; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
+Status: D1–D9, D11, D12, D14 and the SQL surface merged on `develop`; D15–D18 (history identity, `history_every`, cause, scoped personas; added 2026-12-16) shipped, D18 after a maintainer security review; scope cuts D19–D23 decided 2026-12-23; D24 extension seam (S0–S6) done 2026-12-23; D25 hints 2026-12-23; D10 (`release/1.0`, rc.1) pending. Owner: maintainer. Baseline: v0.44.0 (2026-12-06).
 
 1.0 is a surface contract: one way to do each thing, safe write defaults, one
 error channel, one key per concept in replies. It is run as **expand on `main`,
@@ -40,6 +40,7 @@ see **Soak coverage**.
 | D22 Remove the Go client (2026-12-23) | `apo-engine call` and `apo-engine tools` speak MCP over stdlib HTTP, as the vault CLI already does; `client/` (`apo-remote`), its CI job, `just client-install` and the setup build go. `APO_REMOTE_BIN` is no longer read |
 | D23 Remove deprecated config (2026-12-23) | The git contract's `sync.on_block_command` (ignored and warned on 0.45; use `APO_GIT_SYNC_ON_BLOCK_ARGV`) and the `APO_SEARCH_EXCLUDE` fallback (use a search contract's `default_exclude`) are no longer read. Contract lint reports a leftover `on_block_command` as an unknown key, and the desk projection no longer shows it |
 | D24 Extension seam (2026-12-23) | Optional features become extensions behind one registry (`apo_engine.extensions`, entry-point group `apo.extensions`, `APO_EXTENSIONS=all\|none\|list`), so core runs and demos alone. History sidecars are an extension: Apo does not impose companion files on a vault it did not create. Tools and parameters are frozen; an unloaded extension's parameter refuses with `extension_disabled`, and instructions and descriptions shrink with fewer extensions. Extensions move under `apo_engine/ext/`; a CI test forbids core → extension imports (ratchet allowlist). Steps S0–S6 land before rc.1. Detail: [extensions.md](extensions.md) |
+| D25 Hints (2026-12-23) | Mission: Apo is the data plane for agent-tended knowledge vaults; it notices, the agent decides. One reply key, `hints[]`, replaces `tip`, `flaws[]`, `suggestions` and the query `hint` (no dual-emit; refusals carry hints too). Ranked by confidence and source, capped by `APO_HINTS_MAX` (default 3; applied fixes uncapped), `Extension.hints(ctx)` hook. Dismissal memory is out of scope. Detail: [hints.md](hints.md) |
 
 ## Soak coverage
 

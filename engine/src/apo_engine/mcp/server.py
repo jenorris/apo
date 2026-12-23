@@ -554,6 +554,23 @@ _CAUSE_DESC = apo_extensions.param_doc(
 )
 
 
+
+def _hinted(tool: str, *, capped: bool = True):
+    """Every tool's reply goes through hints.finalize (D25): tip/flaws/suggestions become hints[]."""
+    import functools
+
+    from apo_engine import hints as apo_hints
+
+    def deco(fn):
+        @functools.wraps(fn)
+        async def wrapper(*args, **kwargs):
+            return apo_hints.finalize(await fn(*args, **kwargs), tool=tool, capped=capped)
+
+        return wrapper
+
+    return deco
+
+
 async def _with_cause(cause: str | None, fn, *args, **kwargs):
     """Run ``fn`` in a thread with the milestone cause bound (to_thread copies the context)."""
     with history_stamp.stamp_context(cause=cause):
@@ -561,6 +578,7 @@ async def _with_cause(cause: str | None, fn, *args, **kwargs):
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('write_note')
 async def write_note(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     content: Annotated[str | None, Field(description="Markdown body (no --- fence).")] = None,
@@ -583,6 +601,7 @@ async def write_note(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('edit_note')
 async def edit_note(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     if_match: Annotated[str, Field(description=_IF_MATCH_DESC)],
@@ -613,6 +632,7 @@ async def edit_note(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('edit_table')
 async def edit_table(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     sql: Annotated[
@@ -633,6 +653,7 @@ async def edit_table(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('edit_notes')
 async def edit_notes(
     items: Annotated[
         list[dict[str, Any]],
@@ -653,6 +674,7 @@ async def edit_notes(
 # Destructive: overwrite=true replaces the note at dst (and its history sidecar)
 # with no proof the caller read it.
 @mcp.tool(annotations=_MUTATE)
+@_hinted('move_note')
 async def move_note(
     src: str,
     dst: Annotated[str, Field(description="New path, same vault.")],
@@ -676,6 +698,7 @@ async def move_note(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('delete_note')
 async def delete_note(
     path: str,
     if_match: Annotated[str | None, Field(description="etag from read_note.")] = None,
@@ -695,6 +718,7 @@ async def delete_note(
 
 
 @mcp.tool(annotations=_RO)
+@_hinted('read_note')
 async def read_note(
     path: Annotated[str, Field(description=_READ_NOTE_PATH_DESC)] = "",
     chunk_hash: Annotated[
@@ -723,7 +747,7 @@ async def read_note(
     mode: Annotated[
         str,
         Field(
-            description="Path mode: auto = body + size tip; toc = outline, no body; section.",
+            description="Path mode: auto = body; size hint; toc = outline, no body; section.",
             json_schema_extra={"enum": ["auto", "toc", "section"]},
         ),
     ] = "auto",
@@ -750,7 +774,7 @@ async def read_note(
         bool,
         Field(
             description=apo_extensions.param_doc("lint", (
-                "Path mode: when true, attach corpus flaws[] for this note "
+                "Path mode: when true, attach corpus hints[] for this note "
                 "(links/usage/format). Default off."
             )),
         ),
@@ -781,6 +805,7 @@ async def read_note(
 
 
 @mcp.tool(annotations=_RO)
+@_hinted('search_notes')
 async def search_notes(
     query: str,
     folder: Annotated[str, Field(description=_VAULT_FOLDER_DESC)] = "",
@@ -871,6 +896,7 @@ async def search_notes(
 
 
 @mcp.tool(annotations=_RO, description=sql_read.tool_description())
+@_hinted('query')
 async def query(
     sql: Annotated[str, Field(description="One SELECT (or WITH … SELECT).")],
     vaults: Annotated[list[str] | None, Field(description="Vault ids; default all you may read.")] = None,
@@ -887,6 +913,7 @@ async def query(
         "openWorldHint": False,
     },
 )
+@_hinted('vault', capped=False)
 async def vault(
     request: Annotated[VaultAction, Field(description=VAULT_ACTION_FIELD_DESC)],
 ) -> dict:
@@ -896,6 +923,7 @@ async def vault(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('apo_admin', capped=False)
 async def apo_admin(
     action: Annotated[
         str | None,
