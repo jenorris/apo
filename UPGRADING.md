@@ -300,6 +300,9 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
     header on the next stamp, so nothing needs migrating. A 0.45 engine's lint
     reports a `"0.2"` sidecar as `history.sidecar_invalid`: do not run 0.45
     against a vault a 1.0 engine has stamped.
+- The `query` description is up to 52 chars longer (stop rule names an
+  evidence budget). Hosts that cap total tool-schema size: the 1.0 surface
+  stays under 15,500 chars. No call changes.
 
 ### Write defaults
 
