@@ -303,6 +303,20 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
 - The `query` description is up to 52 chars longer (stop rule names an
   evidence budget). Hosts that cap total tool-schema size: the 1.0 surface
   stays under 15,500 chars. No call changes.
+- `query` replies: `index_lag` lists only vaults that lag (`{}` when every
+  vault is current), so read `index_lag.get(<vault>)` rather than indexing it.
+  `cells_cut` appears when text cells were cut (`fm` at 600 chars, other cells
+  at 2,000); `read_note` gives the full text.
+- `query` has a `fields_at` view (prototype): a field's value on a past date,
+  rebuilt from `milestones`. It needs `as_of='YYYY-MM-DD'` in the `WHERE`.
+- OKF contracts can mark containment for the `within` view (`contains: true` on
+  a `link_fields` entry, or `containment_kinds:`) and declare
+  `edge_kinds: [{from, to}]` pairs for the `edges` view. `route_from` /
+  `route_to` keep working.
+- `read_note` adds `history_hint` when the note has milestones.
+- `edit_note`, and a `write_note` overwrite, that change `title` add a
+  `warning` counting the in-vault links that used the old title and now
+  dangle, with a `tip`. No schema change.
 
 ### Write defaults
 

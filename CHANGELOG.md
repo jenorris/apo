@@ -10,12 +10,185 @@ D12 do not (see the release plan's soak coverage). Plan:
 [docs/release-1.0.md](docs/release-1.0.md).
 Each change is listed in [UPGRADING.md](UPGRADING.md).
 
+### Changed (breaking)
+
+- **`patch_note` is strict by default** (D1). A failed op rolls back the call;
+  the rows of ops that had applied say `rolled_back`. Pass `strict=false`
+  (`--no-strict`) for best-effort. Reply shapes: new case
+  `patch_note.rolled_back`; `patch_note.partial` loses `deprecated`.
+- **Blind `write_note` overwrites are refused** (D2): `overwrite_unconfirmed`
+  with `actual_mtime` and the current hashes. Pass `expected_mtime`, a region
+  hash, or `overwrite=true`. Reply shapes: `write_note.blind_overwrite` →
+  `write_note.overwrite_unconfirmed`; new `write_note.overwrite`.
+- **`place` op removed from `patch_note`** (D3). Use `move_note` (in-vault) or
+  `apo_admin invoke import_note` (host or cross-vault copy); a `place` op gets
+  `place_removed`. `patch_note` now requires `path` and `ops`; `archive.eligible`
+  and misfiled-type lint findings suggest `move_note`.
+- **`vault` is read-only** (D4): lint `fix` and the `clone` action move to
+  `apo_admin` `lint_fix` / `vault_clone` (`moved_to_admin` otherwise).
+  `apo_admin delete_note` is removed (10 capabilities); the desk projection
+  no longer teaches it.
+- **Hidden tool aliases removed** (D5): `read`, `search`, `write`, `append`,
+  `patch`, `filter` and `APO_MCP_LIST_ALIASES`. Old names get a `ToolError`
+  naming the `*_note` tool. `check_public_facts` no longer counts aliases.
+- **Reply keys renamed** (D6a): search hits `source` → `path`; backlinks
+  `target` → `path`; `append_note` `anchor` → `heading`; `read_note` `size` →
+  `file_bytes`; lint `total_flaws` → `flaws_total` (the duplicate key is gone).
+  Link-graph edges keep `source`/`target`. Golden shapes regenerated.
+- **Default-valued reply keys omitted** (D6b): `failed: 0`, `partial: false`,
+  `enforcement: "off"`, single-vault `qualified_path`, hit `modified` and
+  `heading_level`, toc `chunk_kind: "section"`.
+- **`isError` on refusals** (D7): `RefusalFlagMiddleware` sets the MCP
+  `isError` flag on any `{ok: false}` reply; the reply is unchanged.
+- **Body-only `replace_text`; strict `history(path=)`** (D8). Unscoped
+  `replace_text` skips frontmatter (`body_only=false` to include it; a
+  frontmatter-only match points at `set_field`). `history(path=)` refuses
+  browse params, and its `source` key is now `mode`.
+- **Old names removed** (D9a): `apo_admin memory_status`, the `memory://vaults`
+  resource, and the dead `apo_engine.cli_apo` dispatcher with its venv `apo`
+  script.
+- **Old environment names removed** (D9b). A still-set `APO_COLLECTION`,
+  `APO_COLLECTION_ROOT`, `APO_OKF_PROFILE`, `APO_MAX_CHARS` or `APO_OVERLAP`
+  stops the engine and the watch wrappers with the new name; `WATCH_INTERVAL`
+  and `WATCH_RECONCILE_INTERVAL` are ignored. `config.env_alias` →
+  `env_renamed`. `deprecations.CODES` is empty at 1.0.
+
 ### Added
 
 - **`edit_notes`: atomic batch edit (more tier).** Up to 500 `edit_note` changes in one call, all or nothing: every `if_match` is checked under the note locks first, every new text is computed in memory, then notes and history sidecars commit in one `NoteTxn`. Any failure writes nothing and the reply lists each failing item. The MCP surface is 11 tools (about 14.2k chars).
 - **0.45.2 on the 1.0 surface (contracts overlay, folder-scoped link fields, cross-repo links).** Merged from `main`. Links from GitHub URLs to registered vaults are now read through `query`: a `links` row with `status='foreign'` has `target` resolved to the note's path in `target_vault` when that vault is part of the query (`vaults=[...]`), by exact path, else a unique stem or title; otherwise `target` stays the link key. Folder-scoped ids (`link_fields` `under:` / `folder_note:`) resolve in `links`, `within` and `edges` as the index resolves them, and `move_note` rewrites them: a renamed note gets its new id, and a move out of the field's folder refuses (`link_rewrite_failed`). The 0.45.2 forward-compatibility code is not carried: on 1.0 the new names are the only names.
 - **Retitle warning.** When `edit_note` or a `write_note` overwrite changes `title`, the reply's `warning` counts the in-vault links that reached the note by the old title and now dangle, with a `tip` (no schema change).
 - **Bench: abstention twins and a long-note edit probe.** The hard suite adds `h_twin_session`, `h_twin_story_date` and `h_twin_between`: the same questions as the `h_abstain_*` tasks about a second ship (The Heron) whose facts are recorded, so a model that answers "not recorded" to everything fails them. It also adds `ledgers/Watch Log.md` (280 days, about 35 KB, two identical east-wall lines a day) with write tasks `wh_log_gate`, `wh_log_insert` and `wh_log_patrol`, each graded on the whole note so an edit to the wrong day or the wrong one of two identical lines fails. Read runs log every call's arguments (`sql` for `query`). The hard fixture is now 76 notes, so hard baselines from before this change are not directly comparable.
+- **History: who, which route, and why (D15–D17).** Milestone `author` is the
+  caller: the bearer-token client name, a persona's `history_name`, or
+  `<persona>:<email>`; stdio and the CLI keep `mcp` / `cli`. Type profiles take
+  `history_every: [fields]`: a change to a listed field always appends a
+  milestone instead of coalescing (contract lint checks it). `write_note`,
+  `edit_note`, `edit_table` and `move_note` take an optional `cause` (a record
+  note); milestones store it, coalescing keys on author + day + cause, and
+  `query` exposes `milestones.cause`. A bad cause is refused (`bad_cause`)
+  before the write. Sidecar format `"0.2"` (adds optional `cause`, reserved
+  `as_of`); `"0.1"` files are read and upgraded on the next stamp. Bench suite
+  `history` (`engine/benchmarks/sql_bakeoff/fixture_history.py`). Schema: each
+  of the four tools grows 72 chars; the full surface is 13,969 chars and core
+  5,904.
+- **Scoped personas and read-only vault scopes (D18).** An `mcp-auth.json`
+  persona may carry `vaults`, `default_vault` and `read_only_vaults`, enforced
+  exactly like a scoped bearer token; a tokens-file entry may carry
+  `read_only_vaults` too (a subset of `vaults`).
+  - `write_note`, `edit_note`, `edit_table`, `move_note`, `delete_note` and
+    `apo_admin` on a read-only vault fail with `read_only_vault` before any
+    ops code runs; reads still work.
+  - When every in-scope vault is read-only, the mutating tools are hidden
+    from `tools/list`.
+  - `read_only_vaults` outside `vaults` is a config error.
+  - Persona scope comes only from `mcp-auth.json`: `apo_*` claims in the
+    identity token are dropped.
+  - Scoped clients (tokens too) can no longer pass `ref=` to `read_note` or
+    `search_notes`: a git read resolves paths from the repository top, so
+    vault roots that share one repository leaked each other's files.
+  - Unscoped personas and tokens behave as before. See
+    [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens-and-personas).
+- **Agents can register and rename OKF types, with the host's OK.**
+  `apo_admin invoke okf_types`: `list`, `add_type` (class, history_fields,
+  field_types, dated_lists), `rename_type` (contract keys and every note's type
+  in one transaction) and `add_rule` (soft folder rules only). Each change is
+  validated and dry-run first, keeps the contract's comments, and needs
+  `confirm=true`; hard rules, computed fields and other contracts stay
+  host-only. The contract refusal and the `vault types` tip name the route.
+  Writes get `type.unregistered` (or `type.spelling` for a case-only variant).
+  `vault types` reports spelling drift once, not again for the mirrored `type`.
+- **Links follow moves (D14).** `move_note` rewrites every in-vault link the
+  move would break or retarget, including the moved note's own relative links
+  and frontmatter link fields, and leaves links that still resolve as written.
+  The note, its sidecar and all rewritten notes change in one journaled
+  transaction (`note_txn`): a failure restores every file, and a crash is rolled
+  back on the next move or watcher start. A link it cannot rewrite safely
+  refuses the move (`link_rewrite_failed`). `rewrite_links=false` opts out. On a
+  3,200-note vault, a move that rewrites 640 links takes about one second.
+- **History milestones link to git.** In git mode `history(path)` adds
+  `commit_after` to each milestone: the note's first commit at or after its date,
+  for `read_note(path, ref=…)`. `history migrate` sets `git_anchor` on imported
+  milestones to the commit that added the line, and dates undated lines from it.
+  It also parses table history one row per milestone, moves leading dates into
+  `date`, and keeps struck IDs and struck whole cells as status markers.
+- **Search ranks a log's newer dated sections first.** In an append-only
+  thread, a fact is restated as it changes ("retention set to 90 days" …
+  "changed from 90 to 400 days"). Hybrid search scored those sections alike and
+  often ranked the oldest first, so agents answered "what is the current …" with
+  the superseded value. On the long-notes benchmark, Apo arms failed that task
+  6 of 6 times on a 5 KB thread. Without a date in the query, close-scoring hits
+  from one note's dated sections now come newest first. See UPGRADING.md.
+- **`read_note(path)` previews large notes.** Past 32 KB, a note with
+  sections comes back as its intro plus the newest sections (about 8 KB), with
+  `preview_truncated`, `sections_shown`, `sections_total` and a `tip`. Before,
+  a 200 KB thread came back whole (211 KB), and the host's cap kept the *oldest*
+  part, so agents reported stale owners and statuses. The preview is no write
+  proof: no `mtime` or hashes. `force=true` returns the whole body. See
+  UPGRADING.md.
+- **History-sidecar benches B2–B4 and read hint** (history-sidecar plan, close-out).
+  `read_note` adds `history_hint` when a note has milestones. The agent-success
+  harness lands in `engine/benchmarks/agent_success/` with an `apo-core` arm and the
+  `superseded` task family (`--styles inline,current`); `benchmarks/history_sidecar/`
+  gains `replay.py` (B4, 26-week replay) and churn and index parts in `cost.py` (B3).
+  Sidecar reads parse the engine's own format without YAML node construction
+  (~5x faster stamps on long sidecars). Results: docs/plans/1.0-history-sidecar.md §8.
+- **`read_note(mode=toc)` pages long outlines.** A 655-heading thread log
+  returned a 56 KB outline, over a host's output cap; on the long-notes
+  benchmark agents almost never used toc (15 of 672 reads). Past 60 headings the
+  reply keeps the first 10 and last 20 entries, folds the rest into `toc_groups`
+  line ranges, and adds `toc_total` and a `tip`; `start_line`/`end_line` with
+  `mode=toc` return one range (existing parameters, no new ones). The 200 KB
+  thread's outline drops from 56 KB to about 4 KB. See UPGRADING.md.
+- **`apo-engine history migrate`** (history-sidecar plan, S2b). A dry run writes a
+  review bundle for one folder (proposed note, proposed sidecar and diff per living
+  note with body history, plus a flagged manifest) outside the vault; `--apply`
+  writes the reviewed bundle and skips notes changed since the dry run.
+- **`search_eval` scores superseded facts** (history-sidecar plan, S2a). A query
+  with `stale: [old values]` (optional `current:`) adds a `superseded` block:
+  `stale_snippet_rate` (expect-note snippets still holding an old value) and
+  `contradiction_rate` (expect notes holding the old value, and the new one when
+  `current` is set). Fixtures without `stale:` report nothing new.
+- **History sidecars are stamped on writes to living notes** (history-sidecar plan,
+  S1b). `write_note`, `append_note`, `patch_note`, `patch_notes` and table ops on a
+  note whose class is `living` add or merge a milestone in `<stem>.history.yaml`
+  with an op-derived summary (`owner: A → B`, `text changed in "Facts"`). Same
+  author and local day merge into one milestone. `move_note` carries the sidecar,
+  `delete_note` removes it, and the write tools refuse `*.history.yaml` paths
+  (`engine_managed`). A stamp failure never fails the write; it adds a warning.
+  Vaults without `class: living` see no change. Measured overhead (B3, temp vault):
+  +0.3 ms p95 per living write with an empty sidecar, +1.9 ms with 100 milestones;
+  record and unclassed notes unchanged.
+- **History-sidecar class rules take `types` and never shadow** (fix to S0b).
+  `path_rules[].types` limits a folder's `class` to listed okf_types (untyped notes
+  count as `default_okf_type`). A record type is never made living by a path rule.
+  A rule with only `match`/`class`/`types`/`notes` no longer takes part in the
+  first-match lookup for enforcement and type, so it cannot shadow other rules.
+- **History-sidecar lint** (history-sidecar plan, S0c). `history.in_body` (warn)
+  flags a living note that keeps a History/Changes/Change log heading or a dated
+  `**Correction YYYY-MM-DD` note in its body; records and unclassed notes are never
+  flagged. `history.sidecar_invalid` and `history.sidecar_orphan` (error) check
+  `<stem>.history.yaml` shape and its sibling note. Sidecars no longer get note
+  detectors (OKF, format, links) in `vault(lint)` or `read_note(lint=true)`.
+- **History-sidecar classes in the OKF contract** (history-sidecar plan, S0b).
+  `type_profiles.<Type>.class` and `path_rules[].class` take `living` or `record`
+  (precedence: see the class-rule `types` entry above). Living types may list
+  `history_fields`. `vault(lint)` reports bad values as advisory `contract.*`
+  findings. Nothing stamps yet (S1); a vault without `class` sees no change.
+  Docs: [docs/contracts/history-sidecar.md](docs/contracts/history-sidecar.md).
+- **Core toolset: `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`).** On the 1.0 surface it
+  lists six everyday tools (`search_notes`, `read_note`, `query`, `write_note`,
+  `edit_note`, `delete_note`) and two on-demand tools: `more_tools` returns a
+  specialized tool's schema, and `call_more` runs it (`move_note`, `edit_table`,
+  `edit_notes`, `vault`). When it was benched on the 0.45 tools, the published surface dropped from
+  6,670 to 2,241 tokens (−66%). Core schemas advertise fewer params, but calls
+  still accept all of them. `apo_admin` is not reachable under `core`, and
+  `call_more` refuses listed tools, so `delete_note` always reaches the host under its
+  own name and its permission prompt applies. The default stays `full`, unchanged. On the
+  agent-success bench (Qwen3.5-35B-A3B, 3 reps), core matched full on pass rate
+  (36/36; lookup 117 vs 116 of 177) with 59% fewer prompt tokens per run. (The bench
+  ran before `delete_note` joined core: +100 tokens, not re-benched.)
+  Design and numbers: [docs/audits/1.0-tool-surface.md](docs/audits/1.0-tool-surface.md).
 
 ### Changed
 
@@ -26,12 +199,9 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 - **`query` hints at `within`.** When a containment field (contract kinds and `link_fields`, for example `location`, `part_of`) is compared by `=`, `LIKE` or `IN` and the query does not use `within`, the reply's `hint` says that field is one hop only and gives a `within` example. A/B on Qwen4 (five location tasks, n=4): 19/20 → 20/20, median calls 10 → 5, prompt tokens 39.8k → 31.7k.
 - **`cause=` refusals teach, and a cause may be in another vault.** A bad cause still refuses the write (`bad_cause`, nothing written). The message now says a cause is the path of an existing record note, not a description of the change; offers "did you mean" when the text contains a real record path; and says to leave `cause` out when no record exists rather than create one to cite. `vault:path` names a record in another registered vault and is stored qualified in `milestones.cause`; a prefix naming the vault being written is stored as the plain path. The parameter description is now "Path of the note this change comes from (request, event); vault:path if elsewhere." Writes A/B on Qwen4 (all hard and family write tasks, n=4): rejected causes 46/418 write calls (15 of 40 runs) → 3/337 (3 runs, all a correct refusal where no record exists); passes 39/40 → 40/40; runs that record a cause 11/40. An "omit if none" wording reached 0 rejections only by omitting the cause (1/40 runs recorded one) and is not shipped.
 - **`apo` CLI finds a vault's own engine.** Without `$APO_MCP_URL`, the CLI reads `mcp_url` from the nearest `.apo/engine.json` at or above the current directory and exports it so `apo-remote` uses it too; otherwise it uses `http://127.0.0.1:8878/mcp` as before. A vault registered only with a second engine (another branch or port) no longer reports "not inside a vault". `apo vault` now also prints the engine and where it came from, and the not-inside-a-vault error names the engine it asked and how to point at another.
-- **`cause=` accepts a unique title.** `Snow Day 2026-12-17` or `[[Snow Day 2026-12-17]]` now resolves when exactly one note in the vault has that name (hidden folders are not searched; symlinks are checked as the file they point to). Two notes with the name still refuse with `bad_cause`, which now says to give the path. Bench: Inkling 2 Mini `wf_snow_day` 7/12 → 5/5. It passed the title, got `bad_cause` and then edited the frontmatter field named `cause` instead of the parameter.
 - **`query` description:** adds one-line `within` and `edges` examples and "do not re-read notes to confirm a query"; link-field columns are listed first so compaction keeps them. The description budget is 1,800 chars (was 1,500). A/B on Qwen4 (8 costliest tasks, n=4): `h8_deep` 1/4 → 4/4 and median calls about halved.
 - **`query` description: stop rule.** Adds "Answer once each claim is backed by a returned row; if two different lookups return nothing, say it is not recorded." The query tool budget is 1,920 chars (was 1,800); the description cap is 1,520. Sample A/B, 13 hard and family tasks: Inkling 2 Mini hard passes 15/20 → 19/20 (n=2); Qwen4 median calls 15 → 8 and abstention calls 24 → 10, with hard passes 40/40 → 36/40 (n=4). A no-progress reply tip was benched in the same A/B, added nothing on either model, and is not shipped.
-
 - **`move_note(overwrite=true)` keeps the replaced note's history.** Its milestones stay first, the moved note's follow renumbered, and a milestone records the merge, in the same transaction. Before, the replaced note's sidecar was deleted.
-
 - **1.0 MCP surface: SQL reads, universal writes.** The surface is now 10 tools and about 14k chars (was 13 tools and 24k; 11 tools with `edit_notes`, above).
   - `query` is read-only SQLite over the `notes`/`props`/`links`/`chunks`/`fts`/`milestones` views.
     - Its description is in DDL form, listing the live frontmatter columns.
@@ -45,10 +215,8 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
     - reads: 52/52 vs 50/52 for the 0.45 tools, at about half the prompt tokens;
     - writes: 24/24 vs 20/24, at a quarter of the prompt tokens.
   - See [docs/mcp-1.0.md](docs/mcp-1.0.md).
-
 - **`query` views for contracts, containment and routes.** New views: `types` (OKF type registry and the types notes use), `link_fields`, `within` (containment at any depth), `edges` (route notes). `milestones` now gives list-field changes as `added`/`removed` rows in a new `change` column; before, `fooled: −[[Garrick]]` produced no field row. Hard-suite bench (H1–H8 campaign fixture, `BAKEOFF_SUITE=hard`): see `engine/benchmarks/sql_bakeoff/results/qwen4-hard-summary.md`.
 - **`query` replies:** a 0-row result that compares frontmatter columns carries `hint` with the values those columns hold. The stale-index `warning` now appears only when a returned path lags or the rows carry no paths; `index_lag` is still in every reply. `milestones` parses sidecars with libyaml (about 8x faster: 1,600 sidecars took 1.3 s per query before).
-
 - **`query` surface.**
   - Repeat tip: a read-only call (`query`, `read_note`, `search_notes`) that repeats an earlier one in the session with an identical result, and no write since, gets `repeat_of` and a `tip`. Nothing else in the reply changes.
   - Contracts can mark containment (`contains: true` on a `link_fields` entry, or `containment_kinds:`) for `within`, and declare `edge_kinds: [{from, to}]` pairs for `edges`; `route_from`/`route_to` stay.
@@ -56,7 +224,6 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   - New `fields_at(path, vault, field, value, as_of)`: a field's value on a past date, rebuilt from `milestones` (prototype; needs `as_of='YYYY-MM-DD'`; limits in docs/mcp-1.0.md).
   - Parsed history sidecars are cached in process by (path, mtime, size): on 3,200 notes with 1,600 sidecars, repeated `milestones` queries went from about 470 ms to about 240 ms.
   - The tool description drops `CREATE VIEW` and cuts the frontmatter column list to fit its budget (most-used keys first); `schema()` has them all.
-
 - **1.0 reply keys and surface (operator decisions 2026-12-11).** One name per
   concept: `bytes`, `modified` (float; write guard `expected_modified`, old
   name refused), `tip`, `op_index` on patch result rows, `bad_request`.
@@ -65,6 +232,27 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
   `append_eof` patch ops (use `append_note`), the `target` alias. `apo-remote`
   refuses its pre-1.0 flags and environment names. The history-sidecar contract
   states Markdown notes only. See UPGRADING (D11–D13).
+- **History sidecars (`<stem>.history.yaml`) are never indexed** (history-sidecar
+  plan, S0a). The default ignore gains `*.history.yaml` at any depth, so the index
+  walk, the watcher, the git catalog and `apo okf` skip them. Indexed, each sidecar
+  was a title-match twin of its note: on the superseded-facts bench they took 67 of
+  160 top-5 slots. `history(path)` will read them (S1). A note named
+  `history.yaml` (no stem dot) is still a note. Plan:
+  [docs/plans/1.0-history-sidecar.md](docs/plans/1.0-history-sidecar.md).
+- **Reindexing a changed note rewrites only the chunks that changed** (audit
+  P2). The index used to delete and reinsert every `chunks`, `vec_chunks` and
+  `chunks_fts` row of a note on any edit, so an append to a long thread note
+  cost O(note size). Apo now matches old and new chunks by
+  `(content_hash, chunk_kind)` (in `ord` order for duplicates). A matched row
+  keeps its id, vector and FTS row; its `ord`, lines, `chunk_hash`, heading and
+  table columns update in place. Only removed chunks are deleted and only new
+  ones inserted. A failed embed still keeps the note's previous chunks. The
+  oversize check also skips the markdown clean for short sections without a
+  table, and a long section's cleaned text is computed once per reindex.
+  Thread-append reindex (synthetic benchmark, embedding excluded): 100 KB
+  15.9 → 5.3 ms, 200 KB 39.7 → 9.5 ms. `chunk_hash` anchors behave as before:
+  a chunk whose lines move gets a new hash. No schema change and no reindex
+  needed.
 
 ### Security
 
@@ -122,7 +310,6 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
   - A numeric or boolean string sent for a numeric or boolean field keeps that field's type.
   - `set_field.value` no longer defaults to `""`.
   - The 0.45 tools wrote `level: "6"` in 4 of 24 bench writes.
-
 - **Engine internals: no re-export lists, one owner for reply keys (review
   findings 11, 12).** `apo_engine.core` and `apo_engine.ops` are read-through
   facades: `core.<name>`/`ops.<name>` resolve to the module that defines the
@@ -136,7 +323,6 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
   `ref=` replies drop `source: "git_ref"`; `history` without git reports the
   file's own `modified`. The argument alias policy is written down in
   UPGRADING.
-
 - **Smaller fixes from the 2026-12-15 review.** Watcher liveness comes from
   `watch.lock`, so a hand-started watcher no longer lets `reindex` run a second
   index writer, and the launchd wrapper runs in discovery mode without
@@ -149,7 +335,6 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
   its one reachable mode (0.0.0.0 with auth), ships `git`, and is built in CI;
   a missing `git` binary is a failed result, not a crash. A test keeps the
   version strings in sync. Employer ticket data left the public tree.
-
 - **Every vault writer takes the note lock; git sync waits for writes.**
   `lint_fix`, hygiene, `okf fix`/`linkify` and contract migrate wrote with no
   lock and could overwrite an agent's edit. They now rewrite each note under its
@@ -158,7 +343,6 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
   lock (`APO_SYNC_LOCK_WAIT_S`, then `busy` and a retry), roll back crashed
   move transactions first, and never commit engine staging files. This also
   serializes sync across the watcher and MCP processes (review finding 13).
-
 - **1.0 surface fixes from the 2026-12-15 review.** The vault CLI refuses to
   write when a read reply has no `modified` (a 0.45 engine), instead of writing
   unguarded. `apo_admin lint_fix` refuses a `read_only` vault. `patch_table
@@ -171,12 +355,6 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
   `chunk_hash` on `read_note` says how to recover. Docs, the Dockerfile and the
   archival contract no longer teach removed names, and
   `check_stale_vocabulary.py` now rejects the 1.0 removals in docs.
-
-- **Core toolset finds backlinks again.** Removing `backlinks` (D12) also dropped
-  the word from the `more_tools` description, so core agents asked "which notes link
-  to X" never looked it up and read files instead (agent-success `backlinks` 0/3
-  on `apo-core`). The description now reads "graph_neighbors (backlinks: notes that
-  link to a note)"; `backlinks` is 3/3 again.
 - **Search keeps a short thread's newest restatement in view.** The per-note
   diversity cap could fill a thread's slots with older dated sections, so the
   section that changed a fact never reached the newest-first order (long-notes
@@ -193,303 +371,17 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
   `delete_note`, `history(path)` and `read_note` with `history_hint`. Stale docs
   (`WATCH_INTERVAL`, archival `place`, `vault` docstring, telemetry hook tool
   list, release-plan status) fixed; UPGRADING and the glossary describe sidecars.
-
-### Added
-
-- **History: who, which route, and why (D15–D17).** Milestone `author` is the
-  caller: the bearer-token client name, a persona's `history_name`, or
-  `<persona>:<email>`; stdio and the CLI keep `mcp` / `cli`. Type profiles take
-  `history_every: [fields]`: a change to a listed field always appends a
-  milestone instead of coalescing (contract lint checks it). `write_note`,
-  `edit_note`, `edit_table` and `move_note` take an optional `cause` (a record
-  note); milestones store it, coalescing keys on author + day + cause, and
-  `query` exposes `milestones.cause`. A bad cause is refused (`bad_cause`)
-  before the write. Sidecar format `"0.2"` (adds optional `cause`, reserved
-  `as_of`); `"0.1"` files are read and upgraded on the next stamp. Bench suite
-  `history` (`engine/benchmarks/sql_bakeoff/fixture_history.py`). Schema: each
-  of the four tools grows 72 chars; the full surface is 13,969 chars and core
-  5,904.
-- **Scoped personas and read-only vault scopes (D18).** An `mcp-auth.json`
-  persona may carry `vaults`, `default_vault` and `read_only_vaults`, enforced
-  exactly like a scoped bearer token; a tokens-file entry may carry
-  `read_only_vaults` too (a subset of `vaults`).
-  - `write_note`, `edit_note`, `edit_table`, `move_note`, `delete_note` and
-    `apo_admin` on a read-only vault fail with `read_only_vault` before any
-    ops code runs; reads still work.
-  - When every in-scope vault is read-only, the mutating tools are hidden
-    from `tools/list`.
-  - `read_only_vaults` outside `vaults` is a config error.
-  - Persona scope comes only from `mcp-auth.json`: `apo_*` claims in the
-    identity token are dropped.
-  - Scoped clients (tokens too) can no longer pass `ref=` to `read_note` or
-    `search_notes`: a git read resolves paths from the repository top, so
-    vault roots that share one repository leaked each other's files.
-  - Unscoped personas and tokens behave as before. See
-    [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens-and-personas).
-
-- **Agents can register and rename OKF types, with the host's OK.**
-  `apo_admin invoke okf_types`: `list`, `add_type` (class, history_fields,
-  field_types, dated_lists), `rename_type` (contract keys and every note's type
-  in one transaction) and `add_rule` (soft folder rules only). Each change is
-  validated and dry-run first, keeps the contract's comments, and needs
-  `confirm=true`; hard rules, computed fields and other contracts stay
-  host-only. The contract refusal and the `vault types` tip name the route.
-  Writes get `type.unregistered` (or `type.spelling` for a case-only variant).
-  `vault types` reports spelling drift once, not again for the mirrored `type`.
-
-- **Links follow moves (D14).** `move_note` rewrites every in-vault link the
-  move would break or retarget, including the moved note's own relative links
-  and frontmatter link fields, and leaves links that still resolve as written.
-  The note, its sidecar and all rewritten notes change in one journaled
-  transaction (`note_txn`): a failure restores every file, and a crash is rolled
-  back on the next move or watcher start. A link it cannot rewrite safely
-  refuses the move (`link_rewrite_failed`). `rewrite_links=false` opts out. On a
-  3,200-note vault, a move that rewrites 640 links takes about one second.
-
-- **History milestones link to git.** In git mode `history(path)` adds
-  `commit_after` to each milestone: the note's first commit at or after its date,
-  for `read_note(path, ref=…)`. `history migrate` sets `git_anchor` on imported
-  milestones to the commit that added the line, and dates undated lines from it.
-  It also parses table history one row per milestone, moves leading dates into
-  `date`, and keeps struck IDs and struck whole cells as status markers.
-- **Search ranks a log's newer dated sections first.** In an append-only
-  thread, a fact is restated as it changes ("retention set to 90 days" …
-  "changed from 90 to 400 days"). Hybrid search scored those sections alike and
-  often ranked the oldest first, so agents answered "what is the current …" with
-  the superseded value. On the long-notes benchmark, Apo arms failed that task
-  6 of 6 times on a 5 KB thread. Without a date in the query, close-scoring hits
-  from one note's dated sections now come newest first. See UPGRADING.md.
-- **`read_note(path)` previews large notes.** Past 32 KB, a note with
-  sections comes back as its intro plus the newest sections (about 8 KB), with
-  `preview_truncated`, `sections_shown`, `sections_total` and a `tip`. Before,
-  a 200 KB thread came back whole (211 KB), and the host's cap kept the *oldest*
-  part, so agents reported stale owners and statuses. The preview is no write
-  proof: no `mtime` or hashes. `force=true` returns the whole body. See
-  UPGRADING.md.
-
-- **History-sidecar benches B2–B4 and read hint** (history-sidecar plan, close-out).
-  `read_note` adds `history_hint` when a note has milestones. The agent-success
-  harness lands in `engine/benchmarks/agent_success/` with an `apo-core` arm and the
-  `superseded` task family (`--styles inline,current`); `benchmarks/history_sidecar/`
-  gains `replay.py` (B4, 26-week replay) and churn and index parts in `cost.py` (B3).
-  Sidecar reads parse the engine's own format without YAML node construction
-  (~5x faster stamps on long sidecars). Results: docs/plans/1.0-history-sidecar.md §8.
-- **`read_note(mode=toc)` pages long outlines.** A 655-heading thread log
-  returned a 56 KB outline, over a host's output cap; on the long-notes
-  benchmark agents almost never used toc (15 of 672 reads). Past 60 headings the
-  reply keeps the first 10 and last 20 entries, folds the rest into `toc_groups`
-  line ranges, and adds `toc_total` and a `tip`; `start_line`/`end_line` with
-  `mode=toc` return one range (existing parameters, no new ones). The 200 KB
-  thread's outline drops from 56 KB to about 4 KB. See UPGRADING.md.
-
-- **`apo-engine history migrate`** (history-sidecar plan, S2b). A dry run writes a
-  review bundle for one folder (proposed note, proposed sidecar and diff per living
-  note with body history, plus a flagged manifest) outside the vault; `--apply`
-  writes the reviewed bundle and skips notes changed since the dry run.
-- **`search_eval` scores superseded facts** (history-sidecar plan, S2a). A query
-  with `stale: [old values]` (optional `current:`) adds a `superseded` block:
-  `stale_snippet_rate` (expect-note snippets still holding an old value) and
-  `contradiction_rate` (expect notes holding the old value, and the new one when
-  `current` is set). Fixtures without `stale:` report nothing new.
-- **`history(path)` returns a note's milestones** (history-sidecar plan, S1c). When
-  the note has a `<stem>.history.yaml`, the reply adds `milestones` (newest `limit`,
-  oldest first) beside `commits` or the mtime metadata, and `milestones_total` when
-  cut. A broken sidecar gives `milestones_error`; a sidecar path is refused with the
-  note's path. No new parameter; the `path` description grows by one sentence
-  (full toolset +13 tokens, core unchanged).
-- **History sidecars are stamped on writes to living notes** (history-sidecar plan,
-  S1b). `write_note`, `append_note`, `patch_note`, `patch_notes` and table ops on a
-  note whose class is `living` add or merge a milestone in `<stem>.history.yaml`
-  with an op-derived summary (`owner: A → B`, `text changed in "Facts"`). Same
-  author and local day merge into one milestone. `move_note` carries the sidecar,
-  `delete_note` removes it, and the write tools refuse `*.history.yaml` paths
-  (`engine_managed`). A stamp failure never fails the write; it adds a warning.
-  Vaults without `class: living` see no change. Measured overhead (B3, temp vault):
-  +0.3 ms p95 per living write with an empty sidecar, +1.9 ms with 100 milestones;
-  record and unclassed notes unchanged.
-- **History-sidecar class rules take `types` and never shadow** (fix to S0b).
-  `path_rules[].types` limits a folder's `class` to listed okf_types (untyped notes
-  count as `default_okf_type`). A record type is never made living by a path rule.
-  A rule with only `match`/`class`/`types`/`notes` no longer takes part in the
-  first-match lookup for enforcement and type, so it cannot shadow other rules.
-- **History-sidecar lint** (history-sidecar plan, S0c). `history.in_body` (warn)
-  flags a living note that keeps a History/Changes/Change log heading or a dated
-  `**Correction YYYY-MM-DD` note in its body; records and unclassed notes are never
-  flagged. `history.sidecar_invalid` and `history.sidecar_orphan` (error) check
-  `<stem>.history.yaml` shape and its sibling note. Sidecars no longer get note
-  detectors (OKF, format, links) in `vault(lint)` or `read_note(lint=true)`.
-- **History-sidecar classes in the OKF contract** (history-sidecar plan, S0b).
-  `type_profiles.<Type>.class` and `path_rules[].class` take `living` or `record`
-  (precedence: see the class-rule `types` entry above). Living types may list
-  `history_fields`. `vault(lint)` reports bad values as advisory `contract.*`
-  findings. Nothing stamps yet (S1); a vault without `class` sees no change.
-  Docs: [docs/contracts/history-sidecar.md](docs/contracts/history-sidecar.md).
-- **Core toolset: `apo-mcp --toolset core` (or `APO_MCP_TOOLSET=core`).** It lists seven
-  everyday tools (`search_notes`, `read_note`, `filter_notes`, `write_note`,
-  `append_note`, `patch_note`, `delete_note`) and two on-demand tools: `more_tools` returns a
-  specialized tool's schema, and `call_more` runs it (`move_note`, `patch_table`,
-  `backlinks`, `graph_neighbors`, `history`, `vault`). The published surface drops from
-  6,670 to 2,241 tokens (−66%). Core schemas advertise fewer params, but calls
-  still accept all of them. `apo_admin` is not reachable under `core`, and
-  `call_more` refuses listed tools, so `delete_note` always reaches the host under its
-  own name and its permission prompt applies. The default stays `full`, unchanged. On the
-  agent-success bench (Qwen3.5-35B-A3B, 3 reps), core matched full on pass rate
-  (36/36; lookup 117 vs 116 of 177) with 59% fewer prompt tokens per run. (The bench
-  ran before `delete_note` joined core: +100 tokens, not re-benched.)
-  Design and numbers: [docs/audits/1.0-tool-surface.md](docs/audits/1.0-tool-surface.md).
-
-### Changed (breaking)
-
-- **`patch_note` is strict by default** (D1). A failed op rolls back the call;
-  the rows of ops that had applied say `rolled_back`. Pass `strict=false`
-  (`--no-strict`) for best-effort. Reply shapes: new case
-  `patch_note.rolled_back`; `patch_note.partial` loses `deprecated`.
-- **Blind `write_note` overwrites are refused** (D2): `overwrite_unconfirmed`
-  with `actual_mtime` and the current hashes. Pass `expected_mtime`, a region
-  hash, or `overwrite=true`. Reply shapes: `write_note.blind_overwrite` →
-  `write_note.overwrite_unconfirmed`; new `write_note.overwrite`.
-- **`place` op removed from `patch_note`** (D3). Use `move_note` (in-vault) or
-  `apo_admin invoke import_note` (host or cross-vault copy); a `place` op gets
-  `place_removed`. `patch_note` now requires `path` and `ops`; `archive.eligible`
-  and misfiled-type lint findings suggest `move_note`.
-- **`vault` is read-only** (D4): lint `fix` and the `clone` action move to
-  `apo_admin` `lint_fix` / `vault_clone` (`moved_to_admin` otherwise).
-  `apo_admin delete_note` is removed (10 capabilities); the desk projection
-  no longer teaches it.
-- **Hidden tool aliases removed** (D5): `read`, `search`, `write`, `append`,
-  `patch`, `filter` and `APO_MCP_LIST_ALIASES`. Old names get a `ToolError`
-  naming the `*_note` tool. `check_public_facts` no longer counts aliases.
-- **Reply keys renamed** (D6a): search hits `source` → `path`; backlinks
-  `target` → `path`; `append_note` `anchor` → `heading`; `read_note` `size` →
-  `file_bytes`; lint `total_flaws` → `flaws_total` (the duplicate key is gone).
-  Link-graph edges keep `source`/`target`. Golden shapes regenerated.
-- **Default-valued reply keys omitted** (D6b): `failed: 0`, `partial: false`,
-  `enforcement: "off"`, single-vault `qualified_path`, hit `modified` and
-  `heading_level`, toc `chunk_kind: "section"`.
-- **`isError` on refusals** (D7): `RefusalFlagMiddleware` sets the MCP
-  `isError` flag on any `{ok: false}` reply; the reply is unchanged.
-- **Body-only `replace_text`; strict `history(path=)`** (D8). Unscoped
-  `replace_text` skips frontmatter (`body_only=false` to include it; a
-  frontmatter-only match points at `set_field`). `history(path=)` refuses
-  browse params, and its `source` key is now `mode`.
-- **Old names removed** (D9a): `apo_admin memory_status`, the `memory://vaults`
-  resource, and the dead `apo_engine.cli_apo` dispatcher with its venv `apo`
-  script.
-- **Old environment names removed** (D9b). A still-set `APO_COLLECTION`,
-  `APO_COLLECTION_ROOT`, `APO_OKF_PROFILE`, `APO_MAX_CHARS` or `APO_OVERLAP`
-  stops the engine and the watch wrappers with the new name; `WATCH_INTERVAL`
-  and `WATCH_RECONCILE_INTERVAL` are ignored. `config.env_alias` →
-  `env_renamed`. `deprecations.CODES` is empty at 1.0.
-
-### Changed
-
-- **History sidecars (`<stem>.history.yaml`) are never indexed** (history-sidecar
-  plan, S0a). The default ignore gains `*.history.yaml` at any depth, so the index
-  walk, the watcher, the git catalog and `apo okf` skip them. Indexed, each sidecar
-  was a title-match twin of its note: on the superseded-facts bench they took 67 of
-  160 top-5 slots. `history(path)` will read them (S1). A note named
-  `history.yaml` (no stem dot) is still a note. Plan:
-  [docs/plans/1.0-history-sidecar.md](docs/plans/1.0-history-sidecar.md).
-- **Reindexing a changed note rewrites only the chunks that changed** (audit
-  P2). The index used to delete and reinsert every `chunks`, `vec_chunks` and
-  `chunks_fts` row of a note on any edit, so an append to a long thread note
-  cost O(note size). Apo now matches old and new chunks by
-  `(content_hash, chunk_kind)` (in `ord` order for duplicates). A matched row
-  keeps its id, vector and FTS row; its `ord`, lines, `chunk_hash`, heading and
-  table columns update in place. Only removed chunks are deleted and only new
-  ones inserted. A failed embed still keeps the note's previous chunks. The
-  oversize check also skips the markdown clean for short sections without a
-  table, and a long section's cleaned text is computed once per reindex.
-  Thread-append reindex (synthetic benchmark, embedding excluded): 100 KB
-  15.9 → 5.3 ms, 200 KB 39.7 → 9.5 ms. `chunk_hash` anchors behave as before:
-  a chunk whose lines move gets a new hash. No schema change and no reindex
-  needed.
-
-### Fixed
-
 - **A table edit stripped backslashes from rows it did not touch.** Any table
   op (`update_cell`, `update_row`, `append_row`, `delete_row`, `replace_table`,
   `alter_table_schema`) rewrote `C:\Users\jn` as `C:Usersjn` and `\d+` as `d+`
   in every row, and replied `ok: true`. The parser now unescapes only `\|`, as
   GFM does, and keeps every other backslash literally; writes escape pipes only.
-
 - **Vault writes could create host-tool configuration.** The path guard refused
   only `.git`, `.env*` and `.apo`, so `write_note` could create
   `.claude/settings.json`, `.mcp.json`, `.github/workflows/*.yml` or
   `.pre-commit-config.yaml` inside a vault, which hosts, hooks and git sync then
   run or push. Reads, writes, deletes and the index now refuse every path
   segment that starts with a dot (`bad_path`).
-
-- **`append_note` said a new section went "under" the old one.** Appending
-  text that opens its own heading (`## 2026-12-08 …`) after the last section,
-  by `chunk_hash` or `heading`, put it in the right place but replied
-  `appended 3 line(s) under ## 2026-12-05`. On the long-notes benchmark, agents
-  read that as a nested section and appended again, then tried to clean up the
-  duplicate (append passed 4 of 6, using up to 355k prompt tokens). The detail
-  now says `added section ## 2026-12-08 after ## 2026-12-05 (3 line(s))`, or
-  `… at EOF`. With `position=start` it names the split. Text without a heading
-  at the anchor's level reads as before.
-
-- **`read_note` size hints came after the body.** On a note over 8 KB, the
-  `tip` pointing to `mode=toc` was the last key, after `content`. Hosts cap tool
-  output, so an agent reading a 200 KB thread never saw it: on the long-notes
-  benchmark, 266 of 272 whole-note reads of threads of 25 KB or more were cut,
-  and the hint with them. `tip`, `truncated`, `preview_truncated`,
-  `section_bytes` and the byte count (`size` / `file_bytes`) now come before
-  `content` in path, `heading=`, `ref=` and `chunk_hash` reads. Same keys and
-  values; only the order changed.
-
-- **Search hit previews cut short sections mid-way.** A keyword hit's `content`
-  was a 24-token FTS window. For a 352-byte dated log section that window was
-  about 150 characters and ended in a bare `…`, so the section's last bullet was
-  never shown. On the long-notes benchmark, agents answered "what was decided on
-  <date>" from the fragment and made up a decision (2 of 6 passed at 200 KB). A
-  section whose cleaned text fits within twice `snippet_chars` now comes back
-  whole: up to 480 characters at the default 240. Longer sections are previewed
-  as before. A `snippet_chars` below 240 stays a hard cap. Same reply keys.
-
-- **`patch_table` row edits accept a prior `read_note` as proof.** An agent that
-  read the note and then sent `update_cell` (or `update_row`, `delete_row`) without
-  a hash or `expected_mtime` was refused with `precondition_required` and had to
-  retry. On the agent-success benchmark every table edit spent that extra call
-  (about 9k prompt tokens). If this server read the note and the note's body hasn't
-  changed since, the read now counts as proof the agent saw the current rows. An edit
-  made after the read is still refused, with the row's current cells. The proof
-  is the same process-local read record that `write_note`/`patch_note` already use
-  (5-minute window). On a shared HTTP server, any client's read counts.
-  The `patch_table` ops description now says so. Tool descriptions changed:
-  quit Cursor/Claude fully (Cmd+Q) after upgrading.
-
-- **`graph_neighbors` by note name found nothing.** Like `backlinks` before
-  this release, `graph_neighbors(path="billing-migration")` returned `ok: true`
-  with no edges whenever the links had resolved to a note. It now resolves a
-  name, title or wiki-link as written (`[[name]]`, `[[name|alias]]`) the same
-  way, replies with that note as `path`, and refuses a name two notes share with
-  `error: "ambiguous_target"` and `candidates`. Both tools share one lookup.
-- **A note's title finds it even when no link uses the title.** `backlinks` and
-  `graph_neighbors` fall back to a case-insensitive match on the note's
-  frontmatter `title` when no resolved link carries the name.
-
-- **`backlinks` by note name found nothing.** `backlinks(path="billing-migration")`,
-  a bare name as the tool description invites, returned `ok: true` with no
-  hits whenever the links had resolved to a note: resolved links match only by
-  the target's path. Apo now resolves a name, a title, or a wiki-link as written
-  (`[[name]]`, `[[name|alias]]`) to the note the links point to, and replies with
-  that note as `path` (`target` in 0.45). When the name fits two notes it refuses with
-  `error: "ambiguous_target"` and `candidates`. Found by the agent-success
-  benchmark: the backlinks task took 4–8 calls and now takes 1.
-- **`backlinks` hits carry the linking note's `title`** (from the index; the key is omitted
-  when the note has none), so an agent can name the notes without reading each one.
-  Reply shape: `backlinks[].title` is new; nothing is renamed or removed.
-- **Reindexing one note no longer scans the whole vector index.** sqlite-vec
-  runs `MAX(rowid)` and `DELETE … WHERE rowid IN (…)` on a `vec0` table as full
-  scans, so every watcher reindex cost grew with the total chunk count. A
-  4-chunk note took 2.4 ms to reindex at 100 notes and 48 ms at 10k notes
-  (synthetic benchmark, embedding excluded). Apo now allocates chunk ids from
-  `chunks` and `chunks_fts` and checks `vec_chunks` with `rowid = ?` point
-  probes, still skipping rollback debris. It deletes vector rows one id at a
-  time. The same reindex now takes about 2.4 ms at 10k notes. No schema change
-  and no reindex needed.
 
 ## [0.45.2] — 2026-12-21
 
