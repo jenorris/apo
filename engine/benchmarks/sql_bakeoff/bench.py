@@ -26,6 +26,14 @@ Output, under results/: bench-DATE-LABEL.md (summarize.py tables, gates, compari
 bench-*.json that shares a model and suite.
 
 Offline replay of existing rows (no runner): --results SUITE:reads|writes:PATH (repeatable) with --model ALIAS.
+
+Resume: --resume continues the newest run with the same label (any date): finished rows stay, crash rows are
+dropped and retried, and only the missing repeats run. Without it a rerun with the same label starts clean.
+Crashes (the run did not finish) are counted on their own; a model-server HTTP 4xx is a failed run, not a crash.
+
+Model profiles: models.json next to this file (optional) maps an alias to its settings, for example
+{"threads-llm": {"thinking": false, "effort": ""}}. They set BAKEOFF_THINKING and BAKEOFF_REASONING_EFFORT for
+that model's runs; a variable already set in the environment wins.
 """
 from __future__ import annotations
 
@@ -71,15 +79,45 @@ def label_for(models: list[tuple[str, str]], desc: str, scale: int, tag: str) ->
     return "-".join(parts)
 
 
+PROFILES = HERE / "models.json"
+
+
+def profile_env(model: str) -> dict[str, str]:
+    """BAKEOFF_* settings from models.json for ``model``; variables already in the environment win."""
+    try:
+        prof = (json.loads(PROFILES.read_text(encoding="utf-8")) or {}).get(model) or {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+    env = {}
+    if "thinking" in prof:
+        env["BAKEOFF_THINKING"] = "1" if prof["thinking"] else "0"
+    if prof.get("effort"):
+        env["BAKEOFF_REASONING_EFFORT"] = str(prof["effort"])
+    return {k: v for k, v in env.items() if k not in os.environ}
+
+
+def resume_date(label: str) -> str | None:
+    """Date of the newest bench/DATE-LABEL run directory, for --resume."""
+    dates = sorted(p.name[:10] for p in (RESULTS / "bench").glob(f"*-{label}")
+                   if re.fullmatch(r"\d{4}-\d{2}-\d{2}", p.name[:10]) and p.name[11:] == label)
+    return dates[-1] if dates else None
+
+
 def run_suite(suite: str, kind: str, model: str, url: str, args, out: Path) -> None:
     script = "run.py" if kind == "reads" else "writes.py"
     cmd = [sys.executable, str(HERE / script), "--arms", "v1" if kind == "reads" else "v1all", "--repeat", str(args.repeat), "--jobs", str(args.jobs),
            "--url", url, "--model", model, "--out", str(out)]
     if tasks := (args.tasks if kind == "reads" else args.write_tasks):
         cmd += ["--tasks", tasks]
-    out.unlink(missing_ok=True)  # a rerun with the same label starts clean
-    env = {**os.environ, "BAKEOFF_SUITE": suite, "BAKEOFF_SQL_DESC": args.desc, "BAKEOFF_SCALE": str(args.scale),
+    if args.resume:
+        cmd.append("--resume")
+    else:
+        out.unlink(missing_ok=True)  # a rerun with the same label starts clean
+    prof = profile_env(model)
+    env = {**os.environ, **prof, "BAKEOFF_SUITE": suite, "BAKEOFF_SQL_DESC": args.desc, "BAKEOFF_SCALE": str(args.scale),
            "BAKEOFF_EMBED": args.embed}
+    if prof:
+        print(f"   profile {model}: {' '.join(f'{k}={v}' for k, v in prof.items())}", flush=True)
     print(f"\n== {model} {suite} {kind}: {' '.join(cmd[1:])}", flush=True)
     if args.dry_run:
         print(f"   env BAKEOFF_SUITE={suite} BAKEOFF_SQL_DESC={args.desc} BAKEOFF_SCALE={args.scale} BAKEOFF_EMBED={args.embed}")
@@ -166,13 +204,14 @@ def main() -> int:
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--jobs", type=int, default=1, help="parallel workers per suite (match the model server's -np slots)")
     ap.add_argument("--tasks", default="", help="read task ids (single suite); writes are skipped unless --write-tasks is given")
-    ap.add_argument("--write-tasks", default="", help="write task ids (single suite)")
+    ap.add_argument("--write-tasks", default="", help="write task ids (single suite); reads are skipped unless --tasks is given")
     ap.add_argument("--desc", default="full", help="query description variant (run.py): full|noverify|viewhints|both|viewnames|a+b")
     ap.add_argument("--scale", type=int, default=0, help="BAKEOFF_SCALE filler notes")
     ap.add_argument("--embed", default="fake", choices=["fake", "llamacpp"])
     ap.add_argument("--skip-reads", action="store_true")
     ap.add_argument("--skip-writes", action="store_true")
     ap.add_argument("--tag", default="", help="suffix for the summary file name")
+    ap.add_argument("--resume", action="store_true", help="continue the newest run with this label: keep finished rows, retry crashes")
     ap.add_argument("--enforce", action="store_true", help="gate even an experiment run (variant or scale)")
     ap.add_argument("--report-only", action="store_true", help="always exit 0")
     ap.add_argument("--dry-run", action="store_true")
@@ -186,6 +225,9 @@ def main() -> int:
     models = parse_models(args.model, args.url, args.port)
     today = dt.date.today().isoformat()
     label = label_for(models, args.desc, args.scale, args.tag)
+    if args.resume and not args.results:
+        today = resume_date(label) or today
+        print(f"resume: {RESULTS / 'bench' / f'{today}-{label}'}", flush=True)
     run_dir = RESULTS / "bench" / f"{today}-{label}"
     summary_md, summary_json = RESULTS / f"bench-{today}-{label}.md", RESULTS / f"bench-{today}-{label}.json"
     experiment = args.desc != "full" or args.scale != 0
@@ -207,6 +249,8 @@ def main() -> int:
                     if (kind == "reads" and args.skip_reads) or (kind == "writes" and (args.skip_writes or not HAS_WRITES.get(s, True))):
                         continue
                     if kind == "writes" and args.tasks and not args.write_tasks:
+                        continue
+                    if kind == "reads" and args.write_tasks and not args.tasks:
                         continue
                     out = run_dir / f"{re.sub(r'[^A-Za-z0-9.-]+', '-', model)}-{s}-{kind}.jsonl"
                     files[(model, s, kind)] = out

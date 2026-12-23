@@ -468,12 +468,14 @@ def main() -> int:
     ap.add_argument("--model", default="threads-llm")
     ap.add_argument("--out", default="")
     ap.add_argument("--jobs", type=int, default=1, help="parallel workers (one per model-server slot)")
+    ap.add_argument("--resume", action="store_true", help="keep finished rows in --out, retry crashes, run what is missing")
     args = ap.parse_args()
     if args.worker:
         return worker(args)
     ids = [t for t in args.tasks.split(",") if t] or [t.id for t in WTASKS]
+    import jobs as J
+    jobs = J.plan(args.out, ids, args.arms.split(","), args.repeat, args.resume)
     outf = open(args.out, "a") if args.out else None
-    jobs = [(tid, arm) for _ in range(args.repeat) for tid in ids for arm in args.arms.split(",")]
     lock = threading.Lock()
 
     def one(job):
@@ -482,8 +484,7 @@ def main() -> int:
                             "--url", args.url, "--model", args.model], capture_output=True, text=True)
         line = next((ln[7:] for ln in p.stdout.splitlines() if ln.startswith("RESULT ")), None)
         if line is None:
-            line = json.dumps({"task": tid, "arm": arm, "passed": False, "detail": "worker crashed",
-                               "stderr": p.stderr[-1500:], "calls": [], **R_meta(args)})
+            line = json.dumps(J.no_result_row(tid, arm, p.stderr, R_meta(args)))
         r = json.loads(line)
         with lock:
             print(f"{tid:16s} {arm:4s} {'PASS' if r.get('passed') else 'fail'} calls={len(r.get('calls', []))} "
