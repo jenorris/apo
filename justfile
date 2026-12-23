@@ -62,7 +62,7 @@ cli-test:
 # Lint the engine (ruff, correctness rules in engine/pyproject.toml).
 lint:
     @test -x engine/.venv/bin/ruff || { echo "ruff not installed: add it to the dev extra and run uv sync --extra dev"; exit 1; }
-    cd engine && .venv/bin/ruff check src tests
+    cd engine && .venv/bin/ruff check src tests benchmarks
 
 # Everything CI checks, in one command: tests, CLI tests, lint, public facts,
 # stale vocabulary.

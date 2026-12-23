@@ -27,7 +27,7 @@ SQL = {
     "fm_top_level": f"SELECT title FROM notes WHERE {CH} AND {ST}='alive' ORDER BY json_extract(fm,'$.level') DESC LIMIT 1",
     "fm_count_faction": f"SELECT count(*) FROM notes WHERE {CH} AND json_extract(fm,'$.faction')='[[Red Hand]]'",
     "fm_tag": f"SELECT title FROM notes, json_each(fm,'$.tags') t WHERE {CH} AND t.value='spy'",
-    "fm_avg": f"SELECT avg(json_extract(fm,'$.level')) FROM notes WHERE json_extract(fm,'$.faction')='[[Silver Wake]]'",
+    "fm_avg": "SELECT avg(json_extract(fm,'$.level')) FROM notes WHERE json_extract(fm,'$.faction')='[[Silver Wake]]'",
     "backlinks_gull": "SELECT DISTINCT source FROM links WHERE target='places/The Gull.md'",
     "neighbors_lantern": "SELECT kind, source, target FROM links WHERE (source='places/The Drowned Lantern.md' AND kind='part_of') OR (target='places/The Drowned Lantern.md' AND kind='located_at')",
     "dangling": "SELECT source, target FROM links WHERE status='dangling'",
@@ -138,7 +138,7 @@ async def run(mod, reps: int):
     async with Client(mod.mcp) as client:
         for arm in ("tools", "sql"):
             for t in T.TASKS:
-                lat, calls, chars, ok, sample = [], 0, 0, None, ""
+                lat, calls, chars, sample = [], 0, 0, ""
                 for _ in range(reps):
                     stats = {"calls": 0, "chars": 0, "ms": []}
 
