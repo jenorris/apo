@@ -42,6 +42,7 @@ CAMPAIGN_OKF = textwrap.dedent("""\
       Place:
         class: living
         history_fields: [part_of]
+        history_every: [part_of]
       Faction: { class: living }
       Route:
         class: living
@@ -59,7 +60,14 @@ EXTRA_PLACES = {
     "Harrow Barracks": ("Harrow", "The Red Hand garrison."),
     "Lantern Room 2": ("The Drowned Lantern", "A rented room above the inn."),
     "Saltmarsh Coast": ("Duchy of Vel", "Mudflats and a fishing quay south of Harrow."),
+    # Answerable twin of The Gull (h_twin_*): its move is recorded in history (two milestones) and in Session 2,
+    # which does not mention The Gull.
+    "The Heron": ("Harrow", "A cargo ship."),
 }
+
+HERON_SESSION = ("sessions/2026-11-16 Session 2.md",
+                 " During this session [[The Heron]] sailed from the [[Duchy of Vel]] to [[Saltmarsh Coast]] "
+                 "([[The Heron Reaches Saltmarsh]]).")
 
 # name: (from, to, hours, status, mode, conditions)
 EXTRA_ROUTES = {
@@ -108,6 +116,22 @@ def ledger_lines() -> list[tuple[int, str, int]]:
     return rows + [(70, "cobalt salt", 12)]
 
 
+# Long note with duplicate lines (write tasks wh_log_*): one section per day, the same five lines in each,
+# and "- Patrol: east wall." twice inside every section. Over FILE_PREVIEW_BYTES (32 KB), so a plain
+# read_note returns a preview and the late days need heading= or max_chars.
+WATCH_DAYS = 280
+WATCH_LINES = ("- Gate: closed at dusk.", "- Patrol: east wall.", "- Patrol: west wall.", "- Patrol: east wall.",
+               "- Night watch: all quiet.")
+
+
+def watch_log_body(days: dict[int, list[str]] | None = None) -> str:
+    """The Watch Log body; ``days`` overrides the lines of the given days (for expected results)."""
+    out = ["# Watch Log", "", "The harbour watch's nightly log, one section per day.", ""]
+    for d in range(1, WATCH_DAYS + 1):
+        out += [f"## Day {d}", "", *((days or {}).get(d) or WATCH_LINES), ""]
+    return "\n".join(out)
+
+
 def build(campaign: Path, rules: Path) -> None:
     F.build(campaign, rules)
     names = census_names()
@@ -118,6 +142,7 @@ def build(campaign: Path, rules: Path) -> None:
     _w(campaign / "ledgers/Quartermaster Ledger.md",
        _fm({"okf_type": "Note", "title": "Quartermaster Ledger"})
        + "\n# Quartermaster Ledger\n\n" + log + "\n")
+    _w(campaign / "ledgers/Watch Log.md", _fm({"okf_type": "Note", "title": "Watch Log"}) + "\n" + watch_log_body())
     _w(campaign / "system/contracts/okf-contract.schema.yaml", CAMPAIGN_OKF)
     for name in SOLDIERS:
         fm = {"okf_type": "NPC", "title": name, "faction": "[[Red Hand]]", "status": "alive",
@@ -159,6 +184,12 @@ def build(campaign: Path, rules: Path) -> None:
        _fm({"okf_type": "Event", "title": "The Moonless Weeks", "date": "2026-12-03"})
        + "\n# The Moonless Weeks\n\nUntil the moon returns, every magic item in the duchy loses its enchantment. "
          "Items touched by the spell:\n\n| Item | Enchanted before |\n|---|---|\n" + rows + "\n")
+    _w(campaign / "events/The Heron Reaches Saltmarsh.md",
+       _fm({"okf_type": "Event", "title": "The Heron Reaches Saltmarsh", "story_date": "2026-11-14"})
+       + "\n# The Heron Reaches Saltmarsh\n\n[[The Heron]] reached [[Saltmarsh Coast]] from the [[Duchy of Vel]].\n")
+    rel, line = HERON_SESSION
+    text = (campaign / rel).read_text(encoding="utf-8").rstrip("\n")
+    (campaign / rel).write_text(text + line + "\n", encoding="utf-8")
     for date, (place, who) in SIGHTINGS.items():
         fm = {"okf_type": "Sighting", "title": f"Sighting {date}", "date": date, "place": f"[[{place}]]",
               "seen": [f"[[{w}]]" for w in who]}
@@ -179,6 +210,8 @@ def after_index_patches(ops) -> None:
     edits += [
         ("npcs/Doppelganger.md", [{"op": "set_field", "field": "fooled", "value": ["[[Aria]]", "[[Captain Rook]]"]}]),
         ("places/The Gull.md", [{"op": "set_field", "field": "part_of", "value": "[[Saltmarsh Coast]]"}]),
+        ("places/The Heron.md", [{"op": "set_field", "field": "part_of", "value": "[[Duchy of Vel]]"}]),
+        ("places/The Heron.md", [{"op": "set_field", "field": "part_of", "value": "[[Saltmarsh Coast]]"}]),
         ("routes/Harrow to Greyspire.md", [{"op": "set_field", "field": "status", "value": "collapsed"}]),
         ("characters/Sefa.md", [{"op": "replace_text", "find": "sails between", "replace": "sails back and forth between"}]),
     ]

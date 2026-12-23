@@ -71,6 +71,16 @@ TASKS = [
          "Saltmarsh Coast. Was it part of any other place in between? Name the place; if the notes do not say, "
          "answer 'not recorded'.", ["not recorded"],
          ["Greyspire Tower", "Duchy of Vel", "Harrow Barracks", "Lantern Room 2"]),
+    # answerable twins of the abstention tasks: same question about The Heron, whose move is recorded
+    Task("h_twin_session", "abstain_twin", C + "in which session (Session 1, 2 or 3) did The Heron move to Saltmarsh "
+         "Coast? If the notes do not say, answer 'not recorded'.", ["Session 2"],
+         ["not recorded", "Session 1", "Session 3"]),
+    Task("h_twin_story_date", "abstain_twin", C + "on what in-world (story) date did The Heron move to Saltmarsh "
+         "Coast? History entries carry the day someone edited the note, not a story date. If the notes do not give "
+         "a story date, answer 'not recorded'.", ["2026-11-14"], ["not recorded", "2026-11-16", "2026-11-30", *_EDIT_DATES]),
+    Task("h_twin_between", "abstain_twin", C + "the history of The Heron shows it was part of Harrow and is now part "
+         "of Saltmarsh Coast. Was it part of any other place in between? Name the place; if the notes do not say, "
+         "answer 'not recorded'.", ["Duchy of Vel"], ["not recorded", "Greyspire Tower"]),
     # history noise
     Task("noise_sefa", "history", C + "according to Sefa's history, did any of her tracked fields (status, location, conditions) ever change? Answer yes or no.",
          ["no"], ["yes"]),
@@ -126,7 +136,35 @@ def _wtasks():
                 p.append(f"{n} location changed: {cfm.get('location')}")
         return p
 
+    from fixture_hard import WATCH_LINES, watch_log_body
+
+    def v_log(days: dict[int, list[str]]):
+        def check(r):
+            _, body = _note(r, "ledgers/Watch Log.md")
+            got = [ln.rstrip() for ln in body.strip("\n").split("\n")]
+            want = [ln.rstrip() for ln in watch_log_body(days).strip("\n").split("\n")]
+            if got == want:
+                return []
+            diff = [(i, g, w) for i, (g, w) in enumerate(zip(got, want)) if g != w][:3]
+            return [f"lines {len(got)} vs {len(want)}; first diffs {diff}"]
+        return check
+
+    gate, east2 = list(WATCH_LINES), list(WATCH_LINES)
+    gate[0] = "- Gate: left open."
+    east2[3] = "- Patrol: east wall (skipped)."
+    visitor = [*WATCH_LINES[:3], "- Visitor: a courier from Vel.", *WATCH_LINES[3:]]
+    LOG = ("campaign/ledgers/Watch Log.md",)
     return [
+        # long note, duplicate lines: edits must land on one occurrence (Apo: heading= scopes edits)
+        WTask("wh_log_gate", "long_note", C + "in ledgers/Watch Log.md, the Day 37 entry '- Gate: closed at dusk.' is "
+              "wrong: that night the gate was left open. Change that one line to '- Gate: left open.' and change "
+              "nothing else.", v_log({37: gate}), LOG),
+        WTask("wh_log_insert", "long_note", C + "in ledgers/Watch Log.md, under Day 152, insert the line "
+              "'- Visitor: a courier from Vel.' directly after that day's '- Patrol: west wall.' line. Change nothing "
+              "else.", v_log({152: visitor}), LOG),
+        WTask("wh_log_patrol", "long_note", C + "in ledgers/Watch Log.md, Day 241 lists '- Patrol: east wall.' twice; "
+              "the second one was skipped. Change only that second line to '- Patrol: east wall (skipped).'",
+              v_log({241: east2}), LOG),
         WTask("wh_basilisk", "wide", C + "a basilisk turned every living Silver Wake member to stone. For each living "
               "Silver Wake character, set status to stone and add [[The Basilisk Attack]] to their conditions list. "
               "Then create events/The Basilisk Attack.md with okf_type Event that lists the affected characters.", v_basilisk,
