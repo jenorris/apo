@@ -46,7 +46,7 @@ Fill `remote` / `host` for *this* vault. Keep `never_commit` aligned with the va
 3. Apo MCP writes update files on disk; with `sync.enabled`, the watcher debounces commit+push. Prefer MCP `git_sync` for status / force run / rebase / clear_block.
 4. Tool-triggered `git_sync` `action=run` should pass an agent `message` (subject). Empty message / auto commits use `sync.commit_message_template` with `{iso_local}` → `YYYY-MM-DD HH:MM <tz>` (local zone, or `APO_TIMEZONE`), plus path tokens `{path_count}`, `{top_folders}` / `{paths_summary}`. A capped `Paths:` body trailer is always attached.
 5. When binaries are stored: use Git LFS if `lfs.enabled`; keep `.sha256` digest sidecars in **plain** git (not LFS pointers only).
-6. After a bare-metal restore: clone → point `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` (or legacy `APO_VAULTS` / `APO_NOTES_ROOT`) at the checkout → `just index --vault <id>` (or equivalent). Do not copy old `index.db` from backups unless debugging.
+6. After a bare-metal restore: clone → point `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` (or `APO_VAULTS`, or legacy `APO_NOTES_ROOT`) at the checkout → `just index --vault <id>` (or equivalent). Do not copy old `index.db` from backups unless debugging.
 7. **History:** recent changes: `query` with `SELECT path, modified FROM notes ORDER BY modified DESC`; what a living note said before: the `milestones` view. **File-level** `git log` commits: `git log` in the vault, or `apo-local history --path <note>` with this contract active (YAML + `.git`).
 8. **`ref=` catalog (read-only):** `read_note(path, ref=)`, `search_notes(…, ref=)` and `apo-local filter --ref` project notes from a reachable git tip at the **vault registry root** (`git -C <vault.root>`). Catalog is frontmatter/YAML; search is FTS-only (no embeddings / no `chunk_hash`). Writes never take `ref=`.
 
@@ -110,7 +110,7 @@ APO_GIT_SYNC_ON_BLOCK_ARGV='["osascript", "-e", "display notification (system at
 
 There is no shell, so `$VAR` inside the array is not expanded. Read the variables from the program itself, as above, or make the array `["sh", "-c", "…"]`.
 
-The vault contract's `sync.on_block_command` is **ignored** (deprecated): a contract is vault data, and vault data must not choose a command for the host to run. If it is still set, sync warns once and runs nothing. Move the command to `APO_GIT_SYNC_ON_BLOCK_ARGV` and delete the key.
+The vault contract's `sync.on_block_command` is **not read** (removed in 1.0, D23; ignored with a warning on 0.45): a contract is vault data, and vault data must not choose a command for the host to run. Contract lint reports a leftover key as unknown. Move the command to `APO_GIT_SYNC_ON_BLOCK_ARGV` and delete the key.
 
 ## Suggested `.gitignore` floor
 

@@ -254,7 +254,7 @@ REGISTRY_WAKE_NAME = "wake-registry"
 
 
 def touch_registry_wake() -> None:
-    """Nudge the watcher to re-read APO_VAULTS_ROOT / APO_VAULT_PATHS / legacy APO_VAULTS."""
+    """Nudge the watcher to re-read APO_VAULTS_ROOT / APO_VAULT_PATHS / APO_VAULTS."""
     try:
         DEFERRED_DIR.mkdir(parents=True, exist_ok=True)
         (DEFERRED_DIR / REGISTRY_WAKE_NAME).touch()

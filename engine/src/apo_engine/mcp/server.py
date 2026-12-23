@@ -137,7 +137,7 @@ def _load_deferred(collection: str) -> set[str]:
 
 def _load_vaults() -> None:
     """(Re)build the vault registry from the discovery env (APO_VAULTS_ROOT /
-    APO_VAULT_PATHS, legacy APO_VAULTS, or single-root env).
+    APO_VAULT_PATHS, APO_VAULTS, or single-root env).
 
     Each vault has its own NOTES_ROOT, INDEX_PATH, and deferred COLLECTION.
     Tool calls pass ``vault=`` (name); empty uses DEFAULT_VAULT.
@@ -823,11 +823,6 @@ async def search_notes(
             ),
         ),
     ] = "",
-    expand: Annotated[
-        bool,
-        Field(description="RRF-fuse lex+vec sub-queries (+ LLM hyde if APO_QUERY_EXPAND=1). No ref="),
-    ] = False,
-    intent: Annotated[str, Field(description="Disambiguation context for expand=")] = "",
     explain: Annotated[
         bool,
         Field(
@@ -854,8 +849,6 @@ async def search_notes(
         offset=offset,
         exclude=exclude,
         ref=ref,
-        expand=expand,
-        intent=intent,
         explain=explain,
     )
     if isinstance(out, dict) and isinstance(out.get("results"), list) and not explain:

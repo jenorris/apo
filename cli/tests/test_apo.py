@@ -256,7 +256,7 @@ class EngineFileTest(unittest.TestCase):
                 A.engine_file_for_dir(self.deep)
             self.assertIn("engine.json", str(cm.exception))
 
-    def test_file_sets_url_and_exports_it_for_apo_remote(self):
+    def test_file_sets_url_and_exports_it_for_forwarded_calls(self):
         self.write('{"mcp_url": "http://127.0.0.1:8890/mcp"}')
         source = A.use_engine_for_dir(self.deep)
         self.assertTrue(source.endswith(A.ENGINE_FILE))
@@ -285,19 +285,19 @@ class ForwardRemoteTest(unittest.TestCase):
     def test_call_is_forwarded_with_deprecation(self):
         import contextlib
         import io
-        old = A.APO_BIN
-        A.APO_BIN = "/nonexistent/apo-remote-for-test"
+        old = A.ENGINE_BIN
+        A.ENGINE_BIN = "/nonexistent/apo-engine-for-test"
         err = io.StringIO()
         try:
             with contextlib.redirect_stderr(err):
                 rc = A.main(["call", "vault", "--args", "{}"])
         finally:
-            A.APO_BIN = old
+            A.ENGINE_BIN = old
         self.assertEqual(rc, 127)
         self.assertIn("use `apo-engine call`", err.getvalue())
 
-    def test_remote_bin_is_never_apo_itself(self):
-        self.assertNotEqual(os.path.basename(A.APO_BIN), "apo")
+    def test_forward_target_is_never_apo_itself(self):
+        self.assertNotEqual(os.path.basename(A.ENGINE_BIN), "apo")
 
 
 class DiffTest(unittest.TestCase):
@@ -826,25 +826,23 @@ class ComputedFieldsTest(unittest.TestCase):
 
 
 class TransportTest(unittest.TestCase):
-    def test_http_used_when_apo_remote_is_missing(self):
-        orig_bin, orig_http = A.APO_BIN, A._http_tool_text
-        A.APO_BIN = "/nonexistent/apo-remote"
+    def test_calls_go_over_http(self):
+        orig_http = A._http_tool_text
         A._http_tool_text = lambda tool, args: json.dumps({"ok": True, "via": "http", "tool": tool})
         try:
             self.assertEqual(A.apo_call("read_note", {"path": "x"})["via"], "http")
         finally:
-            A.APO_BIN, A._http_tool_text = orig_bin, orig_http
+            A._http_tool_text = orig_http
 
     def test_text_error_over_http_is_an_apo_error(self):
-        orig_bin, orig_http = A.APO_BIN, A._http_tool_text
-        A.APO_BIN = "/nonexistent/apo-remote"
+        orig_http = A._http_tool_text
         A._http_tool_text = lambda tool, args: "read_note does not accept argument 'x'"
         try:
             with self.assertRaises(A.ApoError) as e:
                 A.apo_call("read_note", {"x": 1})
             self.assertIn("does not accept", str(e.exception))
         finally:
-            A.APO_BIN, A._http_tool_text = orig_bin, orig_http
+            A._http_tool_text = orig_http
 
 
 class FormatTypesTest(unittest.TestCase):

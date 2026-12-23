@@ -32,7 +32,6 @@ class VaultRegistryTests(unittest.TestCase):
         # vaults._FALLBACK_ID_STORE into a per-test tmp dir; just clear the
         # in-process memo cache so each test re-derives from a clean slate.
         vaults._vault_id_cache.clear()
-        vaults._APO_VAULTS_WARNED = False
 
     def tearDown(self):
         vaults._vault_id_cache.clear()

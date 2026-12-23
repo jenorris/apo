@@ -21,8 +21,8 @@ Every write reads the note first, passes its etag as if_match (so a
 concurrent edit fails instead of being clobbered), reads it again, and returns
 the actual body diff, or says plainly that nothing changed.
 
-Talks to the running apo-engine MCP server through the Go client
-(`apo-remote call <tool>`, built by `just client-install`). Stdlib only.
+Talks to the running apo-engine MCP server over HTTP ($APO_MCP_URL, or the
+vault's .apo/engine.json, else the default). Stdlib only.
 
 Naming: `apo` = this vault CLI; `apo-engine` = admin/index ops plus raw MCP
 access (`apo-engine call|tools`); `apo-local` / `apo-mcp` unchanged.
@@ -35,13 +35,11 @@ import json
 import os
 import posixpath
 import re
-import shutil
-import subprocess
 import sys
 from dataclasses import dataclass, field
 
-# Never "apo": that is this program, and calling it would recurse.
-APO_BIN = os.environ.get("APO_REMOTE_BIN", "apo-remote")
+# `apo call|tools` forward here (deprecated). Never "apo": that would recurse.
+ENGINE_BIN = "apo-engine"
 DIFF_MAX_CHARS = 4000
 VERSION = "1.0.0.dev0"
 REMOTE_VERBS = ("call", "tools")
@@ -138,8 +136,8 @@ def engine_file_for_dir(cwd: str) -> tuple[str, str] | None:
 def use_engine_for_dir(cwd: str) -> str:
     """Pick the engine: $APO_MCP_URL, else the vault's .apo/engine.json, else the default.
 
-    The choice is exported as $APO_MCP_URL so apo-remote, which apo_call runs
-    when installed, talks to the same engine. Returns where the URL came from.
+    The choice is exported as $APO_MCP_URL so a forwarded `apo-engine call|tools`
+    talks to the same engine. Returns where the URL came from.
     """
     global _MCP_URL
     if os.environ.get("APO_MCP_URL"):
@@ -176,7 +174,7 @@ def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | N
 
 
 def _http_tool_text(tool: str, args: dict) -> str:
-    """The text a tools/call returns, over HTTP, when apo-remote isn't installed."""
+    """The text a tools/call returns, over HTTP."""
     import urllib.error
 
     try:
@@ -199,20 +197,8 @@ def _http_tool_text(tool: str, args: dict) -> str:
 
 
 def apo_call(tool: str, args: dict) -> dict:
-    """Call an engine tool: through apo-remote when installed, else over HTTP directly."""
-    if shutil.which(APO_BIN):
-        try:
-            proc = subprocess.run(
-                [APO_BIN, "call", tool, "--args", json.dumps(args)],
-                capture_output=True, text=True, timeout=120,
-            )
-        except subprocess.TimeoutExpired as e:
-            raise ApoError(f"apo {tool} timed out") from e
-        out = proc.stdout.strip()
-        if proc.returncode != 0 and not out:
-            raise ApoError(f"apo {tool} failed: {proc.stderr.strip()[:500]}")
-    else:
-        out = _http_tool_text(tool, args).strip()
+    """Call an engine tool over HTTP."""
+    out = _http_tool_text(tool, args).strip()
     try:
         data = json.loads(out)
     except json.JSONDecodeError as e:
@@ -1279,9 +1265,9 @@ def forward_remote(argv: list[str]) -> int:
     """`apo call|tools` moved to `apo-engine call|tools`; keep old callers working."""
     print(f"apo: `apo {argv[0]}` is deprecated, use `apo-engine {argv[0]}`", file=sys.stderr)
     try:
-        os.execvp(APO_BIN, [APO_BIN, *argv])
+        os.execvp(ENGINE_BIN, [ENGINE_BIN, *argv])
     except FileNotFoundError:
-        print(f"apo: {APO_BIN} not found — build it with `just client-install` in the Apo repo", file=sys.stderr)
+        print(f"apo: {ENGINE_BIN} not found — run `just setup` in the Apo repo", file=sys.stderr)
         return 127
     return 0  # pragma: no cover
 

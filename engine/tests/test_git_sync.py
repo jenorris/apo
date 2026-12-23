@@ -273,13 +273,9 @@ class GitSyncRepoTest(_VaultRepoCase):
         self.assertIn("renamed \u2014 note.md", paths)
         self.assertNotIn("note.md", paths)
 
-    def test_on_block_command_fires_once_per_block_episode(self):
+    def test_block_hook_fires_once_per_block_episode(self):
         sentinel = self.tmp / "notified.log"
-        _write_contract(
-            self.vault,
-            enabled=True,
-            extra=f"  on_block_command: 'printf \"%s\\n\" \"$APO_SYNC_ERROR\" >> {sentinel}'\n",
-        )
+        _write_contract(self.vault, enabled=True)
 
         argv = json.dumps(
             [sys.executable, "-c", "import os,pathlib; pathlib.Path(os.environ['OUT']).write_text(os.environ['APO_SYNC_ERROR'])"]
@@ -306,8 +302,7 @@ class GitSyncRepoTest(_VaultRepoCase):
             enabled=True,
             extra=f"  on_block_command: 'touch {sentinel}'\n",
         )
-        with self.assertWarns(DeprecationWarning):
-            git_sync._block(self.vault, "boom")
+        git_sync._block(self.vault, "boom")
         self.assertFalse(sentinel.exists())
 
     def test_malformed_host_argv_is_ignored(self):
@@ -326,9 +321,11 @@ class GitSyncRepoTest(_VaultRepoCase):
         self.assertFalse(sentinel.exists())
         self.assertFalse(run.call_args.kwargs["shell"])
 
-    def test_block_survives_failing_on_block_command(self):
-        _write_contract(self.vault, enabled=True, extra="  on_block_command: 'exit 7'\n")
-        st = git_sync._block(self.vault, "boom")
+    def test_block_survives_failing_block_hook(self):
+        _write_contract(self.vault, enabled=True)
+        argv = json.dumps([sys.executable, "-c", "raise SystemExit(7)"])
+        with unittest.mock.patch.dict(os.environ, {"APO_GIT_SYNC_ON_BLOCK_ARGV": argv}):
+            st = git_sync._block(self.vault, "boom")
         self.assertEqual(st["state"], "blocked")
         self.assertTrue(git_sync.is_blocked(self.vault))
 
@@ -561,14 +558,12 @@ class GitSyncOfflineTest(_VaultRepoCase):
 
     def test_push_to_dead_remote_goes_offline_not_blocked(self):
         sentinel = self.tmp / "notified.log"
-        _write_contract(
-            self.vault,
-            enabled=True,
-            extra=f"  on_block_command: 'echo x >> {sentinel}'\n",
-        )
+        _write_contract(self.vault, enabled=True)
         self._go_offline()
         (self.vault / "note.md").write_text("# N\n\noffline 1\n", encoding="utf-8")
-        out = git_sync.commit_and_push(self.vault)
+        argv = json.dumps([sys.executable, "-c", f"open({str(sentinel)!r}, 'a').write('x')"])
+        with unittest.mock.patch.dict(os.environ, {"APO_GIT_SYNC_ON_BLOCK_ARGV": argv}):
+            out = git_sync.commit_and_push(self.vault)
         self.assertFalse(out["ok"], msg=out)
         self.assertEqual(out["error"], "offline")
 
@@ -580,7 +575,7 @@ class GitSyncOfflineTest(_VaultRepoCase):
         self.assertTrue(st["offline_since"])
         self.assertTrue(st["next_retry_at"])
         self.assertIsNone(st["blocked_at"])
-        # Offline is not a block → no on_block_command alert.
+        # Offline is not a block → no block-hook alert.
         self.assertFalse(sentinel.exists())
 
         status = git_sync.run_action(self.vault, "status")
@@ -769,14 +764,7 @@ class GitSyncReadOnlyVaultTest(unittest.TestCase):
             encoding="utf-8",
         )
         self.sentinel = self.tmp / "notified.log"
-        _write_contract(
-            self.vault,
-            enabled=True,
-            extra=(
-                "  on_block_command: 'printf \"%s\\n\" \"$APO_SYNC_ERROR\" "
-                f">> {self.sentinel}'\n"
-            ),
-        )
+        _write_contract(self.vault, enabled=True)
         self.vaults_file = self.tmp / "vaults.json"
         self.vaults_file.write_text(
             json.dumps(

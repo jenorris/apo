@@ -151,38 +151,25 @@ class RetrievalGapsTest(unittest.TestCase):
         paths = [e["from"] for e in out["edges"]]
         self.assertIn("areas/threads/linker-note.md", paths)
 
-    def test_search_expanded_applies_slug_boost(self):
-        with mock.patch.object(
-            retrieval,
-            "expand_query",
-            return_value=[{"type": "lex", "query": "ops 713 directory billing scim"}],
-        ):
-            out = ops.search(
-                "ops 713 directory billing scim",
-                folder="areas/threads",
-                expand=True,
-                hybrid=False,
-                limit=5,
-            )
+    def test_search_applies_slug_boost(self):
+        out = ops.search(
+            "ops 713 directory billing scim",
+            folder="areas/threads",
+            hybrid=False,
+            limit=5,
+        )
         self.assertTrue(out["ok"])
         tops = [r["path"] for r in out["results"]]
         self.assertEqual(tops[0], "areas/threads/ops-713-directory-billing-scim.md")
 
-    def test_search_expanded_threads_exclude_glob(self):
-        """expand=true must honor exclude= on lex/vec sub-queries, not post-filter only."""
-        with mock.patch.object(
-            retrieval,
-            "expand_query",
-            return_value=[{"type": "lex", "query": "ops 713 directory billing scim"}],
-        ):
-            out = ops.search(
-                "ops 713 directory billing scim",
-                folder="areas/threads",
-                expand=True,
-                hybrid=False,
-                limit=5,
-                exclude=["**/apo-qmd-retrieval-pilot.md"],
-            )
+    def test_search_threads_exclude_glob(self):
+        out = ops.search(
+            "ops 713 directory billing scim",
+            folder="areas/threads",
+            hybrid=False,
+            limit=5,
+            exclude=["**/apo-qmd-retrieval-pilot.md"],
+        )
         self.assertTrue(out["ok"])
         tops = [r["path"] for r in out["results"]]
         self.assertNotIn("areas/threads/apo-qmd-retrieval-pilot.md", tops)

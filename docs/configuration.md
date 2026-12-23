@@ -43,14 +43,9 @@ Tuning: [index-concurrency.md](index-concurrency.md).
 | Var | Default | Meaning |
 |-----|---------|---------|
 | `APO_TOOL_METRICS` | `1` | Record MCP tool-use events in `~/.apo/metrics.sqlite` (SQLite, WAL) (`0`/`false`/`no`/`off` disables) |
-| `APO_SEARCH_EXCLUDE` | (empty) | **Deprecated** desk-wide fallback when a vault has no search-contract; prefer `system/contracts/search-contract.schema.yaml` |
 | `APO_RERANK` | `0` | Opt-in local cross-encoder reranker (`pip install -e '.[rerank]'`) |
 | `APO_RERANK_MODEL` | `Xenova/ms-marco-MiniLM-L-6-v2` | fastembed cross-encoder id |
 | `APO_RERANK_POOL` | `24` | Fused candidates rescored before the cut to `k` |
-| `APO_QUERY_EXPAND` | `0` | Opt-in typed lex/vec/hyde query expansion (adds an Ollama call) — `search_notes(expand=true)`. One-time model setup: `just setup-query-expand-model` ([models/qmd-query-expansion.md](models/qmd-query-expansion.md)) |
-| `APO_QUERY_EXPAND_MODEL` | `apo-query-expand` | Ollama model for expansion — qmd's own fine-tuned model, see above |
-| `APO_QUERY_EXPAND_TIMEOUT` | `20` | Seconds — covers a cold model load, not just inference |
-| `APO_QUERY_EXPAND_KEEP_ALIVE` | `5m` | Per-request Ollama `keep_alive` for the expansion call only |
 | `APO_MCP_TRANSPORT` | `stdio` | `http` runs a shared server (`just mcp-http`) instead of one subprocess per client — see [transport.md](transport.md) |
 | `APO_MCP_HOST` / `APO_MCP_PORT` | `127.0.0.1` / `8878` | HTTP transport bind address |
 | `APO_MCP_ALLOWED_HOSTS` / `APO_MCP_ALLOWED_ORIGINS` | (empty) | Comma-separated additions to the loopback allowlist (HTTP transport) |

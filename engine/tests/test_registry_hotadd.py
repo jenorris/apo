@@ -56,7 +56,6 @@ class RegistryHotAddTest(unittest.TestCase):
         self.deferred_dir.mkdir()
         deferred.DEFERRED_DIR = self.deferred_dir
         vaults._vault_id_cache.clear()
-        vaults._APO_VAULTS_WARNED = False
 
     def _write_reg(self, roots: list[tuple[str, Path]]) -> None:
         vaults_map = {

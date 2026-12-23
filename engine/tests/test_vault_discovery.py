@@ -39,7 +39,6 @@ class DiscoveryRegistryTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         vaults._vault_id_cache.clear()
-        vaults._APO_VAULTS_WARNED = False
 
     def tearDown(self):
         vaults._vault_id_cache.clear()
@@ -115,7 +114,7 @@ class DiscoveryRegistryTests(unittest.TestCase):
         self.assertEqual(default, "alpha")
         self.assertEqual(set(bindings), {"alpha", "beta"})
 
-    def test_apo_vaults_shim_ignores_json_keys(self):
+    def test_apo_vaults_registry_ignores_collection_key(self):
         meta = self.root / "Meta"
         meta.mkdir()
         _write_usage(meta, "alice")

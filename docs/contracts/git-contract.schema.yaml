@@ -35,7 +35,7 @@ sync:
   auto_push: true
   # The hook that runs when sync enters `blocked` is host config, not contract:
   # set APO_GIT_SYNC_ON_BLOCK_ARGV in the watcher's environment (docs/contracts/git.md
-  # § Block hook). The old `on_block_command` key here is ignored.
+  # § Block hook). The old `on_block_command` key is not read; lint reports it as unknown.
 restore:
   owner: "alice"
   drill: "clone remote → point APO_VAULTS_ROOT / APO_VAULT_PATHS at the checkout → just index --vault <id>"

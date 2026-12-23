@@ -2,7 +2,8 @@
 
 A small, vault-scoped prose toolset over a running apo-engine, for people at a
 shell and for small local models in an agent harness. One stdlib Python file;
-it reaches the engine through the Go client `apo-remote` (`just client-install`).
+it reaches the engine over HTTP (`$APO_MCP_URL`, a vault's `.apo/engine.json`, else
+`http://127.0.0.1:8878/mcp`).
 
 | command | backed by | does |
 |---|---|---|
@@ -68,8 +69,8 @@ cd ~/ComfyUI/models && apo vault
 # comfyui  /home/…/models  (from current directory)  engine http://127.0.0.1:8890/mcp (from …/.apo/engine.json)
 ```
 
-The choice is exported as `$APO_MCP_URL`, so `apo-remote` talks to the same
-engine. `apo mcp` does not look for the file: set `$APO_MCP_URL` for it.
+The choice is exported as `$APO_MCP_URL`, so a forwarded `apo-engine call` talks
+to the same engine. `apo mcp` does not look for the file: set `$APO_MCP_URL` for it.
 
 ## For agents: `apo mcp`
 
@@ -112,9 +113,8 @@ rename-across-3-notes + add-a-summary task:
 
 ## Compatibility
 
-`apo call` / `apo tools` (the old Go client's commands under this name) still
-forward to `apo-remote`, with a deprecation notice on stderr. Use `apo-engine
-call|tools`.
+`apo call` / `apo tools` still forward to `apo-engine call|tools`, with a
+deprecation notice on stderr. Use `apo-engine call|tools`.
 
 ## Tests
 

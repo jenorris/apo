@@ -497,16 +497,12 @@ def format_git_safety_lines(name: str, git: dict[str, Any]) -> list[str]:
     """Lines for apo-desk Git safety section from git-contract (deterministic)."""
     lines: list[str] = []
     never_commit = _str_list(git.get("never_commit"))
-    sync = git.get("sync") if isinstance(git.get("sync"), dict) else {}
-    on_block = str(sync.get("on_block_command") or "").strip()
     restore = git.get("restore") if isinstance(git.get("restore"), dict) else {}
     owner = str(restore.get("owner") or "").strip()
     drill = str(restore.get("drill") or "").strip()
     bits: list[str] = []
     if never_commit:
         bits.append("never_commit=" + ", ".join(f"`{g}`" for g in never_commit))
-    if on_block:
-        bits.append(f"on_block=`{on_block}`")
     if owner or drill:
         bits.append(f"restore={owner or '—'}" + (f" ({drill})" if drill else ""))
     if bits:

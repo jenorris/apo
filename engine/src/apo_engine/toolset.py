@@ -29,7 +29,7 @@ MORE_TOOL = "more_tools"
 CALL_TOOL = "call_more"
 
 CORE_HIDDEN_PARAMS: dict[str, tuple[str, ...]] = {
-    "search_notes": ("folders", "vaults", "offset", "exclude", "ref", "expand", "intent", "explain", "snippet_chars"),
+    "search_notes": ("folders", "vaults", "offset", "exclude", "ref", "explain", "snippet_chars"),
     "read_note": ("raw", "force", "fields", "sibling", "siblings", "lint", "ref", "format", "start_line", "end_line"),
 }
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import re
 from datetime import tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -283,16 +282,6 @@ EMBED_CONCURRENCY: int = int(os.environ.get("APO_EMBED_CONCURRENCY", "2"))
 # can't see cheaply, such as a single vault's own contract file being edited in place.
 BINDINGS_CACHE_TTL: float = float(os.environ.get("APO_BINDINGS_CACHE_TTL", "15"))
 
-# Default exclude globs for *unscoped* searches when the vault has no
-# search-contract.schema.yaml (legacy desk-wide fallback — prefer vault-side
-# ``system/contracts/search-contract.schema.yaml`` per vault).
-# Space/comma separated. Session logs and archives crowd out canonical notes in
-# recall — measured +8pts hit@5 on a noisy PARA vault with:
-#   default_exclude: [inbox/daily/*, archives/*]
-SEARCH_EXCLUDE_DEFAULT: list[str] = [
-    g for g in re.split(r"[,\s]+", os.environ.get("APO_SEARCH_EXCLUDE", "").strip()) if g
-]
-
 # Optional local cross-encoder reranker over fused hybrid candidates (opt-in).
 # Requires the `rerank` extra (fastembed ONNX). First use downloads the model
 # to the local HF cache; scoring is CPU-only and never leaves the machine.
@@ -300,28 +289,6 @@ RERANK: bool = env_bool("APO_RERANK", False)
 RERANK_MODEL: str = os.environ.get("APO_RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
 # Fused candidates scored by the reranker before cutting to k.
 RERANK_POOL: int = int(os.environ.get("APO_RERANK_POOL", "24"))
-
-# Typed query expansion (lex/vec/hyde sub-queries, RRF-fused — adapted from qmd,
-# github.com/tobi/qmd) over a local Ollama chat model. Opt-in: an extra LLM call in
-# the search path. Disabled → core.search_expanded() still runs (lex+vec on the raw
-# query, RRF-fused, no LLM call) — the expansion step just adds nothing on top.
-QUERY_EXPAND: bool = env_bool("APO_QUERY_EXPAND", False)
-# qmd's own fine-tuned expansion model (Qwen3-1.7B SFT'd on lex:/vec:/hyde: output),
-# not a general chat model prompted for JSON — see docs/models/qmd-query-expansion.md
-# for the one-time `ollama pull` + `ollama create apo-query-expand` setup this name
-# assumes.
-QUERY_EXPAND_MODEL: str = os.environ.get("APO_QUERY_EXPAND_MODEL", "apo-query-expand")
-# 20s: a cold Ollama model load alone measured 7-15s on this host's hardware, and
-# repeat calls were NOT reliably warm even with a per-request keep_alive (another
-# Ollama consumer — e.g. the watcher's own embedding calls, or ComfyUI VRAM
-# contention — can evict it between calls). A tight timeout would time out often
-# under a host policy of OLLAMA_KEEP_ALIVE=0.
-QUERY_EXPAND_TIMEOUT: float = float(os.environ.get("APO_QUERY_EXPAND_TIMEOUT", "20"))
-# Per-request Ollama keep_alive override for the expansion call, independent of the
-# process-wide OLLAMA_KEEP_ALIVE — lets query expansion stay warm across a session's
-# repeated searches without changing that host-wide policy (which a shared-GPU host
-# may deliberately want at 0 for other consumers).
-QUERY_EXPAND_KEEP_ALIVE: str = os.environ.get("APO_QUERY_EXPAND_KEEP_ALIVE", "5m")
 
 # send_note: copy host .md into the vault (token-cheap promote).
 # Colon-separated absolute roots; empty → Path.home() only.

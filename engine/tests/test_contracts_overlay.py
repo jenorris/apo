@@ -178,7 +178,6 @@ class ScopedResolutionTests(_RegistryCase):
                "track_ids:\n  - t1\n  - t2\nrule_ids:\n  - r1\n  - missing\n---\n\n# Signup\n")
         self._patches = [
             mock.patch.object(embeddings, "embed", _fake_embed),
-            mock.patch.object(config, "SEARCH_EXCLUDE_DEFAULT", []),
         ]
         for p in self._patches:
             p.start()

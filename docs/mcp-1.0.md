@@ -167,4 +167,4 @@ Calling a removed tool returns `unknown tool '<old>': use <new> (<hint>)`.
 | `vault(request={action: query})` | `query(sql=)` |
 
 Not on MCP any more: `history(path=)` git commit log. Use `git log` in the vault, or `apo-local history`.
-The vault CLI (`apo`) and `apo-remote append` use the 1.0 tools.
+The vault CLI (`apo`) and `apo-engine call` use the 1.0 tools.

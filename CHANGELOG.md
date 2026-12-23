@@ -12,6 +12,26 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Changed (breaking)
 
+- **Go client removed** (D22). `apo-engine call` and `apo-engine tools` speak
+  MCP over stdlib HTTP (`apo_engine.remote`) with the flags, env, output and
+  `isError` exit code `apo-remote` had; the vault CLI always uses its own HTTP
+  client. `client/` (`apo-remote`, its image), the `go-client` CI job,
+  `just client-install`, the setup build and `APO_REMOTE_BIN` are gone. Setup
+  no longer needs Go.
+- **Deprecated config removed** (D23). A git contract's `sync.on_block_command`
+  is not read (0.45 ignored it with a warning; use `APO_GIT_SYNC_ON_BLOCK_ARGV`);
+  contract lint reports it as an unknown key, and `vault(action=project)` stops
+  rendering it in Git safety. `APO_SEARCH_EXCLUDE` is not read: default excludes
+  come only from a vault's search contract.
+- **`APO_VAULTS` is a supported registry** (D21). Loading is unchanged; the
+  one-shot stderr note is gone and the docs stop calling it a legacy shim. It
+  remains the only way to register a read-only vault.
+- **Query expansion removed** (D19). `search_notes` drops `expand` and
+  `intent`; `apo-local search` drops `--expand` and `--intent`;
+  `APO_QUERY_EXPAND*` and `just setup-query-expand-model` are gone, along with
+  `core.expand_query` and `core.search_expanded`. It was never enabled on the
+  maintainer's install, and the two parameters cost every host 224 schema chars
+  (all tools: 15,002 → 14,778). `search_lex_only` and `search_vector_only` stay.
 - **`patch_note` is strict by default** (D1). A failed op rolls back the call;
   the rows of ops that had applied say `rolled_back`. Pass `strict=false`
   (`--no-strict`) for best-effort. Reply shapes: new case

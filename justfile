@@ -32,12 +32,11 @@ setup:
     cd engine && uv sync --locked --extra mcp --extra dev --extra otlp
     optima="${APO_OPTIMA_DIR:-{{ justfile_directory() }}/../optima}"; if [ -f "$optima/pyproject.toml" ]; then uv pip install --python engine/.venv/bin/python --no-deps -e "$optima"; else echo "apo-optima: no checkout at $optima — skipped"; fi
     just link-bins
-    @if command -v go >/dev/null 2>&1; then just client-install; else echo "go not found — skipping apo-remote (optional: apo talks HTTP without it; apo-engine call|tools need it)"; fi
     @echo "ready — ensure ~/.local/bin is on PATH, then run 'just ollama', 'just index', and 'just mcp'"
 
 # PATH links only (no uv sync). Naming: `apo` = the vault CLI (cli/apo.py);
-# `apo-engine` = admin/index + raw MCP (`apo-engine call|tools`); `apo-remote` =
-# the Go MCP client both of those use; `apo-local`/`apo-mcp` unchanged.
+# `apo-engine` = admin/index + raw MCP over HTTP (`apo-engine call|tools`);
+# `apo-local`/`apo-mcp` unchanged.
 link-bins:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -50,10 +49,6 @@ link-bins:
     mkdir -p "${HOME}/.local/bin"
     for bin in apo-engine apo-local apo-mcp; do ln -sfn "{{ justfile_directory() }}/engine/.venv/bin/$bin" "${HOME}/.local/bin/$bin"; done
     ln -sfn "{{ justfile_directory() }}/cli/apo.py" "${HOME}/.local/bin/apo"
-
-# Build the Go MCP client (client/) onto PATH as apo-remote.
-client-install:
-    cd client && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$(git describe --tags --always)" -o "${HOME}/.local/bin/apo-remote" .
 
 # Vault CLI tests (offline). The engine's Python: some tests run the engine's patch logic.
 cli-test:
@@ -199,12 +194,6 @@ mcp:
 # APO_MCP_ALLOWED_ORIGINS (comma-separated) add a non-loopback client if needed.
 mcp-http:
     APO_MCP_TRANSPORT=http {{mcp_bin}}
-
-# One-time pull + build of qmd's own query-expansion model (APO_QUERY_EXPAND=1).
-# See docs/models/qmd-query-expansion.md.
-setup-query-expand-model:
-    ollama pull hf.co/tobil/qmd-query-expansion-1.7B-gguf:Q4_K_M
-    ollama create apo-query-expand -f docs/models/qmd-query-expansion.Modelfile
 
 inspect:
     # Needs Node (npx) + ripgrep (rg). Prefer `just tool-list` if those are missing.
