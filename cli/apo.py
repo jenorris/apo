@@ -458,11 +458,17 @@ class Ops:
         f = self.s.rel(folder).rstrip("/")
         self.s.check_read(f + "/")
         fields = [x for x in (fields or []) if x]
+        bad = [k for k in fields if not re.fullmatch(r"[A-Za-z0-9_.-]+", k)]
+        if bad:
+            raise ApoError(f"not a field name: {bad[0]!r}")
+        # Only the requested fields, not the whole `fm` column: the engine cuts
+        # long cells (fm at 600 chars) and a cut JSON value cannot be parsed.
+        pick = "json_object(" + ", ".join(f"'{k}', json(fm -> '$.\"{k}\"')" for k in fields) + ")"
         notes, offset = [], 0
         like = (f + "/").replace("'", "''").replace("%", "\\%").replace("_", "\\_") + "%"
         while True:
             d = apo_call("query", {"vaults": [self.s.vault], "limit": 1000, "sql":
-                         f"SELECT path, fm FROM notes WHERE vault = '{self.s.vault.replace(chr(39), chr(39) * 2)}' "
+                         f"SELECT path, {pick} AS picked FROM notes WHERE vault = '{self.s.vault.replace(chr(39), chr(39) * 2)}' "
                          f"AND path LIKE '{like}' ESCAPE '\\' AND path LIKE '%.md' ORDER BY path "
                          f"LIMIT 1000 OFFSET {offset}"})
             if d.get("ok") is False:
@@ -1183,6 +1189,8 @@ def mcp_handle(ops: Ops, msg: dict) -> dict | None:
             text, err = f"missing argument: {e.args[0]}", True
         except ApoError as e:
             text, err = f"ERROR: {e}", True
+        except Exception as e:  # never let one bad call take the stdio server down
+            text, err = f"ERROR: {type(e).__name__}: {e}", True
         result = {"content": [{"type": "text", "text": text}], "isError": err}
     else:
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
