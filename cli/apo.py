@@ -461,23 +461,34 @@ class Ops:
         bad = [k for k in fields if not re.fullmatch(r"[A-Za-z0-9_.-]+", k)]
         if bad:
             raise ApoError(f"not a field name: {bad[0]!r}")
-        # Only the requested fields, not the whole `fm` column: the engine cuts
-        # long cells (fm at 600 chars) and a cut JSON value cannot be parsed.
+        # Only the requested fields, as JSON. The engine cuts a text cell over 2,000
+        # chars, and cut JSON cannot be parsed, so each note's JSON comes in pieces:
+        # one row per piece, almost always one per note.
         pick = "json_object(" + ", ".join(f"'{k}', json(fm -> '$.\"{k}\"')" for k in fields) + ")"
-        notes, offset = [], 0
+        size, pieces, offset = 2000, {}, 0
         like = (f + "/").replace("'", "''").replace("%", "\\%").replace("_", "\\_") + "%"
         while True:
             d = apo_call("query", {"vaults": [self.s.vault], "limit": 1000, "sql":
-                         f"SELECT path, {pick} AS picked FROM notes WHERE vault = '{self.s.vault.replace(chr(39), chr(39) * 2)}' "
-                         f"AND path LIKE '{like}' ESCAPE '\\' AND path LIKE '%.md' ORDER BY path "
+                         "WITH RECURSIVE picked(path, j) AS MATERIALIZED ("
+                         f"SELECT path, {pick} FROM notes WHERE vault = '{self.s.vault.replace(chr(39), chr(39) * 2)}' "
+                         f"AND path LIKE '{like}' ESCAPE '\\' AND path LIKE '%.md'), "
+                         "cut(path, n, piece, rest) AS ("
+                         f"SELECT path, 0, substr(j, 1, {size}), substr(j, {size + 1}) FROM picked UNION ALL "
+                         f"SELECT path, n + 1, substr(rest, 1, {size}), substr(rest, {size + 1}) FROM cut WHERE rest <> '') "
+                         "SELECT path, piece FROM cut ORDER BY path COLLATE BINARY, n "
                          f"LIMIT 1000 OFFSET {offset}"})
             if d.get("ok") is False:
                 raise ApoError(d.get("message") or d.get("error") or "query failed")
             batch = d.get("rows") or []
-            notes += [{"path": r[0], "frontmatter": json.loads(r[1] or "{}")} for r in batch]
+            for path, piece in batch:
+                pieces.setdefault(path, []).append(piece or "")
             offset += len(batch)
             if not d.get("truncated") and len(batch) < 1000 or not batch:
                 break
+        try:
+            notes = [{"path": p, "frontmatter": json.loads("".join(parts) or "{}")} for p, parts in pieces.items()]
+        except json.JSONDecodeError as e:  # a note was re-indexed between two pages
+            raise ApoError(f"the notes in {f}/ changed while they were being listed; run it again") from e
         words = _squash(query or "").split()
 
         def shown(v):
