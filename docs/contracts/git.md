@@ -87,6 +87,14 @@ On conflict / non-ff / push reject: **stop and surface** — status in `.apo/git
 
 Remote unreachable (DNS, connect refused/timeout, dropped link) is **not** a block: `state=offline`, local commits continue, and the watcher retries pull + backlog push at 60s × 2^n (capped at `pull_interval_seconds`) until the remote answers. A legacy `blocked` status whose error is a network failure self-heals to `offline`.
 
+Network ops never prompt (`GIT_TERMINAL_PROMPT=0`) and abort stalled transfers (`http.lowSpeedLimit`/`lowSpeedTime`). Every successful idle pull also pushes any local commits that are ahead of upstream. State lives in `<vault>/.apo/git-sync-status.json`; `git_sync action=status` reports it.
+
+| State | Cause | What sync does |
+|---|---|---|
+| `ok` / `idle` | Last op succeeded | Normal debounce + idle pull |
+| `offline` | Remote unreachable (DNS, connect refused/timeout, dropped link) | Keeps committing locally. Retries pull then push of the backlog at 60s × 2^n, capped at `pull_interval_seconds`. Clears itself when the remote answers. No `on_block_command`. |
+| `blocked` | Conflict, non-fast-forward, auth/permission, unsafe tree | Stops until `git_sync action=clear_block` (or `rebase`). Fires `on_block_command` once. |
+
 `action=rebase` is the explicit recovery when `pull` (ff-only) blocks because local commits exist the remote doesn't (another session's sync won the race): fetch, then replay local commits onto `origin/<default_branch>` so the follow-up push stays a fast-forward. It is never run implicitly — only on explicit tool call. On a rebase conflict, Apo aborts the rebase immediately (working tree never carries `<<<<<<<` markers into a note) and blocks same as any other failure; still no content auto-resolve.
 
 `blocked` is sticky: every later commit and pull returns early until `git_sync action=clear_block`. Nothing else surfaces it, so set `sync.on_block_command` to get told — it fires once per block episode (not per tick) with `$APO_SYNC_ERROR` and `$APO_VAULT_ROOT` exported, and a failing hook never masks the block.
