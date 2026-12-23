@@ -29,7 +29,6 @@ import yaml
 from apo_engine import (
     config,
     core,
-    note_lint,
     okf,
     okf_cli,
     ops,
@@ -38,6 +37,7 @@ from apo_engine import (
     vault_contracts,
 )
 from apo_engine import ops_vault
+from apo_engine.ext.lint import note_lint, vault_lint
 from apo_engine import embeddings
 
 _DIM = 16
@@ -557,12 +557,12 @@ class VaultLintContractParityTest(unittest.TestCase):
         config.NOTES_ROOT = self.root.resolve()
         config.INDEX_PATH = (self.root / "index.db").resolve()
         config.COLLECTION = "lint_parity_test"
-        ops_vault._lint_sweep_cache.clear()
+        vault_lint._lint_sweep_cache.clear()
 
     def tearDown(self):
         okf.clear_contract_cache()
         vault_contracts.clear_yaml_cache()
-        ops_vault._lint_sweep_cache.clear()
+        vault_lint._lint_sweep_cache.clear()
         for k, val in self._cfg.items():
             setattr(config, k, val)
         self.tmp.cleanup()
@@ -620,7 +620,7 @@ class VaultLintContractParityTest(unittest.TestCase):
 
     def test_lint_reports_unreadable_contract(self):
         _write(self.root / "system/contracts/table-contract.schema.yaml", ":\n  - bad\n")
-        ops_vault._lint_sweep_cache.clear()
+        vault_lint._lint_sweep_cache.clear()
         flaws = self._lint_flaws()
         bad = [f for f in flaws if f["code"] == "contract.unreadable"]
         self.assertEqual(len(bad), 1, bad)
@@ -639,7 +639,7 @@ class VaultLintContractParityTest(unittest.TestCase):
     def test_no_contract_no_okf_flaws(self):
         (self.root / "system/contracts/okf-contract.schema.yaml").unlink()
         okf.clear_contract_cache()
-        ops_vault._lint_sweep_cache.clear()
+        vault_lint._lint_sweep_cache.clear()
         flaws = self._lint_flaws()
         self.assertFalse(any(f["code"].startswith("okf.") for f in flaws), flaws)
 

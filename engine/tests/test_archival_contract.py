@@ -12,7 +12,8 @@ from unittest import mock
 
 import yaml
 
-from apo_engine import archival_contract, ops, vaults
+from apo_engine import ops, vaults
+from apo_engine.ext.lint import archival_contract
 from apo_engine import ops_guard
 
 

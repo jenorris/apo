@@ -12,8 +12,9 @@ from unittest import mock
 
 from fastmcp import Client
 
-from apo_engine import config, note_lint, okf, ops, ops_edit, skill_registry
-from apo_engine.archival_contract import __file__ as _ARCHIVAL
+from apo_engine import config, okf, ops, ops_edit
+from apo_engine.ext.lint import note_lint, skill_registry
+from apo_engine.ext.lint.archival_contract import __file__ as _ARCHIVAL
 from apo_engine.okf.contract import clear_contract_cache
 from apo_engine.type_registry import flaw_unregistered_type
 from test_toolset import _load_server

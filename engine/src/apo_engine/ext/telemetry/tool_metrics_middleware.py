@@ -198,9 +198,9 @@ class ToolMetricsMiddleware(Middleware):
         try:
             payload = _result_payload(result)
             ok, error, resp_bytes = tool_metrics.summarize_result(payload)
-            from apo_engine import note_lint as _note_lint
+            from apo_engine.flaws import extract_flaws_metrics
 
-            result_flags.update(_note_lint.extract_flaws_metrics(payload))
+            result_flags.update(extract_flaws_metrics(payload))
         except Exception:
             ok, error, resp_bytes = True, None, 0
         _record_call(

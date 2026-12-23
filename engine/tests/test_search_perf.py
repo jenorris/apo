@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
+from apo_engine.ext.lint import vault_lint
 from apo_engine import config, core, embeddings, ops, ranking, vaults
 from apo_engine import ops_vault
 from apo_engine import index_db
@@ -66,10 +67,10 @@ class SearchPerfTest(unittest.TestCase):
             patch.stop()
         vaults._usage_layout_cache.clear()
         core.clear_query_embed_cache()
-        ops_vault._lint_sweep_cache.clear()
+        vault_lint._lint_sweep_cache.clear()
         ranking._frontmatter_boost_cache.clear()
         ranking._backlink_count_cache.clear()
-        note_lint = __import__("apo_engine.note_lint", fromlist=["note_lint"])
+        note_lint = __import__("apo_engine.ext.lint.note_lint", fromlist=["note_lint"])
         note_lint._wiki_index_cache.clear()
         shutil.rmtree(self.tmp, ignore_errors=True)
 

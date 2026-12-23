@@ -285,7 +285,7 @@ def test_module_wiring_injection_is_gone() -> None:
 # Large modules outside the ops/index split, capped at their 2026-12-15 size
 # (review finding 11): split or trim before raising a cap.
 _LARGE_MODULE_CAPS = {
-    "note_lint.py": 1605,
+    "ext/lint/note_lint.py": 1605,
     "ext/projection/host_projection.py": 1312,
     "mcp/server.py": 1306,
     "ext/git/git_sync.py": 1220,

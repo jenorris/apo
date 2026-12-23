@@ -350,7 +350,7 @@ def write_note(
 
         okf_meta: dict[str, Any] = {}
         if is_markdown_note(path):
-            from .note_lint import apply_invalid_yaml_fix
+            from .frontmatter_repair import apply_invalid_yaml_fix
 
             # Quote ': ' values before OKF parses the fence, as the no-contract path does.
             content = apply_invalid_yaml_fix(content)
@@ -1208,7 +1208,7 @@ def patch_note(
 
         if not catalog:
             from .list_items import ListItemError
-            from .note_lint import apply_invalid_yaml_fix
+            from .frontmatter_repair import apply_invalid_yaml_fix
             from .type_profiles import prepare_ops
 
             # Frontmatter that only fails because a plain value holds ': ' is quoted

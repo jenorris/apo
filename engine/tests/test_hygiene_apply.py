@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import hygiene_apply, note_lint
+from apo_engine.ext.lint import hygiene_apply, note_lint
 
 
 class HygieneApplyTests(unittest.TestCase):

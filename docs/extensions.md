@@ -2,11 +2,12 @@
 
 Apo core is the vault data plane: files, the index, the watcher, `query`, read, search and the write tools. Everything optional is an **extension** that plugs into core through one registry, `apo_engine.extensions` (D24). Core never names an extension; it asks the registry what is loaded and calls hooks.
 
-Status: **S2 of the D24 plan.** Six built-ins are extensions under `apo_engine/ext/`: `auth`, `git`, `mermaid`, `projection`, `rerank` and `telemetry`. Lint, OKF and history still live in core modules and move in S3–S5.
+Status: **S3 of the D24 plan.** Seven built-ins are extensions under `apo_engine/ext/`: `auth`, `git`, `lint`, `mermaid`, `projection`, `rerank` and `telemetry`. OKF and history still live in core modules and move in S4–S5.
 
 | Extension | What it adds | With it off |
 |---|---|---|
 | `git` | Vault git sync (git contract), `read_note`/`search_notes` `ref=`, `apo_admin` `git_sync` and `list_refs`, git log in `apo-local history` | `ref=` reads and searches, `git_sync` and `list_refs` refuse with `extension_disabled`; no sync runs; history shows milestones only |
+| `lint` | The library scribe: write-time format auto-fixes (whitespace, block spacing, wikilink `.md`, table pipes) and `flaws[]`, OKF soft violations as flaws, archival suggestions after writes, `read_note(lint=true)`, `vault(action=lint)`, `apo_admin lint_fix`, skill-contract lint | Apo writes exactly the text it is given and reports no corpus flaws; `vault(action=lint)` and `lint_fix` refuse with `extension_disabled`; `lint=true` adds a `warning`. The frontmatter repair (quoting a value like `Re: budget`) and the write-argument shape check stay core |
 | `mermaid` | Node and edge chunks for ```` ```mermaid ```` fences and `.mmd` notes, `read_note(format=node)`, mermaid-contract validation on write | Fences are plain section text; a `.mmd` note is indexed as plain text with an empty catalog; `format=node` returns a `format_warning`; no diagram validation |
 | `auth` | Bearer tokens or OIDC personas for the HTTP server (`APO_MCP_AUTH`), `/admin/clients` | The server refuses to start if `APO_MCP_AUTH` is set |
 | `rerank` | Cross-encoder reranking (`APO_RERANK=1`); `apo-engine search-eval`, `check-evals` | Plain hybrid ranking; the two subcommands are absent |
@@ -61,6 +62,9 @@ Every hook is optional. Hooks today:
 | `mcp_middleware(slot, **ctx)` | MCP server start; slot `observe` sits after caller identity, before argument coercion |
 | `mcp_setup(mcp, vault_names=)` | after the server is built (extra HTTP routes) |
 | `contract_checkers()` | contract lint: `{contract_id: check(data) -> findings}` |
+| `write_prepare(text, path=, vault=, okf_result=, format_only=)` | before a write lands: `(text, flaws)`; runs in hook order |
+| `write_review(root, path, content=)` | after a write lands: `(flaws, tip)` |
+| `read_flaws(text, path=, vault_root=, vault=, vault_roots=)` | `read_note(lint=true)`: flaws, or None when this extension does not lint |
 | `vault_actions()` | `vault(action=...)` for actions core does not handle |
 | `cli_commands(subparsers)` | `apo-engine` argument parsing |
 | `on_event(name, payload)` | core events; today `tool_call` from `apo-local` |
@@ -82,7 +86,7 @@ What an extension may not do: add top-level MCP tools or parameters. The 11 tool
 |---|---|---|
 | S1 ✓ | auth, rerank + search eval, telemetry, projection | `auth_provider`, `mcp_middleware`, `mcp_setup`, `contract_checkers`, `vault_actions`, `cli_commands`, `on_event`, `rerank`, `watch_hooks`, `on_contracts_changed` |
 | S2 ✓ | Mermaid, git | `services` (`git`, `mermaid` facades), `watch_hooks`, `on_event("apo_writes")`, `contract_checkers` |
-| S3 | lint + archival + skill contract | `write_review`, `read_extras` |
+| S3 ✓ | lint + archival + skill contract | `write_prepare`, `write_review`, `read_flaws`, `vault_actions`, `contract_checkers` |
 | S4 | OKF + types | `write_prepare`, `index_note`, `query_views` |
 | S5 | history sidecars | `owned_files`, `stage`, `caller`, `query_views` |
 | S6 | allowlist empty; core-only CI job with `APO_EXTENSIONS=none` | — |

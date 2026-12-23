@@ -10,7 +10,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from apo_engine import archival_contract, deferred as index_deferred, note_lint, vaults
+from apo_engine import deferred as index_deferred, vaults
+from apo_engine import extensions as apo_extensions
 from apo_engine.write_guard import (
     check_write_precondition,
     PathTouch,
@@ -282,9 +283,6 @@ def _prepare_write_content(
     """
     flaws: list[dict[str, Any]] = []
     if okf_result is not None and not format_only:
-        flaws.extend(
-            note_lint.flaws_from_okf(okf_result, path=path, vault=vault)
-        )
         if getattr(okf_result, "okf_type", None) and vault:
             from apo_engine import okf as _okf
 
@@ -296,10 +294,11 @@ def _prepare_write_content(
 
             if (unreg := flaw_unregistered_type(okf_result.okf_type, contract, path=path, vault=vault)):
                 flaws.append(unreg)
-    text, fmt_flaws = note_lint.apply_auto_fixes(
-        content, path=path, vault=vault, enabled=True
+    # Extensions (lint) map OKF soft violations to flaws[] and auto-fix formatting.
+    text, ext_flaws = apo_extensions.write_prepare(
+        content, path=path, vault=vault, okf_result=okf_result, format_only=format_only
     )
-    flaws.extend(fmt_flaws)
+    flaws = ext_flaws + flaws
     if path.lower().endswith(".md"):
         # Computed fields (OKF type_profiles) are rebuilt on every write.
         from . import type_profiles
@@ -337,10 +336,8 @@ def _attach_archival_write_flaws(
         root = b.resolved().root
     except OpsError:
         return out
-    flaws, tip = archival_contract.evaluate_write_path(
-        root, path, content=content
-    )
-    if tip:
+    flaws, tips = apo_extensions.write_review(root, path, content=content)
+    for tip in tips:
         out = _attach_tip(out, tip)
     return _attach_flaws(out, flaws)
 

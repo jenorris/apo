@@ -19,7 +19,8 @@ from typing import Any
 import yaml
 
 from apo_engine import list_items as LI
-from apo_engine.note_lint import Flaw, _fm_block, apply_invalid_yaml_fix, suggest_fields
+from apo_engine.flaws import Flaw, suggest_fields
+from apo_engine.frontmatter_repair import _fm_block, apply_invalid_yaml_fix
 from apo_engine.okf.contract import get_contract, match_rule, path_glob_match
 
 # Thresholds, tuned against the Grid and comfyui vaults (2026-12-06).

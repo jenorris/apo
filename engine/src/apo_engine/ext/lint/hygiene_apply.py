@@ -10,11 +10,11 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import note_lint
-from . import vaults as vault_reg
-from .atomic_io import rewrite_note_locked
-from .links import split_wikilink
-from .okf.frontmatter import set_fields
+from apo_engine.ext.lint import note_lint
+from apo_engine import vaults as vault_reg
+from apo_engine.atomic_io import rewrite_note_locked
+from apo_engine.links import split_wikilink
+from apo_engine.okf.frontmatter import set_fields
 
 _WIKILINK_RE = re.compile(r"\[\[([^\]]+?)\]\]")
 _H1_RE = re.compile(r"(?m)^#\s+(.+)$")

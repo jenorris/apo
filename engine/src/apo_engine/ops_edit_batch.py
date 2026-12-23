@@ -292,7 +292,7 @@ def _patch_text(b: Any, root: Path, rel: str, text: str, ops: list[dict[str, Any
     ops = [dict(o) for o in ops]
     if not (is_yaml_note(rel) or is_json_catalog(rel)):
         from apo_engine.list_items import ListItemError
-        from apo_engine.note_lint import apply_invalid_yaml_fix
+        from apo_engine.frontmatter_repair import apply_invalid_yaml_fix
         from apo_engine.type_profiles import prepare_ops
 
         if rel.lower().endswith(".md"):
