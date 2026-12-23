@@ -308,6 +308,11 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   the env names are ignored. Drop the arguments; plain `search_notes` is the
   same hybrid search. The `apo-query-expand` Ollama model can be removed
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
+- **D24 Extensions (S0).** `apo_admin status` gains an `extensions` object
+  (`selection`, `loaded`, and `skipped` when any were skipped). New env
+  `APO_EXTENSIONS` (`all` default, `none`, or names). Nothing is an extension
+  yet, so behavior is unchanged; later steps move features behind it
+  ([docs/extensions.md](docs/extensions.md)).
 - **D22 Go client removed.** `apo-remote`, `client/`, its Docker image and
   `just client-install` are gone, and `APO_REMOTE_BIN` is not read.
   `apo-engine call <tool> [--args '<json>']` and `apo-engine tools` do the same
