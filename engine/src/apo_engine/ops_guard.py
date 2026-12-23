@@ -39,7 +39,7 @@ def _check_mtime(full: Path, expected: float | None, path: str) -> dict[str, Any
         return _err(
             path=path,
             error="stale_write",
-            message="file modified since expected_modified; re-read before writing",
+            message="file modified since your last read; re-read before writing",
             expected_modified=float(expected),
             actual_modified=actual,
             stale_region="whole_file",
@@ -144,7 +144,7 @@ def _reject_if_ref(ref: str, *, tool: str = "write") -> dict[str, Any] | None:
         error="bad_request",
         message=(
             f"{tool} does not support ref= — git catalog views are read-only; "
-            "mutate the working tree (or a jj workspace) then filter/read with ref= after export"
+            "mutate the working tree (or a jj workspace) then search/read with ref= after export"
         ),
     )
 

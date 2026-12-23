@@ -90,7 +90,7 @@ Workbench example: registry = work, contracts, compliance → `atlas:areas/…` 
 
 When more than one vault is registered, successful reads and writes also return **`qualified_path`** (`vault:rel`) for copy-paste, beside relative `path` + `vault`. Search hits carry it only on fan-out (`vaults=` or `folders=`), next to the per-hit `vault`. A single-vault search names the vault once in the envelope.
 
-v1 `patch_note` batches (`items[]`): all prefixed paths must resolve to the **same** vault_id.
+`edit_notes` and `apo-local patch --items` batches: all prefixed paths must resolve to the **same** vault_id.
 
 Each vault may ship contracts under `system/contracts/` (see [contracts/](./contracts/)).
 
@@ -112,7 +112,7 @@ URLs. Apo reads those as links between vaults.
   and URLs inside code are not links.
 - **Backfill.** The remote map is part of `links_schema_version`. A registry
   change re-extracts links on the next scan without re-embedding.
-- **Reading.** `graph_neighbors` resolves `foreign` outlinks in the target
+- **Reading.** `apo-local graph-neighbors` resolves `foreign` outlinks in the target
   vault's index (exact path, else a unique stem or title: `resolved`,
   `ambiguous` or `dangling`). Inbound, it opens every other registered index
   read-only and fans in the rows that point at the note. Notes in other vaults

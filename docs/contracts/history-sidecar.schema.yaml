@@ -2,7 +2,7 @@
 # Prose and classes: docs/contracts/history-sidecar.md. Classes live in the
 # vault's okf-contract (type_profiles.<Type>.class, path_rules[].class).
 # Status: format only. The engine ignores *.history.yaml for indexing (S0a);
-# stamping, carry on move/delete and history(path) milestones are S1.
+# stamping, carry on move/delete and reading milestones back are S1.
 
 history_sidecar_format: "0.2"   # readers accept "0.1"; a stamp rewrites the header to "0.2"
 

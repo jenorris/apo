@@ -20,9 +20,9 @@ Do **not** confuse templates here with a setting in MCP config. Opt-in means: pu
 | [llm-wiki.md](./llm-wiki.md) | **Ship** | Research corpora — compile raw sources into a maintained wiki |
 | [okf-bundle.md](./okf-bundle.md) | **Ship** | OKF Knowledge Bundle — `okf_type` primary; vault YAML stamp/soft/hard |
 | [yaml-notes.md](./yaml-notes.md) | **Ship** | Standalone `.yaml` / `.yml` catalog notes (filter + field patch) |
-| [git.md](./git.md) | **Ship** | Vault backup / remote + `history(path=)` + optional `sync.enabled` commit/pull — [git-contract.schema.yaml](./git-contract.schema.yaml) |
+| [git.md](./git.md) | **Ship** | Vault backup / remote + `apo-local history --path` git log + optional `sync.enabled` commit/pull — [git-contract.schema.yaml](./git-contract.schema.yaml) |
 | [search-contract.schema.yaml](./search-contract.schema.yaml) | **Ship** | Per-vault default exclude globs for unscoped search + history browse, plus `boost_vocab` (vault-specific architecture/system terms for the ranking arch-query boost) — [search-contract.schema.yaml](./search-contract.schema.yaml) |
-| [table-contract.schema.yaml](./table-contract.schema.yaml) | **Ship** | Per-pattern GFM table rules: `key_column` (index `row_key` + `patch_table` row lookup / upsert key), `replace_table` defaults (`merge`, `allow_new_columns`) and `header_synonyms` |
+| [table-contract.schema.yaml](./table-contract.schema.yaml) | **Ship** | Per-pattern GFM table rules: `key_column` (index `row_key` + `apo-local patch-table` row lookup / upsert key), `replace_table` defaults (`merge`, `allow_new_columns`) and `header_synonyms` |
 | [mermaid-contract.schema.yaml](./mermaid-contract.schema.yaml) | **Ship** | Diagram chunking, catalog join, `validation: hard` write gate — [mermaid-notes.md](./mermaid-notes.md) |
 | [usage-contract.schema.yaml](./usage-contract.schema.yaml) | **Ship** | Host-neutral vault usage IR for harness / `vault(project)` — **not** interpreted by the engine for search/write |
 | [read-contract.schema.yaml](./read-contract.schema.yaml) | **Ship** | Consumer-side read routing — purpose → `okf_type` query + join order, type authority/trust, lifecycle-read semantics; additive over okf-contract, projects a **Read routing** section, cross-checked by `vault(request={action: "lint"})` |
@@ -65,7 +65,7 @@ Templates may ship:
 
 **Usage `integrations`:** optional per-vault expected MCP host keys / CLI names (`mcp.required|expected|optional|never`, `cli` / `cli.expected`). Desk projection emits an **Expected integrations** section into apo-desk. Advisory for agents only — not a machine contract; Cursor still uses a global `mcp.json`.
 
-Engine-universal habits (check `ok`, prefer `append_note`/`patch_note`, `folder=` on search) belong in every template’s Apo section. **Do not** put vault-specific private paths in these shared templates.
+Engine-universal habits (check `ok`, prefer `edit_note` over full rewrites, `folder=` on search) belong in every template’s Apo section. **Do not** put vault-specific private paths in these shared templates.
 
 ## Candidates (not shipped yet)
 

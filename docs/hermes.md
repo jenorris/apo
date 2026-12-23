@@ -35,6 +35,6 @@ into each vault’s `system/contracts/`.
 ## Night Shift / cron
 
 Each Hermes cron run is a **fresh agent** — prompts must be self-contained.
-Use `--skill` / projected `apo-desk` plus Apo tools (`filter_notes`,
-`history`, `append_note` / `patch_note` with `expected_modified`). Reflect jobs
+Use `--skill` / projected `apo-desk` plus Apo tools (`query`,
+`edit_note` with `if_match`). Reflect jobs
 should mark `reflected: true` on closed dailies (see Meta memory-lifecycle).

@@ -35,9 +35,17 @@ The note on disk is always canonical markdown; structured formats are opt-in per
 
 - **`read_note(chunk_hash=<section>, format=json)`** → `{"headers": [...], "rows": [[...]]}` for the table in that section.
 - **`read_note(chunk_hash=<row>, format=row)`** → `{"columns": {col: val}, "row_key": …, "row_hash": …}`.
-- **`write_note(sections=[{content_type: "csv"|"json"|"table_json", content: …}])`** → serialized to a GFM table that indexes as rows.
+- **`apo-local write --sections '[{"content_type": "csv"|"json"|"table_json", "content": …}]'`** → serialized to a GFM table that indexes as rows.
 
-## Row-key ops (`patch_note`)
+## Editing rows on MCP (`edit_table`)
+
+`edit_table(path, if_match, sql)` runs one `INSERT` / `UPDATE` / `DELETE` on the note's table, named `t`, with the header cells as columns (`heading=` picks one of several tables):
+
+```
+edit_table(path="areas/vehicle/pacifica.md", if_match="<etag>", sql="UPDATE t SET Mileage='114600' WHERE Date='2026-06-07'")
+```
+
+## Row-key ops (`apo-local patch-table`)
 
 Row ops address a table by `table_id` (from a search hit) or `heading` (or omit both when the note has one table). They default to `strict=true` and **cannot be mixed** with prose/frontmatter ops in one call.
 
@@ -52,17 +60,14 @@ Row ops address a table by `table_id` (from a search hit) or `heading` (or omit 
 
 Example — correct a mileage value:
 
-```json
-{
-  "path": "areas/vehicle/pacifica.md",
-  "ops": [{
-    "op": "update_cell",
-    "row_key": "2026-06-07",
-    "column": "Mileage",
-    "value": "114600",
-    "expected_row_hash": "…from read_note(format=row)…"
-  }]
-}
+```bash
+apo-local patch-table areas/vehicle/pacifica.md '[{
+  "op": "update_cell",
+  "row_key": "2026-06-07",
+  "column": "Mileage",
+  "value": "114600",
+  "expected_row_hash": "…from a row read (format=row)…"
+}]'
 ```
 
 A stale precondition returns `error: "stale_write"` with the fresh hash. Responses return the new `content_hash` / `row_hash` and `reembed: "pending"` — re-search (or wait for the watcher) before reading the row by `chunk_hash`.

@@ -118,7 +118,7 @@ def find_section(
         raise PatchError(
             "anchor_not_found",
             f"heading anchor required (got {heading!r}); "
-            "pass heading=\"Section title\" for section ops, or append_note without heading for EOF append",
+            "pass heading=\"Section title\", or leave heading out to add at the end of the note",
         )
 
     if level is None:
@@ -695,7 +695,7 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
     raise PatchError(
         "invalid_op",
         f"unknown op {kind!r}; allowed: set_field, delete_field, replace_text, "
-        "replace_section, add_item, insert_after (add prose with append_note)",
+        "replace_section, add_item, insert_after (add prose with append)",
     )
 
 

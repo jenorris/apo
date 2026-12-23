@@ -138,7 +138,7 @@ Everything below is **off unless you turn it on**, either with a vault contract 
 | [docs/agent-throughput.md](docs/agent-throughput.md) | Agent habits that make Apo fast |
 | [docs/tables.md](docs/tables.md) | Table row indexing and edits |
 | [docs/toc-navigation.md](docs/toc-navigation.md) | `read_note(mode=toc)`, sibling hops, hash staleness, pagination |
-| [docs/patch-note-ops.md](docs/patch-note-ops.md) | Engine patch ops (CLI `apo-local patch`; no longer an MCP tool) |
+| [docs/patch-note-ops.md](docs/patch-note-ops.md) | Patch ops for `apo-local patch`, with the MCP equivalents |
 | [docs/glossary.md](docs/glossary.md) | Canonical vocabulary for vaults, contracts, projections, and catalogs |
 | [docs/index-concurrency.md](docs/index-concurrency.md) | Indexer / latency internals |
 | [VERSIONING.md](VERSIONING.md) | Semver, branch model, git release cut checklist |

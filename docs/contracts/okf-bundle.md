@@ -2,7 +2,7 @@
 
 **Status:** optional template · **Layout + behaviors + machine contract** · pairs with [para.md](./para.md)
 
-Use when the vault is (or should become) an [Open Knowledge Format (OKF) v0.1](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) Knowledge Bundle: typed concepts, progressive disclosure via `index.md`, and Apo `filter_notes` on `okf_type`.
+Use when the vault is (or should become) an [Open Knowledge Format (OKF) v0.1](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) Knowledge Bundle: typed concepts, progressive disclosure via `index.md`, and Apo `query` on `okf_type`.
 
 **Live contract (Atlas PKB reference):** `~/Notes/Atlas/system/contracts/okf-contract.schema.yaml`
 **OKF conformance prose:** `system/config/okf-profile.md` (OKF “conformance profile” jargon — not an Apo preset)
@@ -31,7 +31,7 @@ Do **not** treat a Meta-style `type: note` enum as the semantic type. Prefer spe
 ---
 title: Human title
 type: Project          # OKF interchange (SPEC §11) — required by the spec
-okf_type: Project      # Apo-native; what filter_notes queries
+okf_type: Project      # Apo-native; the notes.okf_type column in query
 description: One-line summary
 timestamp: "2026-07-17T19:51:00Z"
 resource: ""
@@ -50,7 +50,7 @@ timestamp: "2026-08-03T05:00:00Z"
 status: open
 ```
 
-Prefer YAML for structure-only atoms (queues, inventories, thin trackers). Prefer Markdown when you need headings, `append_note`, History, or wiki-links. `append_note` / heading patch ops reject YAML with `unsupported_format`.
+Prefer YAML for structure-only atoms (queues, inventories, thin trackers). Prefer Markdown when you need headings, `append`, History, or wiki-links. `edit_note` `append` / `heading` reject YAML with `unsupported_format`.
 
 ## Machine contract (encode in the vault)
 
@@ -65,7 +65,7 @@ Apo then:
 1. **Resolve path class** — reserved (`index.md` / `log.md`), exempt (e.g. daily session logs), concept (default), corpus (hard globs).
 2. **Stamp** missing `okf_type`, `description`, `timestamp`, `resource`/`title` — never overwrite non-empty `okf_type` / `resource` on soft stamp.
 3. **Validate** required fields; **soft** = write + dual-emit prose `warnings` and structured `flaws[]` (`okf.missing_field`); **hard** = `ok: false` with `error: okf_validation`.
-4. **`append_note` v1** — no full concept stamp (History / session log append-only); format detectors (trailing WS) still apply.
+4. **Appends** — no full concept stamp (History / session log append-only); format detectors (trailing WS) still apply.
 
 Env:
 
@@ -103,8 +103,8 @@ An unscoped sweep also reports drift in the contract file itself
 
 ## Agent behaviors
 
-1. On concept `write_note` / meaningful `patch_note`: set `okf_type`, `description`, `timestamp`.
-2. Prefer `filter_notes(where={"okf_type": "…"}, folder=…)` for typed corpora before opening dashboard/tracker notes.
+1. On concept `write_note` / meaningful `edit_note`: set `okf_type`, `description`, `timestamp`.
+2. Prefer `query(sql="SELECT path, title FROM notes WHERE okf_type='…'")` for typed corpora before opening dashboard/tracker notes.
 3. Non-root `index.md`: **no** concept frontmatter (OKF reserved listing).
 4. MCP tool names stay `*_note` — “concept” is the vocabulary; “note” is the file/tool colloquialism.
 5. After writes: inspect `flaws[]` — `remediation: llm` → one `suggested_op` pass; do not treat `tip` as corpus quality.
@@ -213,7 +213,7 @@ OKF Bundle + [PARA](./para.md) is the Meta shape. Document which `APO_NOTES_ROOT
 
 ## Non-note paths
 
-OKF `process_concept` is a no-op when the relative path is not a note suffix (`.md`, `.yaml`, `.yml`, `.mmd`). Apo mutators (`write_note`, `patch_note`, `append_note`, `delete_note`, place copy/move) reject other paths with `unsupported_format` before stamp — scripts, dotfiles, and config belong on the host filesystem, not via Apo MCP.
+OKF `process_concept` is a no-op when the relative path is not a note suffix (`.md`, `.yaml`, `.yml`, `.mmd`). Apo mutators (`write_note`, `edit_note`, `delete_note`, `move_note`, `import_note`) reject other paths with `unsupported_format` before stamp — scripts, dotfiles, and config belong on the host filesystem, not via Apo MCP.
 
 ## Out of scope
 

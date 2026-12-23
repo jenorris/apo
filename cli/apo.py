@@ -76,9 +76,8 @@ def format_types(rep: dict) -> str:
             op = f.get("suggested_op")
             hint = ""
             if op:
-                o = op["ops"][0]
-                hint = (f"  -> set {o['field']} = {o['value']}" if o["op"] == "set_field"
-                        else f"  -> move to {o['dst']}")
+                sets = ", ".join(f"{k} = {v}" for k, v in (op.get("frontmatter_patch") or {}).items())
+                hint = f"  -> set {sets}" if sets else f"  -> move to {op['dst']}"
             out.append(f"  {f['path']}: {f['message']}{hint}")
     if not rep["flaws"]:
         out.append("No findings.")

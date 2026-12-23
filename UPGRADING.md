@@ -340,7 +340,8 @@ MCP `isError` flag.
 | `read_note(ref=)` | `git_tip_mtime` | `git_tip_modified` |
 | `history(path=)` without git | `mode: "mtime"` | `mode: "modified"` |
 | `vault lint`, `apo_admin lint_fix` | `total_flaws` | `flaws_total` |
-| `vault stats` `write_habits` | `expected_mtime_set` | `expected_modified_set` |
+| `vault stats` `write_habits` | `expected_mtime_set` | `expected_modified_set` (counts `if_match`) |
+| `vault stats` `write_habits` | `patch_note_calls` | `edit_calls` (`edit_note`, `edit_notes`, `edit_table`) |
 
 No reply carries both names. `read_note(ref=)`, `search_notes(ref=)` and
 `filter_notes(ref=)` replies drop `source: "git_ref"`; `ref` and `tree_oid` mark

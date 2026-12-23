@@ -56,8 +56,8 @@ stale as the server's tool schemas evolve, because it doesn't hardcode them.
 `apo-remote call --args` reads stdin when `--args` is omitted, so it composes:
 
 ```bash
-echo '{"path":"areas/threads/x.md","ops":[{"op":"set_field","field":"status","value":"done"}]}' \
-  | apo-remote call patch_note
+echo '{"path":"areas/threads/x.md","if_match":"<etag from read_note>","frontmatter_patch":{"status":"done"}}' \
+  | apo-remote call edit_note
 ```
 
 ### Piping a command's output into a note
@@ -76,7 +76,7 @@ instead of silently creating a note. Pass `--create` to create-on-first-use.
 **Caveat:** even with `--create`, a leading YAML block in the piped text is
 **not** parsed as frontmatter — it lands as literal body text under an
 auto-stamped minimal frontmatter (derived title only). Set real frontmatter
-separately (`apo-remote call write_note`/`patch_note`) if it matters for
+separately (`apo-remote call edit_note` with `frontmatter_patch`) if it matters for
 that note.
 
 ## Auth

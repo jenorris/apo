@@ -149,7 +149,7 @@ class ApoArm:
 
     @staticmethod
     def read_path(name: str, a: dict) -> str:
-        return a.get("path", "") if name in ("read_note", "patch_note", "append_note", "write_note") else ""
+        return a.get("path", "") if name in ("read_note", "edit_note", "edit_table", "write_note") else ""
 
 
 # --------------------------------------------------------------------------- #

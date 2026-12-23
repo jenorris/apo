@@ -19,7 +19,7 @@ from typing import Any
 import yaml
 
 from apo_engine import list_items as LI
-from apo_engine.note_lint import Flaw, _fm_block, apply_invalid_yaml_fix
+from apo_engine.note_lint import Flaw, _fm_block, apply_invalid_yaml_fix, suggest_fields
 from apo_engine.okf.contract import get_contract, match_rule, path_glob_match
 
 # Thresholds, tuned against the Grid and comfyui vaults (2026-12-06).
@@ -456,7 +456,7 @@ def discover_types(vault_root: Path, vault_name: str = "", *, dry_run: bool = Tr
         fits_here = (n.fname == shape_of.get(here) and n.fname != "kebab") or frozenset(n.fm) in keysets_of.get(here, ())
         ev: dict[str, Any] = {tf: n.ntype, "folder_rule_type": here}
         if fits_here:
-            op = {"tool": "patch_note", "ops": [{"op": "set_field", "field": tf, "value": here}]}
+            op = suggest_fields(n.rel, values={tf: here})
             msg = f"{tf} is {n.ntype} but the note fits its folder's {here} notes; retype it"
         else:
             target = next((r for r in (contract.path_rules if contract else [])

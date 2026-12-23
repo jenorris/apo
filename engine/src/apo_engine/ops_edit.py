@@ -45,8 +45,10 @@ def _parse_etag(value: str | None) -> float | None:
         raise ValueError("if_match must be the etag from read_note or the last write") from None
 
 
-def slim(d: dict[str, Any], *, keep_results: bool = False) -> dict[str, Any]:
-    """Engine reply → 1.0 wire: ``modified`` becomes ``etag``; hashes and write tips go."""
+def slim(d: dict[str, Any], *, keep_results: bool = False, keep_tip: bool = False) -> dict[str, Any]:
+    """Engine reply → 1.0 wire: ``modified`` becomes ``etag``; hashes and write tips go.
+
+    ``keep_tip`` is for reads: their tip says how to get what the reply does not show."""
     if not isinstance(d, dict):
         return d
     out = dict(d)
@@ -59,6 +61,8 @@ def slim(d: dict[str, Any], *, keep_results: bool = False) -> dict[str, Any]:
             out["detail"] = "; ".join(details)
     for k in _SLIM_DROP:
         if k == "results" and (keep_results or not out.get("ok", True)):
+            continue
+        if k == "tip" and keep_tip:
             continue
         out.pop(k, None)
     return out

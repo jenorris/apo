@@ -423,7 +423,7 @@ def _cmd_patch(args: argparse.Namespace) -> int:
         raw_items = _load_json_arg(args.items)
         if not isinstance(raw_items, list):
             raise SystemExit("error: --items must be a JSON array of {path, ops, expected_modified?} objects")
-        validated_items = _validate(_PATCH_ITEMS_ADAPTER, raw_items, tool_name="patch_note")
+        validated_items = _validate(_PATCH_ITEMS_ADAPTER, raw_items, tool_name="patch")
         # patch_notes() (unlike patch_note()) expects plain dicts, not model
         # instances — round-trip through model_dump so validation still runs
         # first without changing the ops-layer contract.
@@ -442,7 +442,7 @@ def _cmd_patch(args: argparse.Namespace) -> int:
     raw_ops = _load_json_arg(args.ops)
     if not isinstance(raw_ops, list):
         raise SystemExit("error: ops-json must be a JSON array of op objects")
-    ops = _validate(_PATCH_OPS_ADAPTER, raw_ops, tool_name="patch_note")
+    ops = _validate(_PATCH_OPS_ADAPTER, raw_ops, tool_name="patch")
     before = "" if args.no_diff else _raw_text(args.path, args.vault)
     result = apo_ops.patch_entry(
         path=args.path,
@@ -464,7 +464,7 @@ def _cmd_patch_table(args: argparse.Namespace) -> int:
     raw_ops = _load_json_arg(args.ops)
     if not isinstance(raw_ops, list):
         raise SystemExit("error: ops-json must be a JSON array of op objects")
-    ops = _validate(_TABLE_OPS_ADAPTER, raw_ops, tool_name="patch_table")
+    ops = _validate(_TABLE_OPS_ADAPTER, raw_ops, tool_name="patch-table")
     before = "" if args.no_diff else _raw_text(args.path, args.vault)
     result = apo_ops.patch_note(
         args.path,
@@ -517,7 +517,7 @@ def _cmd_filter(args: argparse.Namespace) -> int:
         where = _parse_kv_where(args.kv)
     else:
         where = None
-    where = _validate(_WHERE_ADAPTER, where, tool_name="filter_notes")
+    where = _validate(_WHERE_ADAPTER, where, tool_name="filter")
     result = apo_ops.filter_notes(
         where,
         folder=args.folder,
@@ -649,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
     pa.add_argument("--no-diff", action="store_true", help="skip the before/after read used to print a diff")
     pa.set_defaults(func=_cmd_append)
 
-    pp = sub.add_parser("patch", parents=[common], help="mutate frontmatter/sections (patch_note ops)")
+    pp = sub.add_parser("patch", parents=[common], help="mutate frontmatter/sections (ops: docs/patch-note-ops.md)")
     pp.add_argument("path", nargs="?", default="", help="omit when using --items")
     pp.add_argument("ops", nargs="?", default=None, help="JSON array of ops ('-' for stdin, '@file' for a file); omit when using --items")
     pp.add_argument(

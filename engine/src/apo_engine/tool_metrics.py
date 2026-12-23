@@ -100,10 +100,6 @@ def extract_arg_flags(
     if args.get("filters") is not None:
         flags["used_alias"] = True
     name = (tool or "").strip()
-    if name == "append_note" and args.get("content") is not None:
-        flags["used_alias"] = True
-    if name == "append_note" and args.get("body") is not None:
-        flags["used_alias"] = True
     if name == "write_note" and args.get("text") is not None:
         flags["used_alias"] = True
     if name == "write_note" and args.get("body") is not None:
@@ -121,7 +117,7 @@ def extract_arg_flags(
         flags["chunk_hash_set"] = True
     if args.get("fields") is not None:
         flags["fields_set"] = True
-    if args.get("expected_modified") is not None:
+    if args.get("if_match") is not None or args.get("expected_modified") is not None:
         flags["expected_mtime_set"] = True
     ops = coerced.get("ops")
     if isinstance(ops, list):

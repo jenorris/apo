@@ -35,7 +35,7 @@ class FormatToolValidationErrorTest(unittest.TestCase):
         exc = _patch_ops_validation_error(
             [{"field": "content", "old": "a", "value": "b"}]
         )
-        msg = format_tool_validation_error("patch_note", exc)
+        msg = format_tool_validation_error("patch", exc)
         self.assertIn('missing required "op"', msg)
         self.assertIn("replace_text", msg)
         self.assertIn("set_field(field,value)", msg)
@@ -49,7 +49,7 @@ class FormatToolValidationErrorTest(unittest.TestCase):
         inner = _patch_ops_validation_error(
             [{"field": "content", "old": "a", "value": "b"}]
         )
-        tool_err = ToolError(format_tool_validation_error("patch_note", inner))
+        tool_err = ToolError(format_tool_validation_error("patch", inner))
         tool_err.__cause__ = inner
         errors = _pydantic_errors(tool_err)
         self.assertTrue(errors)
@@ -259,7 +259,7 @@ class FormatToolValidationErrorTest(unittest.TestCase):
         exc = _patch_ops_validation_error(
             [{"op": "replace_section", "heading": "Old", "target": "## New", "text": "body"}]
         )
-        msg = format_tool_validation_error("patch_note", exc)
+        msg = format_tool_validation_error("patch", exc)
         self.assertIn("target", msg)
         self.assertNotIn("GetMcpTools", msg)
 
@@ -270,7 +270,7 @@ class FormatToolValidationErrorTest(unittest.TestCase):
 
         exc = Exception("err")
         exc.__cause__ = FakeList()
-        msg = format_tool_validation_error("patch_note", exc)
+        msg = format_tool_validation_error("patch", exc)
         self.assertIn("ops=", msg)
         self.assertIn("JSON array", msg)
 

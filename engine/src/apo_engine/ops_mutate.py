@@ -150,8 +150,8 @@ def _blind_overwrite_refusal(
         path=path,
         error="overwrite_unconfirmed",
         message=(
-            "the note exists: pass expected_modified (below, or from read_note), overwrite=true to "
-            "replace it on purpose, or use patch_note/append_note for part of it"
+            "the note exists: to replace it whole, pass if_match=<etag from read_note>; to change part "
+            "of it, use edit_note (apo-local write: --expected-modified or --overwrite)"
         ),
         actual_modified=_mtime(full),
     )
@@ -435,7 +435,7 @@ def append_note(
     vault: str = "",
     ref: str = "",
 ) -> dict[str, Any]:
-    bad = _reject_if_ref(ref, tool="append_note")
+    bad = _reject_if_ref(ref, tool="append")
     if bad:
         return bad
     body, alias_key, body_err = resolve_body_text(
@@ -484,7 +484,7 @@ def append_note(
     elif not path:
         return _err(
             error="bad_request",
-            message="append_note requires path= or chunk_hash=",
+            message="append requires path= or chunk_hash=",
         )
 
     try:
@@ -505,23 +505,23 @@ def append_note(
             path=path,
             error="unsupported_format",
             message=(
-                "append_note is Markdown-only; YAML catalog notes use "
-                "write_note / patch_note(set_field|delete_field)"
+                "append is Markdown-only; change a YAML catalog note's fields with "
+                "edit_note(frontmatter_patch=), or replace it with write_note"
             ),
         )
     if is_mmd_note(path):
         return _err(
             path=path,
             error="unsupported_format",
-            message="append_note is Markdown-only; .mmd diagrams use write_note / patch_note(replace_text)",
+            message="append is Markdown-only; change a .mmd diagram with edit_note(edits=[{old,new}]) or write_note",
         )
     if is_json_catalog(path):
         return _err(
             path=path,
             error="unsupported_format",
             message=(
-                "append_note is Markdown-only; JSON catalogs use "
-                "write_note / patch_note(set_field|delete_field)"
+                "append is Markdown-only; change a JSON catalog's fields with "
+                "edit_note(frontmatter_patch=), or replace it with write_note"
             ),
         )
 
@@ -645,7 +645,7 @@ def append_note(
             out = _attach_tip(out, tip)
         if alias_key:
             out = _attach_tip(
-                out, f"append_note: used {alias_key}= alias; prefer text="
+                out, f"append: used {alias_key}= alias; prefer text="
             )
         return out
 
@@ -1130,7 +1130,7 @@ def patch_note(
     vault: str = "",
     ref: str = "",
 ) -> dict[str, Any]:
-    bad = _reject_if_ref(ref, tool="patch_note")
+    bad = _reject_if_ref(ref, tool="patch")
     if bad:
         return bad
 
@@ -1385,7 +1385,7 @@ def _place_removed(**kw: Any) -> dict[str, Any]:
     return _err(
         error="place_removed",
         message=(
-            "patch_note has no place op: move_note(src, dst) moves a note within its vault; "
+            "there is no place op: move_note(src, dst) moves a note within its vault; "
             "apo_admin invoke import_note copies one in from the host or another vault"
         ),
         **kw,
@@ -1468,9 +1468,8 @@ def patch_entry(
     return _err(
         error="bad_request",
         message=(
-            "provide path+ops for one note (MCP patch_note); "
-            "items=[{path, ops, expected_modified?}] batch mode is "
-            "not exposed via MCP — use apo-local patch --items @file.json instead"
+            "provide path+ops for one note, or items=[{path, ops, expected_modified?}] "
+            "for a batch (apo-local patch --items @file.json; on MCP, edit_notes)"
         ),
     )
 

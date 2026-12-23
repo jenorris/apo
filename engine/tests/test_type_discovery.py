@@ -154,7 +154,7 @@ class DriftTest(VaultCase):
         self.journal(3)
         self.put("changelog/2026-12-08-odd.md", fm(okf_type="System", description="d") + "\n# Odd\n")
         (f,) = self.flaws(self.run_types(), "type.off_rule")
-        self.assertEqual(f["suggested_op"]["ops"], [{"op": "set_field", "field": "okf_type", "value": "Journal"}])
+        self.assertEqual(f["suggested_op"]["frontmatter_patch"], {"okf_type": "Journal"})
 
     def test_off_rule_note_that_fits_elsewhere_gets_a_move_with_link_count(self):
         for i in range(3):

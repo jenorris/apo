@@ -409,7 +409,7 @@ def _ops_error(ops_arg: list[dict]) -> Exception:
 
 def test_unknown_key_on_op_is_answered_from_the_op_model():
     msg = format_tool_validation_error(
-        "patch_note",
+        "patch",
         _ops_error(
             [
                 {"op": "set_field", "field": "a", "value": 1},
@@ -425,10 +425,10 @@ def test_unknown_key_on_op_is_answered_from_the_op_model():
 @pytest.mark.parametrize("bad, nearest", [("replace", "replace_text"), ("update", None)])
 def test_unknown_op_value_names_index_and_valid_ops(bad, nearest):
     msg = format_tool_validation_error(
-        "patch_note",
+        "patch",
         _ops_error([{"op": "set_field", "field": "a"}, {"op": bad, "find": "a"}]),
     )
-    assert f"patch_note ops[1]: unknown op {bad!r}; valid ops:" in msg
+    assert f"patch ops[1]: unknown op {bad!r}; valid ops:" in msg
     for name in ("set_field", "replace_text", "replace_section", "add_item", "insert_after"):
         assert name in msg
     for gone in ("append_eof", "prepend"):
@@ -440,13 +440,13 @@ def test_unknown_op_value_names_index_and_valid_ops(bad, nearest):
 
 def test_value_error_hint_names_the_op():
     msg = format_tool_validation_error(
-        "patch_note",
+        "patch",
         _ops_error([{"op": "replace_section", "text": "body"}]),
     )
-    assert msg.startswith("patch_note ops[0] (replace_section): ")
+    assert msg.startswith("patch ops[0] (replace_section): ")
     assert "requires heading or chunk_hash" in msg
     empty_find = format_tool_validation_error(
-        "patch_note", _ops_error([{"op": "replace_text", "find": ""}])
+        "patch", _ops_error([{"op": "replace_text", "find": ""}])
     )
     assert "ops[0] (replace_text): replace_text requires a non-empty find" in empty_find
 

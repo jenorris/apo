@@ -104,7 +104,7 @@ class SkillFlawsTest(unittest.TestCase):
         _write(self.root, "services/skills/gooseworks.md", SKILL_NO_UPSTREAM)
         flaws = skill_registry.skill_flaws(self.root)
         self.assertEqual(self.codes(flaws), ["skill.no_upstream"])
-        self.assertEqual(flaws[0].suggested_op["value"], "local")
+        self.assertEqual(flaws[0].suggested_op["frontmatter_patch"], {"upstream": "local"})
 
     def test_duplicate_record(self):
         _write(self.root, "services/skills/a.md", SKILL_NO_UPSTREAM.replace("unknown", "local"))

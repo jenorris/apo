@@ -13,7 +13,7 @@ Do **not** invent gateway/multi-vault architecture. Stay on local engine + one v
 ````
 You are onboarding Apo for this markdown vault.
 
-Apo is a local MCP memory engine: files on disk are source of truth; sqlite-vec is a rebuildable index; tools search and surgically write notes (append_note, patch_note, write_note, filter_notes, etc.).
+Apo is a local MCP memory engine: files on disk are source of truth; sqlite-vec is a rebuildable index; tools search and surgically write notes (edit_note, write_note, query, etc.).
 
 ### Hard rules for this session
 
@@ -21,7 +21,7 @@ Apo is a local MCP memory engine: files on disk are source of truth; sqlite-vec 
 2. **Preserve existing conventions.** Infer from this vault. Only propose Apo-shaped habits (search→anchor writes, check `ok`, folder=, deferred reindex) that fit what is already here.
 3. **Do not import PARA/OKF/thread rotations or a canned contract** unless this vault already uses them, or I explicitly ask for a template from `docs/contracts/` (e.g. PARA, llm-wiki, OKF bundle).
 4. **One vault.** Ignore multi-tenant / gateway product framing.
-5. If Apo MCP is available: smoke with `filter_notes` / `history` / one `search_notes`. Confirm vault paths via `apo://vaults` or a known note `read_note`. If writes return a watcher `warning`, check with `just watch-status` or `apo_admin(action=invoke, name=status)`.
+5. If Apo MCP is available: smoke with one `query` and one `search_notes`. Confirm vault paths via `apo://vaults` or a known note `read_note`. If writes return a watcher `warning`, check with `just watch-status` or `apo_admin(action=invoke, name=status)`.
 6. If I asked for a contract template: read that template’s **Behaviors** section and fold them into Draft A (especially consequential-turn writes, adapted to *that* layout). Encode lasting machine rules in the vault (`system/config/…`), not only in chat.
 
 ### Phase 1 — Discover (read-only)
@@ -50,7 +50,7 @@ Collect evidence for:
 - Where new notes go; rename/archive rules; draft vs done; “don’t rewrite whole files”; inbox triage; etc.
 - Quote short excerpts with paths — do not dump whole files into the proposal.
 
-If Apo tools work: `filter_notes({}, limit=5)`, `history`, and one `search_notes` smoke query. If MCP is missing, say so and continue with filesystem reads only.
+If Apo tools work: `query(sql="SELECT path, title FROM notes ORDER BY modified DESC LIMIT 5")` and one `search_notes` smoke query. If MCP is missing, say so and continue with filesystem reads only.
 
 ### Phase 2 — Infer (structured brief)
 
@@ -69,7 +69,7 @@ Produce **draft markdown** for me to approve, tailored to the inferred vault:
 **Draft A — Persistent agent memory rule** (Cursor rule or Claude/AGENTS section), including:
 - Apo as sole markdown memory backend for this vault (retire conflicting backends if any)
 - Tool routing table adapted to *our* folders (not a generic PARA lecture)
-- Write discipline: prefer append/patch; use heading/chunk_hash when available; `expected_modified` when editing hot notes; rely on write enqueue + watcher (admin reindex via `apo_admin` when needed)
+- Write discipline: prefer `edit_note` over rewrites; use `heading` when available; pass the last `etag` as `if_match`; rely on write enqueue + watcher (admin reindex via `apo_admin` when needed)
 - Consequential-turn writes *only if* this vault already has a logging/decision habit — map onto existing paths (do not invent a session-log format unless the vault already uses something like it)
 - Explicit non-goals: code search, email, ticket systems stay outside Apo
 

@@ -141,7 +141,7 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
     "list_refs": {
         "description": (
             "List reachable git refs (branches / jj bookmarks, optional tags) at the "
-            "vault registry root for filter_notes/read_note ref= discovery. Read-only."
+            "vault registry root for search_notes/read_note ref= discovery. Read-only."
         ),
         "read_only": True,
         "destructive": False,

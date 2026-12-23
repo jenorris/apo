@@ -14,7 +14,7 @@ That pipeline is a **source of pride** (local, faithful, fast enough for daily u
 
 | Prefer | When |
 |--------|------|
-| `filter_notes` | Typed / call-number lookup (`okf_type`, `status`, …) |
+| `query` | Typed / call-number lookup (`okf_type`, `status`, …) |
 | `search_notes` | Meaning recall via the catalog |
 
 ## Why
@@ -23,7 +23,7 @@ Today’s MCP returns:
 
 | Field | Meaning |
 |-------|---------|
-| `tip` | Agent habit coaching (`folder=`, `expected_modified`, …) |
+| `tip` | Agent habit coaching (`folder=`, …) |
 | `warning` | Ops / degraded mode (watcher, BM25-only, …) |
 | OKF soft strings | Corpus quality mixed into warnings |
 
@@ -53,8 +53,9 @@ OKF `enforcement: hard` stays a hard reject (`ok: false`). Soft OKF misses becom
   },
   "remediation": "llm",
   "suggested_op": {
-    "tool": "patch_note",
-    "ops": [{"op": "set_field", "field": "description", "value": null}]
+    "tool": "edit_note",
+    "path": "areas/threads/example.md",
+    "needs": {"frontmatter_patch": ["description"]}
   },
   "message": "missing description (OKF soft floor)"
 }
@@ -65,7 +66,7 @@ OKF `enforcement: hard` stays a hard reject (`ok: false`). Soft OKF misses becom
 | `code` | Stable dotted id — agents branch on this, not `message` |
 | `severity` | `info` \| `warn` \| `error` (non-fatal unless hard OKF) |
 | `remediation` | `auto` (engine) \| `llm` (model judgment) \| `human` (ownership/taxonomy) |
-| `suggested_op` | Optional; `value: null` means LLM must supply content |
+| `suggested_op` | Optional; a call to a live tool (`edit_note` or `move_note`) without its `if_match`. Known values are in `frontmatter_patch`; `needs` lists the keys the LLM must write a value for (never send them as null: a merge patch deletes the key) |
 | `evidence` | Anchors (`field`, `heading`, `chunk_hash`, …) |
 
 ## Loop

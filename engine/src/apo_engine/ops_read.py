@@ -6,6 +6,8 @@ from __future__ import annotations
 from apo_engine import reply_keys as rk
 
 import json
+import os
+import shlex
 import sqlite3
 import time
 from datetime import datetime, time as dt_time, timezone
@@ -688,7 +690,7 @@ def read_note(
                     f"note is {file_bytes} bytes: showing the intro and the {end} {preview.shown} of "
                     f"{preview.total} sections ({preview.titles[0]} … {preview.titles[-1]}). "
                     "mode=toc for the outline, heading= or chunk_hash= for a section, force=true for "
-                    "the whole body (needed before write_note replaces it). append_note needs no read."
+                    "the whole body (needed before write_note replaces it)."
                 )
                 partial = True
     hint = _history_hint(root, path_s, vault=b.name)
@@ -1347,9 +1349,8 @@ def _parse_history_bound(
 def _history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
     """One line when the note has a history sidecar, so an agent can find past values.
 
-    B2 (docs/plans/1.0-history-sidecar.md §5): with the core toolset, agents that read a
-    current-state note did not look for ``history`` (it sits behind ``more_tools``).
-    The reply carries the hint; tool schemas stay unchanged.
+    B2 (docs/plans/1.0-history-sidecar.md §5): agents that read a current-state note did
+    not look for its history on their own. The reply carries the lookup, ready to run.
     """
     from . import history_sidecar as hs
 
@@ -1364,16 +1365,21 @@ def _history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
         return None
     if not n:
         return None
-    target = rel
+    other = ""
     if vault:
         try:
             from . import vaults
 
-            if vault != vaults.load_bindings()[0]:
-                target = f"{vault}:{rel}"
+            other = vault if vault != vaults.load_bindings()[0] else ""
         except Exception:  # noqa: BLE001 - the hint is best effort
             pass
-    return f"{n} past change(s) to this note are recorded: history(path=\"{target}\") returns them with earlier values"
+    if os.environ.get("APO_SURFACE") == "cli":
+        call = "apo-local history" + (f" --vault {other}" if other else "") + f" --path {shlex.quote(rel)}"
+    else:
+        quoted = rel.replace("'", "''")
+        sql = f"SELECT date, field, old_value, new_value FROM milestones WHERE path='{quoted}'"
+        call = "query(" + (f'vaults=["{other}"], ' if other else "") + f'sql="{sql}")'
+    return f"{n} past change(s) to this note are recorded; earlier values: {call}"
 
 
 def _parse_when(raw: Any) -> datetime | None:
@@ -1459,7 +1465,7 @@ def history(
     if (path or "").strip() and browse:
         return _err(
             error="bad_request",
-            message=(f"history(path=) returns one note's git log and takes no {', '.join(browse)}; "
+            message=(f"history with a path returns one note's git log and takes no {', '.join(browse)}; "
                      "drop them, or browse without path"),
         )
 
@@ -1488,7 +1494,7 @@ def history(
         if _hs.is_sidecar(rel_path):
             note = _hs.note_for(rel_path)
             return _err(path=rel_path, error="bad_request", suggestions=[note],
-                        message=f"{rel_path} is a history sidecar; pass the note: history(path={note!r})")
+                        message=f"{rel_path} is a history sidecar; pass the note: {note!r}")
         if not full.exists():
             return _err(path=rel_path, error="not_found", message=f"note not found: {rel_path}")
         milestones = _sidecar_milestones(root, rel_path, limit)

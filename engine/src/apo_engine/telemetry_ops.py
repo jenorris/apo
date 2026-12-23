@@ -9,6 +9,9 @@ from apo_engine import metrics_backend as mb
 from apo_engine import telemetry_contract as tc
 from apo_engine import tool_metrics as tm
 
+# Tools that change part of an existing note.
+_EDIT_TOOLS = frozenset({"edit_note", "edit_notes", "edit_table"})
+
 _DEFAULT_EFFICIENCY = {
     "folder_scoped_target_pct": 80,
     "expand_to_search_target_pct": 10,
@@ -83,13 +86,11 @@ def compute_efficiency(
     errors = int(rollup.get("error_count") or 0)
     error_rate = round(100.0 * errors / total, 1)
 
-    patch_calls = sum(
-        int(r.get("calls") or 0) for r in by_tool if r.get("tool") == "patch_note"
-    )
+    edit_calls = sum(int(r.get("calls") or 0) for r in by_tool if r.get("tool") in _EDIT_TOOLS)
     mtime_set = sum(
         int(r.get("expected_mtime_set") or 0)
         for r in by_tool
-        if r.get("tool") == "patch_note"
+        if r.get("tool") in _EDIT_TOOLS
     )
 
     top_shapes: list[dict[str, Any]] = []
@@ -118,8 +119,6 @@ def compute_efficiency(
     max_err = float(th.get("error_rate_max_pct") or 5)
     if error_rate > max_err:
         tips.append(f"validation error rate {error_rate}% above max {max_err}%")
-    if patch_calls and mtime_set < patch_calls * 0.5:
-        tips.append("expected_modified rarely set on patch_note repeat writes")
 
     return {
         "ok": True,
@@ -142,7 +141,7 @@ def compute_efficiency(
             "top_error_shapes": top_shapes,
         },
         "write_habits": {
-            "patch_note_calls": patch_calls,
+            "edit_calls": edit_calls,
             # Reply key follows the 1.0 argument name; the stored metrics flag
             # keeps `expected_mtime_set` so old rows still aggregate.
             "expected_modified_set": mtime_set,
