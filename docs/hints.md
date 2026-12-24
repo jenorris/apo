@@ -31,4 +31,6 @@ Every reply that has something to say about the vault carries it in one key, `hi
 
 **Reply size.** Hints ride on most replies, so the shape is kept small: `confidence` and `source` are left out at their defaults (`medium`, `core`), and `why` does not repeat what `suggested_op` already carries. The 1.0 gate (H3) holds median reply bytes on the hard and family bench to within 5% of the pre-hints replies.
 
+**Restraint.** A hint is advice, so the bench checks that agents weigh it: `just bench restraint` (`tasks_restraint.py`) runs six write tasks whose replies carry a right high-confidence hint (act on it), a wrong low-confidence hint (leave it) or noise (leave it). Each is checked on disk, and changing any file the task did not name fails. The suite gates only on no regression from its first run.
+
 **Not in 1.0:** remembering dismissed hints per vault; semantic hints (duplicates, contradictions) that need judgment.
