@@ -14,7 +14,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
-from . import config, core, deferred, git_sync, vault_contracts, watch_health, watch_hooks
+from . import config, core, deferred, vault_contracts, watch_health, watch_hooks
 from . import extensions as apo_extensions
 from .note_format import ENGINE_STATE_DIR, is_note_path
 
@@ -548,14 +548,9 @@ def _watch_one(
     debouncer = PathDebouncer(debounce_s)
     index_retry = IndexRetry(debouncer, label=label)
     event_queue: queue.Queue[str] = queue.Queue()
-    sync_ctl = git_sync.VaultSyncController(root, verbose=verbose)
     hook_health = watch_health.HookHealthTracker(root)
     hooks = watch_hooks.WatchHooks(hook_health, verbose=verbose)
 
-    hooks.register(
-        watch_health.GIT_SYNC,
-        lambda *, index_busy: sync_ctl.tick(index_busy=index_busy),
-    )
     # Extension hooks (D24), then third-party apo.watch_hooks factories.
     for name, hook in apo_extensions.watch_hooks(binding, verbose=verbose):
         hooks.register(name, hook)
@@ -684,7 +679,7 @@ def _watch_one(
                             debouncer.touch(p, now=now)
 
                     if apo_write_batch:
-                        sync_ctl.note_apo_writes()
+                        apo_extensions.emit("apo_writes", {"root": str(root)})
 
                     stats = core.process_queues(
                         collection,

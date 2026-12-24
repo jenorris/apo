@@ -75,6 +75,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **Git and Mermaid are extensions** (D24, S2). Core reaches them through
+  service facades (`extensions.service("git" | "mermaid")`), the watcher's
+  extension hooks and a new `apo_writes` event that arms the git-sync debounce.
+  With either off, core takes a plain fallback or refuses with
+  `extension_disabled`. Core → extension allowlist: 55 → 39.
 - **First built-in extensions** (D24, S1). `auth`, `rerank` (with search eval),
   `telemetry` and `projection` moved under `apo_engine/ext/` and load through
   the registry; core reaches them only through hooks (`auth_provider`,

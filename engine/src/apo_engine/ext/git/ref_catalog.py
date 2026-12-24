@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from . import config, vaults
+from apo_engine import config, vaults
 
 _schema_ready: set[str] = set()
 _schema_lock = threading.Lock()

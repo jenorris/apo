@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from apo_engine import atomic_io, git_sync, note_txn
+from apo_engine import atomic_io, note_txn
+from apo_engine.ext.git import git_sync
 from apo_engine.atomic_io import NoteLockTimeout, all_notes_lock, note_write_lock, rewrite_note_locked
 
 from test_git_sync import _VaultRepoCase, _git

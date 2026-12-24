@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import git_contract, note_lint, vault_contracts as vc
+from apo_engine import note_lint, vault_contracts as vc
+from apo_engine.ext.git import git_contract
 
 
 class ContractNamesTest(unittest.TestCase):

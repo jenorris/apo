@@ -14,7 +14,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from apo_engine import config, core, git_catalog, ops, ref_catalog
+from apo_engine import config, core, ops
+from apo_engine.ext.git import git_catalog, ref_catalog
 from apo_engine import ops_guard
 from apo_engine import index_db
 from apo_engine import embeddings

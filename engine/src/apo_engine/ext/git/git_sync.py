@@ -38,7 +38,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from apo_engine import config, git_contract, vaults
+from apo_engine import config, vaults
+from apo_engine.ext.git import git_contract
 
 # Child of the "apo" logger `watch.py` configures with a rotating, timestamped
 # handler — no separate wiring needed here (see `watch._configure_logging`).

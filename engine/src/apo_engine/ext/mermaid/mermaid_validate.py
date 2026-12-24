@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import mermaid_contract as mc
-from . import mermaid_parse as mp
-from . import vaults
-from .note_lint import Flaw
+from apo_engine.ext.mermaid import mermaid_contract as mc
+from apo_engine.ext.mermaid import mermaid_parse as mp
+from apo_engine import vaults
+from apo_engine.note_lint import Flaw
 
 
 def validate_mermaid_text(text: str, rel: str = "") -> list[Flaw]:

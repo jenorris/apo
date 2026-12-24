@@ -8,12 +8,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+from apo_engine import extensions as apo_extensions
 from apo_engine import (
     config,
     core,
     deferred as index_deferred,
-    git_catalog,
-    git_sync,
     vaults,
 )
 from apo_engine.ops_common import _binding, _err, _sqlite_index_err, OpsError
@@ -362,7 +361,10 @@ def git_sync_op(
             message="action must be status|run|pull|rebase|clear_block",
             vault=b.name,
         )
-    out = git_sync.run_action(
+    git = apo_extensions.service("git")
+    if git is None:
+        return apo_extensions.disabled("admin", "git_sync")
+    out = git.run_action(
         root,
         act,  # type: ignore[arg-type]
         message=(message or "").strip() or None,
@@ -379,9 +381,12 @@ def list_refs_op(*, vault: str = "", kind: str = "heads") -> dict[str, Any]:
     except OpsError as e:
         return _err(error=e.code, message=e.message)
     k = (kind or "heads").strip().lower()
+    git = apo_extensions.service("git")
+    if git is None:
+        return apo_extensions.disabled("admin", "list_refs")
     try:
-        refs = git_catalog.list_refs(root, kind=k)
-    except git_catalog.GitCatalogError as e:
+        refs = git.list_refs(root, kind=k)
+    except git.GitCatalogError as e:
         return _err(error=e.code, message=e.message, vault=b.name, root=str(root))
     return {
         "ok": True,

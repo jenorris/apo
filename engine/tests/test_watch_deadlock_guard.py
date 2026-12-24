@@ -10,7 +10,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from apo_engine import config, core, git_sync, ops
+from apo_engine import config, core, ops
+from apo_engine.ext.git import git_sync
 from apo_engine import ops_common
 from apo_engine import embeddings
 from apo_engine import index_db

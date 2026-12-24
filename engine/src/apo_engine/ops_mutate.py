@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from apo_engine import core, okf as apo_okf, refusal_hints, vaults
+from apo_engine import extensions as apo_extensions
 from apo_engine.agent_args import resolve_body_text
 from apo_engine import atomic_io
 from apo_engine.atomic_io import note_write_lock
@@ -254,10 +255,9 @@ def write_note(
     except OpsError as e:
         return _err(path=path, error=e.code, message=e.message)
 
-    if is_mmd_note(path) or (is_markdown_note(path) and "```mermaid" in content):
-        from apo_engine.mermaid_validate import should_block_write
-
-        block, mflaws = should_block_write(content, path)
+    mermaid = apo_extensions.service("mermaid")
+    if mermaid is not None and (is_mmd_note(path) or (is_markdown_note(path) and "```mermaid" in content)):
+        block, mflaws = mermaid.should_block_write(content, path)
         if block:
             return _err(
                 path=path,

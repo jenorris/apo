@@ -4,7 +4,7 @@ Active when ``system/contracts/git-contract.schema.yaml`` (or legacy
 ``system/config/git-contract.schema.yaml``) exists under the vault root **and**
 the vault is inside a git work tree (own ``.git`` or a parent checkout). Used by
 ``history`` for path mode and by ``git_sync`` when ``sync.enabled`` is set
-(see ``apo_engine.git_sync``).
+(see ``apo_engine.ext.git.git_sync``).
 """
 
 from __future__ import annotations

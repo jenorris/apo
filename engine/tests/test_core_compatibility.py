@@ -165,8 +165,8 @@ def test_lower_level_modules_do_not_import_core() -> None:
         "link_index.py",
         "indexing.py",
         "retrieval.py",
-        "ref_catalog.py",
-        "git_catalog.py",
+        "ext/git/ref_catalog.py",
+        "ext/git/git_catalog.py",
     )
     for name in modules:
         tree = ast.parse((package / name).read_text(encoding="utf-8"))
@@ -288,10 +288,10 @@ _LARGE_MODULE_CAPS = {
     "note_lint.py": 1605,
     "ext/projection/host_projection.py": 1312,
     "mcp/server.py": 1306,
-    "git_sync.py": 1220,
+    "ext/git/git_sync.py": 1220,
     "okf_cli.py": 991,
     "ext/telemetry/tool_metrics.py": 932,
-    "git_catalog.py": 887,
+    "ext/git/git_catalog.py": 887,
     "vaults.py": 882,  # +8: VaultBinding remote/contracts (0.45.2); remotes moved to vault_remotes.py
     "link_rewrite.py": 502,  # +12: folder-scoped ids follow moves (0.45.2 link_scopes)
     "note_txn.py": 344,

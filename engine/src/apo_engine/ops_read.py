@@ -14,11 +14,10 @@ from datetime import datetime, time as dt_time, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from apo_engine import extensions as apo_extensions
 from apo_engine import (
     config,
     core,
-    git_catalog,
-    git_contract,
     link_index,
     links,
     note_lint,
@@ -408,14 +407,16 @@ def _attach_structured_table(
         if chunk_kind != "mermaid_node":
             out_sec["format_warning"] = "format=node only valid on a mermaid_node chunk_hash"
             return
-        from . import mermaid_parse as mp
+        mp = apo_extensions.service("mermaid")
+        if mp is None:
+            out_sec["format_warning"] = "format=node needs the mermaid extension, which is not loaded"
+            return
 
         body, _body_line = core._body_start_line(file_text)
         if rel.endswith(".mmd"):
             src = file_text
         else:
-            from . import mermaid_markdown as mm
-
+            mm = mp
             diagram_id = str(chunk.get("table_id") or "")
             block_index = 0
             if "#mermaid-" in diagram_id:
@@ -437,9 +438,7 @@ def _attach_structured_table(
         if node is None:
             out_sec["format_warning"] = f"node {node_id!r} not found in diagram"
             return
-        from . import mermaid_index as mi
-
-        _label_by_id, in_map, out_map = mi.node_relations(diagram)
+        _label_by_id, in_map, out_map = mp.node_relations(diagram)
         out_sec["format"] = "node"
         out_sec["node"] = {
             "id": node.node_id,
@@ -762,10 +761,13 @@ def _read_note_at_ref(
     except ValueError as e:
         return _err(path=path_s, error="bad_path", message=str(e))
 
+    git = apo_extensions.service("git")
+    if git is None:
+        return apo_extensions.disabled("param", "ref")
     try:
-        resolved = git_catalog.resolve_tree(root, ref)
-        text = git_catalog.read_blob(root, resolved.commit_oid, path_s)
-    except git_catalog.GitCatalogError as e:
+        resolved = git.resolve_tree(root, ref)
+        text = git.read_blob(root, resolved.commit_oid, path_s)
+    except git.GitCatalogError as e:
         hint = refusal_hints.no_ref(path_s) if e.code == "not_found" else {}
         return _err(path=path_s, error=e.code, message=e.message, **hint)
 
@@ -1501,9 +1503,10 @@ def history(
             return _err(path=rel_path, error="not_found", message=f"note not found: {rel_path}")
         milestones = _sidecar_milestones(root, rel_path, limit)
 
-        if git_contract.git_contract_active(root):
+        git = apo_extensions.service("git")
+        if git is not None and git.git_contract_active(root):
             try:
-                commits = git_contract.git_file_log(root, rel_path, limit=100)
+                commits = git.git_file_log(root, rel_path, limit=100)
                 if milestones.get("milestones"):
                     _link_commits(milestones["milestones"], commits)
                 commits = commits[: max(1, min(int(limit or 10), 100))]

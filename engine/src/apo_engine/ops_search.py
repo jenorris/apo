@@ -12,7 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from apo_engine import config, core, git_catalog, search_contract, search_recency, vaults
+from apo_engine import config, core, search_contract, search_recency, vaults
+from apo_engine import extensions as apo_extensions
 from apo_engine.agent_args import project_frontmatter, resolve_top_k, resolve_where
 from apo_engine.mcp_backend import shape_search_hits
 from apo_engine.path_ref import (
@@ -265,9 +266,12 @@ def _search_at_ref(
         folder_clean=folder_clean,
         query=query,
     )
+    git = apo_extensions.service("git")
+    if git is None:
+        return apo_extensions.disabled("param", "ref")
     try:
         with vaults.bind(b):
-            resolved = git_catalog.ensure_catalog(root, ref)
+            resolved = git.ensure_catalog(root, ref)
             page, total = core.search_at_ref(
                 query,
                 resolved.tree_oid,
@@ -277,7 +281,7 @@ def _search_at_ref(
                 offset=offset,
                 snippet_chars=snippet_chars,
             )
-    except git_catalog.GitCatalogError as e:
+    except git.GitCatalogError as e:
         return _err(error=e.code, message=e.message)
     except Exception as e:
         return _err(error="git_error", message=str(e)[:400])
@@ -572,9 +576,12 @@ def filter_notes(
             return _err(error="bad_path", message=str(e))
 
     if ref_s:
+        git = apo_extensions.service("git")
+        if git is None:
+            return apo_extensions.disabled("param", "ref")
         try:
             with vaults.bind(b):
-                resolved = git_catalog.ensure_catalog(root, ref_s)
+                resolved = git.ensure_catalog(root, ref_s)
                 total, matches = core.filter_notes_at_ref(
                     where_obj,
                     resolved.tree_oid,
@@ -584,7 +591,7 @@ def filter_notes(
                     sort=sort,
                     order=order,
                 )
-        except git_catalog.GitCatalogError as e:
+        except git.GitCatalogError as e:
             return _err(error=e.code, message=e.message)
         except ValueError as e:
             return _err(error="bad_request", message=str(e))

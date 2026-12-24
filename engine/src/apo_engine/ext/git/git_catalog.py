@@ -18,7 +18,7 @@ from typing import Any, Callable
 
 from apo_engine import content
 from apo_engine.note_format import is_note_path
-from apo_engine import ref_catalog
+from apo_engine.ext.git import ref_catalog
 from apo_engine import retrieval
 
 _GIT_TIMEOUT_S = 60.0

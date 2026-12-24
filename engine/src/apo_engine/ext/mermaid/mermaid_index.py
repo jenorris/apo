@@ -8,9 +8,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import mermaid_contract as mc
-from . import mermaid_parse as mp
-from . import vaults
+from apo_engine.ext.mermaid import mermaid_contract as mc
+from apo_engine.ext.mermaid import mermaid_parse as mp
+from apo_engine import vaults
 
 _FM_FENCE_RE = re.compile(r"^---\s*\n([\s\S]*?)\n---\s*\n", re.M)
 
@@ -242,8 +242,8 @@ def chunk_mermaid_rows(
 
     Returns (rows, next_ord). Each row matches _markdown_chunk_rows 11-tuple shape.
     """
-    from . import config
-    from .core import _content_hash, compute_chunk_id
+    from apo_engine import config
+    from apo_engine.core import _content_hash, compute_chunk_id
 
     _hash = content_hash_fn or _content_hash
     _cid = compute_chunk_id_fn or compute_chunk_id

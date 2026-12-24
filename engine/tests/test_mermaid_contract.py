@@ -9,8 +9,8 @@ from unittest import mock
 
 import yaml
 
-from apo_engine.mermaid_contract import catalog_entry_for, chunk_strategy_for, include_edge_chunks
-from apo_engine.mermaid_index import merge_frontmatter_for_mmd
+from apo_engine.ext.mermaid.mermaid_contract import catalog_entry_for, chunk_strategy_for, include_edge_chunks
+from apo_engine.ext.mermaid.mermaid_index import merge_frontmatter_for_mmd
 
 
 class MermaidContractTest(unittest.TestCase):

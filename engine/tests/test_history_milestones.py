@@ -10,7 +10,8 @@ from unittest import mock
 
 import pytest
 
-from apo_engine import config, core, git_contract, history_sidecar as hs, okf, ops, vaults
+from apo_engine import config, core, history_sidecar as hs, okf, ops, vaults
+from apo_engine.ext.git import git_contract
 from apo_engine import embeddings
 
 CONTRACT = 'okf_version: "0.2"\ntype_field: okf_type\ntype_profiles:\n  Reference: { class: living }\n'
