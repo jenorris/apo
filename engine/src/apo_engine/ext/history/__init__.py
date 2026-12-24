@@ -24,7 +24,10 @@ class HistoryExtension(Extension):
         return {"history": api}
 
     def hints(self, ctx: dict[str, Any]) -> list[dict[str, Any]]:
-        if ctx.get("tool") != "read_note" or not ctx.get("path") or ctx["reply"].get("ok") is False:
+        reply = ctx["reply"]
+        # Not on mode=toc: the outline is a step before reading, and 1.0-rc0 never tipped there.
+        if ctx.get("tool") != "read_note" or not ctx.get("path") or reply.get("ok") is False \
+                or reply.get("scope") == "toc":
             return []
         from apo_engine.ext.history.hints import history_hint
         from apo_engine.ops_common import OpsError, _binding

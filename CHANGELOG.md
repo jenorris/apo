@@ -15,7 +15,8 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 - **`hints[]` replaces `tip`, `flaws[]`, `suggestions` and the query `hint`**
   (D25). One ranked, capped list (`APO_HINTS_MAX`, default 3; applied fixes
   uncapped) with evidence (`why`), `confidence`, `source` and a ready-to-run
-  `suggested_op`. Refusals carry hints too. New `Extension.hints(ctx)` hook;
+  `suggested_op`; `confidence` and `source` are omitted at their defaults
+  (`medium`, `core`) to keep replies within the 1.0 reply-byte budget. Refusals carry hints too. New `Extension.hints(ctx)` hook;
   the history extension's `history.recorded` read hint is built on it. README
   states the mission: Apo notices, the agent decides, the files stay the truth.
 - **Go client removed** (D22). `apo-engine call` and `apo-engine tools` speak

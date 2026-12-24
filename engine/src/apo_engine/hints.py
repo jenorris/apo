@@ -4,11 +4,14 @@ Mission: Apo notices; the agent decides; the files stay the truth. A hint names
 its evidence (``why``) and, when there is one, a ready-to-run call
 (``suggested_op``). It can always be ignored.
 
-Shape (every key but ``code``/``why``/``confidence``/``source`` optional)::
+Shape (every key but ``code``/``why`` optional)::
 
     {"code": "archive.eligible", "why": "status: done for 94 days ...",
      "confidence": "high", "suggested_op": {...}, "source": "lint",
      "path": "areas/x.md", "status": "fixed"}
+
+``confidence`` defaults to ``medium`` and ``source`` to ``core``; a reply omits
+either when it has its default value.
 
 Engine code keeps producing its working vocabulary (``tip``, ``flaws``,
 ``suggestions``, ``hint``); :func:`finalize` turns it into ``hints`` at the reply
@@ -30,6 +33,9 @@ from apo_engine import extensions as apo_extensions
 
 LEGACY_KEYS = ("tip", "flaws", "flaws_total", "suggestions", "hint")
 _CONFIDENCE = {"high": 0, "medium": 1, "low": 2}
+# Omitted on the wire when equal (H3 reply-byte budget): absent confidence = medium, absent source = core.
+_DEFAULTS = {"confidence": "medium", "source": "core"}
+_NO = object()
 _SEVERITY_CONFIDENCE = {"error": "high", "warn": "high", "info": "medium"}
 # Flaw code prefix -> the extension that reports it (flaws were lint's vocabulary).
 _FLAW_SOURCE = (
@@ -97,6 +103,11 @@ def _rank_key(h: dict[str, Any], order: dict[str, int]) -> tuple:
     return (_CONFIDENCE.get(str(h.get("confidence")), 3), order.get(str(h.get("source")), 99), str(h.get("code")))
 
 
+def _compact(h: dict[str, Any]) -> dict[str, Any]:
+    """Drop fields at their default (confidence medium, source core): reply bytes, not meaning."""
+    return {k: v for k, v in h.items() if _DEFAULTS.get(k, _NO) != v}
+
+
 def finalize(reply: Any, *, tool: str, capped: bool = True) -> Any:
     """Turn a reply's working keys into ranked, capped ``hints``; add extension hints."""
     if not isinstance(reply, dict):
@@ -130,7 +141,7 @@ def finalize(reply: Any, *, tool: str, capped: bool = True) -> Any:
     if limit and len(open_) > limit:
         reply["hints_more"] = len(open_) - limit
         open_ = open_[:limit]
-    reply["hints"] = open_ + fixed
+    reply["hints"] = [_compact(h) for h in open_ + fixed]
     if total is not None and not capped:
         reply["hints_total"] = total
     return reply

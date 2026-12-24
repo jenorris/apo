@@ -37,8 +37,6 @@ def history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
             pass
     if os.environ.get("APO_SURFACE") == "cli":
         call = "apo-local history" + (f" --vault {other}" if other else "") + f" --path {shlex.quote(rel)}"
-    else:
-        quoted = rel.replace("'", "''")
-        sql = f"SELECT date, field, old_value, new_value FROM milestones WHERE path='{quoted}'"
-        call = "query(" + (f'vaults=["{other}"], ' if other else "") + f'sql="{sql}")'
-    return f"{n} past change(s) to this note are recorded; earlier values: {call}"
+        return f"{n} past change(s) to this note are recorded; earlier values: {call}"
+    # MCP: the hint's suggested_op carries the query, so the line does not repeat it.
+    return f"{n} past change(s) to this note are recorded; suggested_op lists earlier values"

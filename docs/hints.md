@@ -8,7 +8,7 @@ Every reply that has something to say about the vault carries it in one key, `hi
    "confidence": "high", "source": "lint",
    "suggested_op": {"tool": "move_note", "src": "areas/x.md", "dst": "archives/x.md"}},
   {"code": "format.trailing_ws", "why": "trailing whitespace or missing final newline",
-   "confidence": "medium", "source": "lint", "status": "fixed"}
+   "source": "lint", "status": "fixed"}
 ],
 "hints_more": 2
 ```
@@ -17,8 +17,8 @@ Every reply that has something to say about the vault carries it in one key, `hi
 |---|---|
 | `code` | Stable dotted id. Former flaw codes carry over; a former tip is `core.tip`, a refusal's "did you mean" is `path.did_you_mean`, a query's zero-row or containment help is `query.hint`, a note's recorded history is `history.recorded` |
 | `why` | Evidence a reader can check |
-| `confidence` | `high` \| `medium` \| `low` (from a former flaw's severity: error and warn are high, info is medium) |
-| `source` | `core` or the extension that produced it |
+| `confidence` | `high` \| `medium` \| `low` (from a former flaw's severity: error and warn are high, info is medium). Omitted when `medium` |
+| `source` | `core` or the extension that produced it. Omitted when `core` |
 | `suggested_op` | Optional ready-to-run call, without `if_match`; keys the caller must fill are listed under `needs` |
 | `path` | Only when it differs from the reply's own path (list replies, link problems elsewhere) |
 | `status` | `fixed` when Apo already applied it (lint auto-fixes); then there is no `suggested_op` |
@@ -27,6 +27,8 @@ Every reply that has something to say about the vault carries it in one key, `hi
 
 **Refusals** (`ok: false`) carry `hints` in the same shape: a missing note's near matches come back as `path.did_you_mean` hints with a `read_note` call.
 
-**Where hints come from.** Engine code keeps its working vocabulary; `apo_engine.hints.finalize` converts it at the reply boundary of every MCP tool and of `apo-local`'s JSON, then adds each loaded extension's `hints(ctx)` ([extensions.md](extensions.md)). The history extension's `history.recorded` hint (a note's past values are recorded, with the `query` that shows them) is the first one built on the hook.
+**Where hints come from.** Engine code keeps its working vocabulary; `apo_engine.hints.finalize` converts it at the reply boundary of every MCP tool and of `apo-local`'s JSON, then adds each loaded extension's `hints(ctx)` ([extensions.md](extensions.md)). The history extension's `history.recorded` hint (a note's past values are recorded, with the `query` that shows them in `suggested_op`; not on `mode=toc`) is the first one built on the hook.
+
+**Reply size.** Hints ride on most replies, so the shape is kept small: `confidence` and `source` are left out at their defaults (`medium`, `core`), and `why` does not repeat what `suggested_op` already carries. The 1.0 gate (H3) holds median reply bytes on the hard and family bench to within 5% of the pre-hints replies.
 
 **Not in 1.0:** remembering dismissed hints per vault; semantic hints (duplicates, contradictions) that need judgment.

@@ -33,7 +33,10 @@ class FinalizeTest(unittest.TestCase):
         self.assertEqual([h["code"] for h in out["hints"]], ["link.broken", "core.tip"])
         self.assertEqual(out["hints"][0]["why"], "m link.broken")
         self.assertEqual(out["hints"][0]["confidence"], "high")  # warn -> high
-        self.assertEqual(out["hints"][1]["source"], "core")
+        # Defaults are omitted on the wire: medium confidence and core source.
+        self.assertNotIn("source", out["hints"][1])
+        self.assertNotIn("confidence", out["hints"][1])
+        self.assertEqual(out["hints"][0]["source"], "lint")
 
     def test_no_hints_key_when_there_is_nothing_to_say(self):
         out = hints.finalize({"ok": True, "path": "a.md"}, tool="read_note")
@@ -126,7 +129,7 @@ class HookTest(unittest.TestCase):
 
         self._registry(Ext())
         out = hints.finalize({"tip": "core says"}, tool="t")
-        self.assertEqual([h["source"] for h in out["hints"]], ["core", "zed"])
+        self.assertEqual([h.get("source", "core") for h in out["hints"]], ["core", "zed"])
 
 
 class WireTest(unittest.TestCase):

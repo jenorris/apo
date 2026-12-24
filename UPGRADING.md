@@ -331,14 +331,15 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
 - **D25 Hints.** Replies carry `hints[]` instead of `tip`, `flaws`,
   `flaws_total`, `suggestions` and the query `hint`; there is no dual-emit.
-  Each hint has `code`, `why`, `confidence`, `source`, and optionally
-  `suggested_op`, `path` and `status: fixed` (a former flaw's `message` is
-  `why`; its `severity` becomes `confidence`). At most `APO_HINTS_MAX` (default
+  Each hint has `code` and `why`, and optionally `confidence` (absent means
+  `medium`), `source` (absent means `core`), `suggested_op`, `path` and
+  `status: fixed` (a former flaw's `message` is `why`; its `severity` becomes
+  `confidence`). At most `APO_HINTS_MAX` (default
   3) actionable hints per reply, with `hints_more` counting the rest; applied
   fixes are always listed. `vault(action=lint)` lists `hints` with
   `hints_total`. Refusals carry `hints` (`path.did_you_mean` with a `read_note`
   call) instead of `suggestions`. The `read_note` history tip is now the
-  `history.recorded` hint, with a `query` `suggested_op`. Callers that read
+  `history.recorded` hint, with a `query` `suggested_op` (not on `mode=toc`). Callers that read
   `tip` or `flaws` from replies: read `hints`. The vault CLI already does.
 - **D24 Extensions (S6).** No runtime change. Core no longer refuses writes to
   `*.history.yaml` only when history is loaded: it refuses them always, so an

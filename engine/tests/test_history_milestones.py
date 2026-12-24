@@ -10,7 +10,7 @@ from unittest import mock
 
 import pytest
 
-from apo_engine import config, core, ops, vaults
+from apo_engine import config, core, hints, ops, vaults
 from apo_engine.ext.history import history_sidecar as hs
 from apo_engine.ext import okf
 from apo_engine.ext.git import git_contract
@@ -137,7 +137,11 @@ def test_read_note_hints_at_history(vault, monkeypatch):
     _milestones(vault, 3)
     (h,) = [h for h in _read_hints("r/n.md") if h["code"] == "history.recorded"]
     assert h["why"].startswith("3 past change(s)")
-    assert "FROM milestones WHERE path='r/n.md'" in h["why"] and "path='r/n.md'" in h["suggested_op"]["sql"]
+    # The query rides in suggested_op only; the line does not repeat it (H3 reply-byte budget).
+    assert "milestones" not in h["why"] and "path='r/n.md'" in h["suggested_op"]["sql"]
+    assert "confidence" not in h and h["source"] == "history"  # medium is the omitted default
+    toc = hints.finalize(ops.read_note("r/n.md", mode="toc"), tool="read_note").get("hints") or []
+    assert not [x for x in toc if x["code"] == "history.recorded"]  # never on the outline
     monkeypatch.setenv("APO_SURFACE", "cli")
     assert any("apo-local history --path r/n.md" in h["why"] for h in _read_hints("r/n.md"))
     (vault / "r/n.history.yaml").write_text("milestones: [", encoding="utf-8")
