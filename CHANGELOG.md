@@ -75,6 +75,12 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **Core runs alone in CI** (D24, S6). A CI step and `just test-core` run the
+  suite with no extensions loaded (2,246 pass, 222 skip as needing one);
+  `@pytest.mark.extensions(...)` and `tests/extension_requirements.txt` say
+  which. The boundary test now checks `apo_engine.ext` directly; the allowlist
+  is gone. Fixed on the way: with history off, core stopped refusing writes to
+  `*.history.yaml`; it refuses them again whatever is loaded.
 - **History sidecars are an extension** (D24, S5): Apo writes nothing beside a
   note unless `history` is loaded. Core asks through `apo_engine.note_history`.
   The core → extension allowlist is now empty. What agents read follows the

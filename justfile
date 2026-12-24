@@ -99,6 +99,10 @@ tool-reinstall:
 test *ARGS:
     cd engine && PYTHONPATH=src .venv/bin/python -m pytest tests $(.venv/bin/python -c 'import xdist' 2>/dev/null && echo '-n auto') {{ARGS}}
 
+# Core alone (D24): every extension off; tests that need one are skipped.
+test-core *ARGS:
+    cd engine && APO_TEST_EXTENSIONS=none PYTHONPATH=src .venv/bin/python -m pytest tests $(.venv/bin/python -c 'import xdist' 2>/dev/null && echo '-n auto') {{ARGS}}
+
 # Hermetic interactive-search benchmark. Pass benchmark flags after `--`,
 # for example: `just benchmark-search -- --samples 100 --output /tmp/apo.json`.
 benchmark-search *ARGS:

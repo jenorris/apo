@@ -1,3 +1,0 @@
-# Core -> extension imports that exist today (D24). This list only shrinks:
-# route the call through apo_engine.extensions, then delete the line.
-# Checked by tests/test_extension_boundary.py.

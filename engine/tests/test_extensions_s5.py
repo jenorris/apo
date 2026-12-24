@@ -45,7 +45,8 @@ class HistoryOffTest(unittest.TestCase):
         self.assertIsNone(note_history.stage_move_sidecars(txn, root, "a.md", "b.md", overwrite=False, dst_note=False))
         self.assertEqual(txn.method_calls, [])
         self.assertIsNone(note_history.remove_with_note(root, "a.md"))
-        self.assertFalse(note_history.is_sidecar("a.history.yaml"))
+        # Core still knows the pattern: writes to sidecars stay refused with history off.
+        self.assertTrue(note_history.is_sidecar("a.HISTORY.yaml"))
 
     def test_cause_refuses_without_history_and_absent_cause_passes(self):
         _with("none")

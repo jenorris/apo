@@ -64,8 +64,15 @@ def remove_with_note(root: Path, rel: str) -> str | None:
 
 
 def is_sidecar(rel: str) -> bool:
+    """A ``*.history.yaml`` path (any case). Core knows the pattern even without the
+    extension: it keeps sidecars out of the index and refuses writes to them, so an
+    agent cannot plant history that the extension would later read as milestones."""
     h = service()
-    return bool(h.is_sidecar(rel)) if h is not None else False
+    if h is not None:
+        return bool(h.is_sidecar(rel))
+    from apo_engine.note_format import HISTORY_SIDECAR_GLOB
+
+    return (rel or "").replace("\\", "/").casefold().endswith(HISTORY_SIDECAR_GLOB.lstrip("*"))
 
 
 def has_sidecar(rel: str) -> bool:
