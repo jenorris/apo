@@ -11,6 +11,7 @@ Minimum to boot: set `APO_NOTES_ROOT` (and usually `APO_INDEX`) in `.env`. Every
 | `APO_RUNTIME_COLLECTION` | `notes_global` | Deferred-queue / runtime namespace |
 | `APO_SURFACE` | `apo` | Author recorded on history milestones (the MCP server sets `mcp`, the CLIs `cli`) |
 | `APO_DEFERRED_DIR` | `~/.apo` | Runtime dir for queues + tool metrics (tests/sandboxes override) |
+| `APO_EXTENSIONS` | `all` | Which extensions load: `all`, `none`, or a comma list of names — see [extensions.md](extensions.md) |
 | `APO_MCP_TOOLSET` | `full` | `core` publishes 7 everyday tools (incl. `delete_note`) + `more_tools`/`call_more` (−66% schema tokens); `--toolset` overrides. See [UPGRADING.md](../UPGRADING.md) |
 | `APO_NOTE_LOCK_WAIT_S` | `10` | How long a bulk writer (`lint_fix`, hygiene, `okf fix`/`linkify`, contract migrate) waits for one note's lock before skipping it as busy |
 

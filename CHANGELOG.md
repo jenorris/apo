@@ -75,6 +75,12 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **Extension registry** (D24, S0). `apo_engine.extensions` loads extensions
+  from the `apo.extensions` entry-point group, selected by `APO_EXTENSIONS`
+  (`all`, `none`, or names) and ordered by `requires`; `apo_admin status` lists
+  them, and MCP instructions append each loaded extension's fragment. A test
+  forbids new core → extension imports, ratcheting today's 67 down to zero
+  (`tests/extension_boundary_allowlist.txt`). See `docs/extensions.md`.
 - **`edit_notes`: atomic batch edit (more tier).** Up to 500 `edit_note` changes in one call, all or nothing: every `if_match` is checked under the note locks first, every new text is computed in memory, then notes and history sidecars commit in one `NoteTxn`. Any failure writes nothing and the reply lists each failing item. The MCP surface is 11 tools (about 14.2k chars).
 - **0.45.2 on the 1.0 surface (contracts overlay, folder-scoped link fields, cross-repo links).** Merged from `main`. Links from GitHub URLs to registered vaults are now read through `query`: a `links` row with `status='foreign'` has `target` resolved to the note's path in `target_vault` when that vault is part of the query (`vaults=[...]`), by exact path, else a unique stem or title; otherwise `target` stays the link key. Folder-scoped ids (`link_fields` `under:` / `folder_note:`) resolve in `links`, `within` and `edges` as the index resolves them, and `move_note` rewrites them: a renamed note gets its new id, and a move out of the field's folder refuses (`link_rewrite_failed`). The 0.45.2 forward-compatibility code is not carried: on 1.0 the new names are the only names.
 - **Retitle warning.** When `edit_note` or a `write_note` overwrite changes `title`, the reply's `warning` counts the in-vault links that reached the note by the old title and now dangle, with a `tip` (no schema change).

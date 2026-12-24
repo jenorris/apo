@@ -25,6 +25,7 @@ from apo_engine import ops as apo_ops
 from apo_engine import vaults as apo_vaults
 from apo_engine.mcp_auth import build_auth_provider_from_env
 from apo_engine.tool_aliases import RetiredToolMiddleware
+from apo_engine import extensions as apo_extensions
 from apo_engine.mcp_instructions import MCP_INSTRUCTIONS as _MCP_INSTRUCTIONS
 from apo_engine.mcp_action_schemas import (
     VAULT_ACTION_FIELD_DESC,
@@ -216,7 +217,8 @@ def _top_level_dirs(v: Vault) -> list[str]:
 # instance with APO_MCP_AUTH=google (the public portal endpoint) pays for or
 # is gated by auth.
 _AUTH_PROVIDER = build_auth_provider_from_env()
-mcp = FastMCP("Apo", instructions=_MCP_INSTRUCTIONS, auth=_AUTH_PROVIDER)
+# Server instructions: core text plus each loaded extension's fragment (D24).
+mcp = FastMCP("Apo", instructions=apo_extensions.instructions(_MCP_INSTRUCTIONS), auth=_AUTH_PROVIDER)
 
 # FastMCP wraps middleware with reversed(list): first added = outermost.
 # Metrics must sit *outside* validation rewrite so schema rejects are recorded as
@@ -389,6 +391,7 @@ def _status_sync() -> dict:
         "watcher": apo_ops.watcher_status(),
         "index_visibility": apo_ops.index_visibility(),
         "runtime_file": str(_runtime_config_path()),
+        "extensions": apo_extensions.registry().status(),
     }
 
 

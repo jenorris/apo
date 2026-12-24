@@ -97,7 +97,7 @@ Full reference and migration from 0.x tools: [docs/mcp-1.0.md](docs/mcp-1.0.md).
 
 ## Extensions
 
-Everything below is **off unless you turn it on**, either with a vault contract or a setting. Core Apo works without any of it.
+Everything below is **off unless you turn it on**, either with a vault contract or a setting. Core Apo works without any of it. In 1.0 each becomes an extension behind one registry ([docs/extensions.md](docs/extensions.md)).
 
 **Vault contracts** — a schema file in `<vault>/system/contracts/` turns these on for that vault:
 
