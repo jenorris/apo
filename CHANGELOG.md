@@ -368,6 +368,7 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
 - **`edit_note` / `edit_notes` refuse malformed edits.** A missing or misnamed `new` deleted text and a null wrote `None`. `heading` now applies to `{after, new}`, `position: "start"` works without a heading, and `frontmatter_patch` follows RFC 7386 for `{}` and for null on a missing key.
 - **`move_note` changes only links to the moved note.** Moving `Harrow` also rewrote `Harrow Keep` and neighbouring frontmatter fields. Unquoted inline lists are rewritten, a symlink to a linking note no longer blocks the move, and the refusal no longer advises a parameter MCP does not have.
 - **Folders starting with a dot are not indexed.** `.obsidian` and `.trash` notes could appear in search and block moves.
+- **Links catch up with a contract saved during a link refresh.** A contract saved while a refresh or a full rebuild was reading notes was marked as applied, so its new `link_fields` had no effect until the contract changed again.
 - **Table cells keep an escaped pipe.** Writing back a cell with `\|` split it in two.
 - **`query` survives unindexed and many vaults.** One vault without an index broke every default query, and more than 10 vaults raised an error in `query`, `schema` and not-found suggestions.
 - **The lag warning is accurate.** It named at most 5 notes and called all others current.
