@@ -18,9 +18,10 @@ import yaml
 from fastmcp import Client, FastMCP
 from fastmcp.server.auth import AccessToken
 
-from apo_engine import caller_middleware, history_sidecar as hs, history_stamp, ops, ops_edit, sql_read
+from apo_engine import caller_middleware, ops, ops_edit, sql_read
+from apo_engine.ext.history import history_sidecar as hs, history_stamp
 from apo_engine.caller_middleware import CallerIdentityMiddleware, caller_from_token
-from apo_engine.history_stamp import cause_gate, stamp_context
+from apo_engine.ext.history.history_stamp import cause_gate, stamp_context
 from apo_engine.ext.auth.mcp_auth import AuthConfigError, load_persona_config
 from apo_engine.ext.okf.contract import check_contract
 
@@ -314,7 +315,7 @@ def test_stamp_cause_key_unit():
 def test_cause_accepts_a_unique_title(tmp_path):
     import pytest
 
-    from apo_engine.history_stamp import CauseError, resolve_cause
+    from apo_engine.ext.history.history_stamp import CauseError, resolve_cause
 
     (tmp_path / "events").mkdir()
     (tmp_path / "events" / "Snow Day.md").write_text("---\nokf_type: Event\n---\n")
@@ -336,7 +337,7 @@ def test_cause_accepts_a_unique_title(tmp_path):
 
 
 def test_cause_refuses_hidden_paths(tmp_path):
-    from apo_engine.history_stamp import CauseError, resolve_cause
+    from apo_engine.ext.history.history_stamp import CauseError, resolve_cause
 
     (tmp_path / ".git").mkdir()
     (tmp_path / ".git" / "config").write_text("x")

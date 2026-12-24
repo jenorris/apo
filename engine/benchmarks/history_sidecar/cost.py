@@ -62,7 +62,8 @@ def churn(root: Path, *, days: int = 30, ops_per_day: int = 70, living: int = 30
     from collections import Counter
     from datetime import datetime, timedelta, timezone
 
-    from apo_engine import history_sidecar as hs, history_stamp, ops
+    from apo_engine import ops
+    from apo_engine.ext.history import history_sidecar as hs, history_stamp
 
     rng = random.Random(seed)
     (root / "r").mkdir(exist_ok=True)
@@ -124,7 +125,8 @@ def churn(root: Path, *, days: int = 30, ops_per_day: int = 70, living: int = 30
 
 def index_effect(root: Path, *, notes: int = 60, queries: int = 40) -> dict:
     """B3(c): chunk count and search p50, sidecars present vs removed (same notes)."""
-    from apo_engine import core, history_sidecar as hs, ops
+    from apo_engine import core, ops
+    from apo_engine.ext.history import history_sidecar as hs
 
     (root / "c").mkdir(exist_ok=True)
     for i in range(notes):
@@ -167,7 +169,8 @@ def main() -> int:
             "/tmp" not in os.environ.get("HOME", ""):
         print("refusing: set HOME to a temp dir", file=sys.stderr)
         return 2
-    from apo_engine import config, core, history_sidecar as hs, ops, vaults
+    from apo_engine import config, core, ops, vaults
+    from apo_engine.ext.history import history_sidecar as hs
     from apo_engine.ext import okf
 
     tmp = Path(tempfile.mkdtemp(prefix="apo-b3-"))

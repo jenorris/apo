@@ -84,7 +84,7 @@ def _set(ops, rel: str, **fields) -> None:
 
 def after_index_patches(ops) -> None:
     """Engine-stamped history in the saga vault (bound by the harness)."""
-    from apo_engine.history_stamp import stamp_context
+    from apo_engine.ext.history.history_stamp import stamp_context
 
     # S4a: two callers, one note, one day.
     with stamp_context(caller="gm"):

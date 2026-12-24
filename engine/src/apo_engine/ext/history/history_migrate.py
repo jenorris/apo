@@ -30,8 +30,8 @@ from typing import Any
 
 import yaml
 
-from . import history_sidecar as hs
-from .atomic_io import atomic_write_text, note_write_lock
+from apo_engine.ext.history import history_sidecar as hs
+from apo_engine.atomic_io import atomic_write_text, note_write_lock
 
 BUNDLE_VERSION = 1
 AUTHOR = "import"
@@ -307,8 +307,8 @@ def _merged_sidecar(root: Path, rel: str, imported: list[dict[str, Any]]) -> tup
 
 def find(root: Path, folder: str) -> list[Proposal]:
     """Proposals for every living note under ``folder`` (vault-relative) with body history."""
-    from apo_engine.ext.okf.type_profiles import _contract, class_for_fm
-    from .history_stamp import _split
+    from apo_engine.concepts import class_for_fm, get_contract as _contract
+    from apo_engine.ext.history.history_stamp import _split
 
     c = _contract(root)
     if c is None:

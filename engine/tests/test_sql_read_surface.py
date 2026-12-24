@@ -166,7 +166,7 @@ def test_fields_at_walks_milestones_backwards(surf):
 def test_milestones_cache_skips_parsing_and_rereads_edits(surf, monkeypatch):
     import yaml
 
-    from apo_engine import history_sidecar as hs
+    from apo_engine.ext.history import history_sidecar as hs
     from apo_engine import sql_read
 
     sql_read._SIDECAR_CACHE.clear()

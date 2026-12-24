@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 import yaml
 
-from apo_engine import history_sidecar as hs
+from apo_engine.ext.history import history_sidecar as hs
 
 EST = timezone(timedelta(hours=-5))
 T0 = datetime(2026, 12, 8, 10, 0, 0, tzinfo=EST)

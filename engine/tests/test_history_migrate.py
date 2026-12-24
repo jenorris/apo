@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from apo_engine import cli, history_migrate as hm, history_sidecar as hs
+from apo_engine import cli
+from apo_engine.ext.history import history_migrate as hm, history_sidecar as hs
 from apo_engine.ext import okf
 
 CONTRACT = """\

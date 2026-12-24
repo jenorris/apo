@@ -308,6 +308,15 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   the env names are ignored. Drop the arguments; plain `search_notes` is the
   same hybrid search. The `apo-query-expand` Ollama model can be removed
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
+- **D24 Extensions (S5).** `history` is an extension. Modules moved:
+  `history_sidecar`, `history_stamp`, `history_migrate` →
+  `apo_engine.ext.history.*`; core asks through `apo_engine.note_history`.
+  Without `history`: nothing is written beside notes, `cause=` refuses with
+  `extension_disabled`, `milestones`/`fields_at` are empty, and
+  `apo-engine history` is absent. The git extension now contributes the
+  instructions' `ref=` sentence (the text is unchanged with it loaded). With
+  extensions off, the `query` description and extension-owned parameter
+  descriptions are shorter; tools and parameters are unchanged.
 - **D24 Extensions (S4).** `okf` is an extension. Modules moved: the
   `apo_engine.okf` package → `apo_engine.ext.okf`; `okf_cli`, `okf_types_admin`,
   `type_registry`, `type_discovery`, `type_profiles` → `apo_engine.ext.okf.*`.

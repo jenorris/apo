@@ -16,7 +16,7 @@ from apo_engine import extensions as apo_extensions
 from apo_engine.agent_args import resolve_body_text
 from apo_engine import atomic_io
 from apo_engine.atomic_io import note_write_lock
-from apo_engine.history_stamp import stamp_after_write
+from apo_engine.note_history import stamp_after_write
 from apo_engine.chunk_anchor import materialize_ops_chunk_hashes, resolve_chunk_anchor
 from apo_engine.json_patch import apply_json_patch
 from apo_engine.markdown_patch import (

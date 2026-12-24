@@ -14,5 +14,7 @@ MCP_INSTRUCTIONS = (
     "Reads and writes return etag: pass it as if_match on the next write. "
     "Write: edit_note(frontmatter_patch=, edits=[{old,new}], append=); edit_table(sql=); "
     "write_note creates a note. move_note, delete_note. "
-    "Other vaults: vault= or vault_id:path. ref= reads a git tip; never on writes."
+    "Other vaults: vault= or vault_id:path."
 )
+# Extensions append their own sentence (D24): with every built-in loaded the
+# text is unchanged; e.g. the git extension adds "ref= reads a git tip; ...".

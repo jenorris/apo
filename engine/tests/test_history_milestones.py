@@ -10,7 +10,8 @@ from unittest import mock
 
 import pytest
 
-from apo_engine import config, core, history_sidecar as hs, ops, vaults
+from apo_engine import config, core, ops, vaults
+from apo_engine.ext.history import history_sidecar as hs
 from apo_engine.ext import okf
 from apo_engine.ext.git import git_contract
 from apo_engine import embeddings

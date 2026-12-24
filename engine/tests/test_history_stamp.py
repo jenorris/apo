@@ -12,7 +12,8 @@ from unittest import mock
 import pytest
 import yaml
 
-from apo_engine import config, core, history_sidecar as hs, history_stamp, ops, vaults
+from apo_engine import config, core, ops, vaults
+from apo_engine.ext.history import history_sidecar as hs, history_stamp
 from apo_engine.ext import okf
 from apo_engine import embeddings
 

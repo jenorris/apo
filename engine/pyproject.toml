@@ -68,6 +68,7 @@ apo-mcp = "apo_engine.mcp.server:main"
 [project.entry-points."apo.extensions"]
 auth = "apo_engine.ext.auth:AuthExtension"
 git = "apo_engine.ext.git:GitExtension"
+history = "apo_engine.ext.history:HistoryExtension"
 lint = "apo_engine.ext.lint:LintExtension"
 mermaid = "apo_engine.ext.mermaid:MermaidExtension"
 okf = "apo_engine.ext.okf.extension:OkfExtension"

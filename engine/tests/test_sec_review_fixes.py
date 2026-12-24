@@ -104,7 +104,7 @@ def test_l3_batch_reports_and_stamps_the_resolved_path(vault):
 @pytest.mark.parametrize("target,link", [(".env", "leak.md"), ("n/a.history.yaml", "hist.md"),
                                          ("secret.txt", "plain.md"), (".git/config", "cfg")])
 def test_l2_cause_symlink_to_non_note_is_refused(vault, target, link):
-    from apo_engine import history_stamp
+    from apo_engine.ext.history import history_stamp
 
     t = vault / target
     t.parent.mkdir(parents=True, exist_ok=True)
@@ -116,14 +116,14 @@ def test_l2_cause_symlink_to_non_note_is_refused(vault, target, link):
 
 
 def test_l2_cause_sidecar_case_alias_is_refused(vault):
-    from apo_engine import history_stamp
+    from apo_engine.ext.history import history_stamp
 
     with pytest.raises(history_stamp.CauseError, match="sidecar"):
         history_stamp.resolve_cause(vault, "n/a.HISTORY.yaml")
 
 
 def test_l2_cause_symlink_to_a_note_resolves_to_the_note(vault):
-    from apo_engine import history_stamp
+    from apo_engine.ext.history import history_stamp
 
     (vault / "alias.md").symlink_to(vault / "n/a.md")
     assert history_stamp.resolve_cause(vault, "alias.md") == "n/a.md"

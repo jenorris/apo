@@ -161,7 +161,7 @@ def test_lag_warning_only_when_it_can_matter(bakeoff):
 def test_milestones_parse_with_libyaml(bakeoff, monkeypatch):
     import yaml
 
-    from apo_engine import history_sidecar as hs
+    from apo_engine.ext.history import history_sidecar as hs
     from apo_engine import sql_read
 
     sql_read._SIDECAR_CACHE.clear()  # parsed sidecars are cached across queries

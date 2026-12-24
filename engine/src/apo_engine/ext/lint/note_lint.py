@@ -1215,11 +1215,14 @@ def detect_history_sidecar(
     content: str, *, path: str, vault_root: Path | None, vault: str = ""
 ) -> list[Flaw]:
     """Shape errors for a ``<stem>.history.yaml`` sidecar (history_sidecar.check_sidecar)."""
-    from apo_engine.history_sidecar import check_sidecar
+    from apo_engine import note_history
 
+    h = note_history.service()
+    if h is None:
+        return []
     return [Flaw(code=code, severity="error", path=path, vault=vault or None,
                  remediation="human", message=msg)
-            for code, msg in check_sidecar(content, rel=path, vault_root=vault_root)]
+            for code, msg in h.check_sidecar(content, rel=path, vault_root=vault_root)]
 
 
 def lint_note(
@@ -1242,7 +1245,7 @@ def lint_note(
 
     Returns (content_after_auto_fix, flaws).
     """
-    from apo_engine.history_sidecar import is_sidecar
+    from apo_engine.note_history import is_sidecar
 
     if is_sidecar(path):
         # Not a note: only the sidecar shape applies (no OKF, format or link detectors).
