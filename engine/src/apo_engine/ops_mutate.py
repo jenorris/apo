@@ -589,7 +589,9 @@ def append_note(
                     anchor_label = words_match
                     detail = f"{detail} (heading {resolved_heading!r} matched {words_match!r} by its words)"
             else:
-                merged, detail = apply_append(lines, text, heading=None, position="end")
+                if position == "start":
+                    anchor_label = "document start"
+                merged, detail = apply_append(lines, text, heading=None, position=position)
         except PatchError as e:
             return _err(path=path, error=e.code, message=e.message, suggestions=e.suggestions)
 
@@ -882,9 +884,11 @@ def _apply_replace_table(
 
     merge = op.get("merge") or merge_default_of(rule) or "replace"
     if merge == "replace":
-        table.headers[:] = headers_in
-        table.rows[:] = tm.dicts_to_rows(headers_in, records)
-        table.alignments[:] = []
+        # No rows name no columns: the table keeps its header and becomes empty.
+        if headers_in and headers_in != table.headers:
+            table.headers[:] = headers_in
+            table.alignments[:] = []
+        table.rows[:] = tm.dicts_to_rows(table.headers, records)
         return
 
     allow_new = op.get("allow_new_columns")

@@ -91,7 +91,7 @@ def _move_bound(
     expected_modified: float | None,
     rewrite_links: bool,
 ) -> dict[str, Any]:
-    from apo_engine import link_rewrite, note_txn
+    from apo_engine import link_rewrite, note_txn, txn_recovery
 
     recovered = note_txn.recover()
 
@@ -118,9 +118,11 @@ def _move_bound(
     else:
         return _err(src=src, dst=dst, error="busy",
                     message="notes linking to src kept changing; retry the move")
-    done = [r for r in recovered if r.get("action") in ("rolled_back", "finished")]
-    if done and out.get("ok"):
-        out["recovered_txns"] = len(done)
+    n_recovered, kept_warning = txn_recovery.recovery_reply(recovered, root)
+    if n_recovered and out.get("ok"):
+        out["recovered_txns"] = n_recovered
+    if kept_warning:
+        out["warning"] = f"{out['warning']} | {kept_warning}" if out.get("warning") else kept_warning
     return out
 
 
@@ -192,7 +194,7 @@ def _move_locked(
                 src=src, dst=dst, error="link_rewrite_failed",
                 message=(
                     "the move would leave links it cannot rewrite safely; nothing was changed. "
-                    "Fix the listed links, or pass rewrite_links=false to move without rewriting"
+                    "Edit the listed links by hand (a plain [[name]] link needs no rewriting), then retry"
                 ),
                 problems=plan.problems[:20],
             )

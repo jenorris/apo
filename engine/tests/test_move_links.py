@@ -152,6 +152,7 @@ class RefusalTest(MoveLinksBase):
             out = self.move("a/t.md", "b/t.md")
         self.assertFalse(out["ok"])
         self.assertEqual(out["error"], "link_rewrite_failed")
+        self.assertNotIn("rewrite_links", out["message"])  # move_note over MCP has no such parameter
         self.assertIn("r/ref.md: nope", out["problems"])  # the post-rewrite check also flags it
         self.assertEqual(self.snapshot(), before)
 

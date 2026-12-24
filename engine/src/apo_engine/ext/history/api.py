@@ -9,6 +9,7 @@ from apo_engine.ext.history.history_sidecar import (
     load,
     note_for,
     sidecar_for,
+    split_parts,
 )
 from apo_engine.ext.history.history_stamp import (
     cause_gate,
@@ -31,6 +32,7 @@ __all__ = [
     "remove_with_note",
     "sidecar_after_write",
     "sidecar_for",
+    "split_parts",
     "stage_move_sidecars",
     "stamp_after_write",
     "stamp_context",

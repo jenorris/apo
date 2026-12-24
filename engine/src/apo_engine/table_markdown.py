@@ -239,9 +239,18 @@ def header_flatten_text(breadcrumb: list[str], headers: list[str]) -> str:
 # --------------------------------------------------------------------------- #
 # Serialize
 # --------------------------------------------------------------------------- #
+_CELL_PIPE_RE = re.compile(r"(\\*)\|")
+
+
 def _escape_cell(value: str) -> str:
-    # Backslashes stay literal: ``_split_row`` unescapes only ``\\|``.
-    return value.replace("|", "\\|").replace("\n", " ").strip()
+    """Escape bare pipes. Backslashes stay literal: ``_split_row`` unescapes only ``\\|``.
+
+    A pipe after an odd run of backslashes is already escaped (``[[Path\\|Alias]]``, the way
+    a wikilink alias is written inside a table) and is kept: one more backslash would turn
+    the pair into a literal backslash and a column break.
+    """
+    out = _CELL_PIPE_RE.sub(lambda m: m.group(0) if len(m.group(1)) % 2 else m.group(1) + "\\|", value)
+    return out.replace("\n", " ").strip()
 
 
 def records_to_gfm(

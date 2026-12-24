@@ -55,7 +55,7 @@ jobs:
 
       - name: Lint (ruff)
         working-directory: engine
-        run: .venv/bin/ruff check src tests benchmarks
+        run: .venv/bin/ruff check src tests benchmarks scripts
 
       - name: Run tests
         working-directory: engine

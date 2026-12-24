@@ -53,8 +53,8 @@ A rule with only `match`, `class`, `types` and `notes` is a **class rule**: it d
 - Path: `<dir>/<stem>.history.yaml` beside `<dir>/<stem>.md`, created on the first stamped change.
 - Never indexed: `*.history.yaml` is in the default ignore, so sidecars never show up in search. Read them through the `milestones` view of `query`.
 - Written by the engine only. The write tools refuse sidecar paths (`error: engine_managed`). `move_note` moves the sidecar with its note and rewrites `document`; `delete_note` deletes it with the note (git keeps both).
-- Shape: `history_version: "0.2"`, `document` (vault-relative path of the note), `milestones` oldest first. Each milestone: `id`, `source` (`apo` for engine stamps), `version`, `date`, `author`, `reviewer` (empty for engine stamps), `summary` (one sentence on what changed in the note's claims), `git_anchor` (null for engine stamps, which happen before git-sync commits; for imported milestones, the commit that added the line when the vault is in git), and optionally `cause` (vault-relative path of the record note that caused the change) and `as_of` (free text; reserved, never written by the 1.0 engine).
-- Versions: `"0.2"` adds only the optional `cause` and `as_of`. Readers and lint accept `"0.1"` and `"0.2"`; the first stamp on a `"0.1"` file rewrites its header to `"0.2"`. Moving a note keeps its sidecar's version.
+- Shape: `history_version: "0.2"`, `document` (vault-relative path of the note), `milestones` oldest first. Each milestone: `id`, `source` (`apo` for engine stamps), `version`, `date`, `author`, `reviewer` (empty for engine stamps), `summary` (one sentence on what changed in the note's claims), `git_anchor` (null for engine stamps, which happen before git-sync commits; for imported milestones, the commit that added the line when the vault is in git), and optionally `cause` (vault-relative path of the record note that caused the change) and `as_of` (free text; reserved, never written by the 1.0 engine). `summary_more` holds the changes `summary` had no room for, in the same form; it is absent when the summary is complete.
+- Versions: `"0.2"` adds only the optional `cause`, `as_of` and `summary_more`. Readers and lint accept `"0.1"` and `"0.2"`; the first stamp on a `"0.1"` file rewrites its header to `"0.2"`. Moving a note keeps its sidecar's version.
 
 The format matches the history-sidecar contract used by other Markdown corpora, so one renderer reads both.
 
@@ -68,7 +68,7 @@ After `write_note` (overwrite), `edit_note`, `edit_notes`, `edit_table` or an `a
 | Body text changes, by section | yes: `added to "Notes"`, `text changed in "Facts"`, `section "Risks" added` / `removed` |
 | Creating a note, `timestamp` only, no change | no |
 
-Same author, same `cause` (or none), same local day: the change merges into the newest `source: apo` milestone (summaries join with `; `, a field's chain folds to its first and last value, capped at 200 characters with `(+N more)`). Otherwise a new milestone with the next `version`. A change to a `history_every` field always gets a new milestone; other fields changed in the same write go into it, and later same-day changes to unlisted fields may merge into it.
+Same author, same `cause` (or none), same local day: the change merges into the newest `source: apo` milestone (summaries join with `; `, a field's chain folds to its first and last value, capped at 200 characters with `(+N more)`; the rest goes to `summary_more`, which `query` reads too). Otherwise a new milestone with the next `version`. A change to a `history_every` field always gets a new milestone; other fields changed in the same write go into it, and later same-day changes to unlisted fields may merge into it.
 
 `author` is the caller, resolved once per MCP request:
 

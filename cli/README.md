@@ -69,8 +69,13 @@ cd ~/ComfyUI/models && apo vault
 # comfyui  /home/…/models  (from current directory)  engine http://127.0.0.1:8890/mcp (from …/.apo/engine.json)
 ```
 
-The choice is exported as `$APO_MCP_URL`, so a forwarded `apo-engine call` talks
-to the same engine. `apo mcp` does not look for the file: set `$APO_MCP_URL` for it.
+`engine.json` comes with the folder, so it cannot send your token elsewhere:
+`$APO_MCP_TOKEN` goes to an address from this file only when that address is this
+machine (`localhost`, `127.0.0.1`, `::1`). For an engine on another machine, set
+`APO_MCP_URL` yourself.
+
+A choice on this machine is exported as `$APO_MCP_URL`, so a forwarded
+`apo-engine call` talks to the same engine. `apo mcp` does not look for the file: set `$APO_MCP_URL` for it.
 
 ## For agents: `apo mcp`
 

@@ -57,13 +57,16 @@ def missing_note(rel: str, vault: str) -> dict[str, Any]:
             from apo_engine import sql_read
 
             low = stem.lower()
-            out = sql_read.query(
-                "SELECT vault, path FROM notes WHERE lower(title) = " + _q(low)
-                + " OR substr(lower(path), -" + str(len(low) + 4) + ") = " + _q("/" + low + ".md")
-                + " OR lower(path) = " + _q(low + ".md") + " ORDER BY vault = " + _q(vault) + " DESC, path",
-                vaults=names, limit=MAX_SUGGESTIONS)
-            for v, p in (out.get("rows") or []) if out.get("ok") else []:
-                found.append(p if v == vault else f"{v}:{p}")
+            for batch in sql_read.index_batches(sorted(names, key=lambda n: n != vault)):  # this vault first
+                out = sql_read.query(
+                    "SELECT vault, path FROM notes WHERE lower(title) = " + _q(low)
+                    + " OR substr(lower(path), -" + str(len(low) + 4) + ") = " + _q("/" + low + ".md")
+                    + " OR lower(path) = " + _q(low + ".md") + " ORDER BY vault = " + _q(vault) + " DESC, path",
+                    vaults=batch, limit=MAX_SUGGESTIONS)
+                for v, p in (out.get("rows") or []) if out.get("ok") else []:
+                    found.append(p if v == vault else f"{v}:{p}")
+                if len(found) >= MAX_SUGGESTIONS:
+                    break
     except Exception:
         found = []
     if found:

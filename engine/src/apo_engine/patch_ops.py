@@ -162,11 +162,12 @@ class AddItemOp(_OpBase):
 
 
 class InsertAfterOp(_OpBase):
-    # Insert text after the line matching after.
+    # Insert text after the line matching after (only lines under heading, when given).
 
     op: Literal["insert_after"]
     after: str
     text: str
+    heading: str | None = None
 
 
 # --------------------------------------------------------------------------- #

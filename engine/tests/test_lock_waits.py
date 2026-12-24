@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import os
 import threading
 import time
 import unittest
@@ -65,6 +67,35 @@ class LockWaitTest(unittest.TestCase):
         with note_write_lock(self.note, timeout=5):
             pass
         h.__exit__(None, None, None)
+
+    def test_all_notes_lock_leaves_room_under_a_low_fd_limit(self):
+        real, opened = os.open, []
+
+        def counting(*a, **k):
+            opened.append(real(*a, **k))
+            return opened[-1]
+
+        with mock.patch.object(atomic_io.os, "open", counting):
+            with all_notes_lock(timeout=1):
+                pass
+        self.assertLessEqual(len(opened), 64)  # launchd's default limit is 256 files per process
+
+    def test_running_out_of_files_is_a_lock_failure_and_leaks_nothing(self):
+        real, opened = os.open, []
+
+        def limited(*a, **k):
+            if len(opened) >= 10:
+                raise OSError(errno.EMFILE, "Too many open files")
+            opened.append(real(*a, **k))
+            return opened[-1]
+
+        with mock.patch.object(atomic_io.os, "open", limited):
+            with self.assertRaises(NoteLockTimeout):  # what git sync answers "busy" to
+                with all_notes_lock(timeout=1):
+                    pass
+        for fd in opened:
+            with self.assertRaises(OSError):
+                os.fstat(fd)
 
     def test_all_notes_lock_waits_for_a_note_write(self):
         with _Holder(self.note):

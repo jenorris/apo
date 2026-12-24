@@ -20,6 +20,14 @@ from apo_engine.table_markdown import (
     table_schema_hash,
 )
 
+def test_an_escaped_pipe_stays_one_cell():
+    headers, row = ["cmd", "raw", "slash"], [r"a \| b", "c | d", r"e\\| f"]
+    text = records_to_gfm(headers, [row])
+    cells = find_tables(text.splitlines())[0].rows
+    assert cells == [["a | b", "c | d", r"e\\| f"]]
+    assert records_to_gfm(headers, cells) == text  # a second write changes nothing
+
+
 DOC = """## Maintenance History
 
 Some prose.

@@ -105,6 +105,39 @@ class AdmitNewestCappedUnitTest(unittest.TestCase):
         self.assertEqual(left, [])
 
 
+class PagingTest(unittest.TestCase):
+    """Every page sees the same order: no hit repeats, none is lost, and a newer dated section shows."""
+
+    def _pages(self, ranked, limit, offsets):
+        from apo_engine import ops_search
+
+        def one_vault(query, b, *, k, **kw):
+            return [dict(r) for r in ranked[:k]], [], False, None
+
+        out = []
+        with mock.patch.object(ops_search, "_search_one_vault", one_vault):
+            for offset in offsets:
+                r = ops.search("audit log retention", limit=limit, offset=offset)
+                self.assertTrue(r["ok"], r)
+                self.assertEqual(r["has_more"], len(ranked) > offset + limit)
+                out += [h["heading"] for h in r["results"]]
+        return out
+
+    def test_pages_partition_the_results(self):
+        # Oldest first, scores close: the reorder wants to move every row.
+        ranked = [_row("a.md", f"2025-{1 + i // 28:02d}-{1 + i % 28:02d}", 1.0 - i / 1000) for i in range(60)]
+        titles = sorted(r["heading"] for r in ranked)
+        for limit in (1, 3, 5, 7):
+            with self.subTest(limit=limit):
+                self.assertEqual(sorted(self._pages(ranked, limit, range(0, 60, limit))), titles)
+
+    def test_the_first_page_shows_a_newer_section_from_the_next_page(self):
+        ranked = [_row("a.md", "2025-01-02", 1.0), _row("b.md", "Intro", 0.99), _row("c.md", "Intro", 0.98),
+                  _row("a.md", "2026-03-04", 0.97)] + [_row("d.md", f"P{i}", 0.5) for i in range(6)]
+        self.assertEqual(self._pages(ranked, 3, [0])[0], "Log › 2026-03-04")
+        self.assertEqual(self._pages(ranked, 3, [0, 3]).count("Log › 2026-03-04"), 1)
+
+
 class SupersededFactSearchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

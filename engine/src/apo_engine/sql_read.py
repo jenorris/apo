@@ -186,6 +186,45 @@ def _pick(requested: list[str] | None) -> tuple[dict[str, vaults_mod.VaultBindin
     return {n: all_b[n].resolved() for n in names if n in all_b}, unknown
 
 
+MAX_VAULTS = 10  # databases one SQLite connection can attach (SQLITE_MAX_ATTACHED's default)
+
+
+def _has_index(b: vaults_mod.VaultBinding) -> bool:
+    """True when the vault's index file exists and holds an index (not just an empty database)."""
+    idx = Path(b.index)
+    if not idx.is_file():
+        return False
+    try:
+        db = sqlite3.connect(f"file:{idx}?mode=ro", uri=True)
+        try:
+            return db.execute("SELECT 1 FROM sqlite_master WHERE name='files'").fetchone() is not None
+        finally:
+            db.close()
+    except sqlite3.DatabaseError:
+        return False
+
+
+def _split_indexed(
+    bindings: dict[str, vaults_mod.VaultBinding],
+) -> tuple[dict[str, vaults_mod.VaultBinding], list[str]]:
+    """``(vaults that have an index, names of those that do not)``."""
+    have = {n: b for n, b in bindings.items() if _has_index(b)}
+    return have, [n for n in bindings if n not in have]
+
+
+def index_batches(names: list[str] | None = None) -> list[list[str]]:
+    """The indexed vaults among ``names`` (default all), in groups one query can attach."""
+    have = list(_split_indexed(_pick(names)[0])[0])
+    return [have[i:i + MAX_VAULTS] for i in range(0, len(have), MAX_VAULTS)]
+
+
+def _names_every_vault(requested: list[str] | None) -> bool:
+    """True when the caller did not choose vaults: none given, or every one this client may
+    read (the scope middleware fills that list in for a scoped token)."""
+    names = {v.strip() for v in (requested or []) if v and v.strip()}
+    return not names or names >= set(refusal_hints._in_scope(list(vaults_mod.load_bindings()[1])))
+
+
 _STEM = "replace(substr({c}, length(rtrim({c}, replace({c},'/','')))+1), '.md','')"
 _UNWRAP = ("CASE WHEN {x} LIKE '[[%]]' THEN substr(replace(substr({x},3,length({x})-4),'|',char(0)),1,"
            "coalesce(nullif(instr(replace(substr({x},3,length({x})-4),'|',char(0)),char(0)),0)-1,length({x}))) ELSE {x} END")
@@ -194,6 +233,10 @@ _FIXED = {"path", "vault", "okf_type", "title", "modified", "bytes", "fm"}
 
 
 def _fm_keys(db: sqlite3.Connection, n: int, alias: str, cap: int = 60) -> list[str]:
+    return _rank_keys(_fm_counts(db, n, alias), cap)
+
+
+def _fm_counts(db: sqlite3.Connection, n: int, alias: str) -> dict[str, int]:
     counts: dict[str, int] = {}
     for i in range(n):
         for k, c in db.execute(
@@ -201,6 +244,10 @@ def _fm_keys(db: sqlite3.Connection, n: int, alias: str, cap: int = 60) -> list[
             " WHERE json_valid(f.frontmatter) AND json_type(f.frontmatter)='object' GROUP BY j.key"
         ):
             counts[k] = counts.get(k, 0) + c
+    return counts
+
+
+def _rank_keys(counts: dict[str, int], cap: int = 60) -> list[str]:
     keys = [k for k in sorted(counts, key=lambda k: -counts[k]) if _IDENT.match(k) and k.lower() not in _FIXED]
     return keys[:cap]
 
@@ -324,12 +371,15 @@ def _fill_fts(db: sqlite3.Connection, names: list[str], term: str, alias: str) -
 _PART_SPLIT = re.compile(r";\s*(?=[A-Za-z_][\w.-]*:\s)")
 _PART = re.compile(r"^([A-Za-z_][\w.-]*):\s*(.*)$", re.S)
 _LIST_ITEM = re.compile("([+\u2212])(.*?)(?=\\s[+\u2212]|$)")
+_MORE = re.compile(r" \(\+(\d+) more\)$")
 
 
-def _changes(summary: str) -> list[tuple[str | None, str | None, str | None, str | None]]:
-    """Summary → (field, old, new, change) rows: ``f: A → B`` is set; ``f: +x −y`` is added/removed."""
+def _changes(summary: str, more: str = "") -> list[tuple[str | None, str | None, str | None, str | None]]:
+    """Summary → (field, old, new, change) rows: ``f: A → B`` is set; ``f: +x −y`` is added/removed.
+
+    ``more`` is the milestone's ``summary_more``: the changes a capped summary left out."""
     out = []
-    for part in _PART_SPLIT.split(summary):
+    for part in _PART_SPLIT.split(_MORE.sub("", summary)) + (_PART_SPLIT.split(more) if more else []):
         m = _PART.match(part.strip())
         if not m:
             continue
@@ -388,8 +438,11 @@ def _check_deadline(deadline: float | None) -> None:
 
 
 def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultBinding],
-                     deadline: float | None = None) -> int:
+                     deadline: float | None = None, incomplete: set[str] | None = None) -> int:
     """``milestones`` rows from the history sidecars on disk.
+
+    ``incomplete`` collects notes with a capped summary whose left-out changes were never
+    stored (written before ``summary_more``).
 
     Walks with the index's own filters: ``.indexignore`` / ``APO_IGNORE`` patterns
     (a sidecar whose note is ignored is skipped too), no dot-path segments, and no
@@ -429,12 +482,15 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
                     if not isinstance(m, dict):
                         continue
                     note = hs.note_for(rel)
-                    summary = str(m.get("summary") or "")
+                    summary, more = str(m.get("summary") or ""), str(m.get("summary_more") or "")
+                    if incomplete is not None and (cut := _MORE.search(summary)):
+                        if int(cut.group(1)) > len(hs.split_parts(more)):
+                            incomplete.add(note)
                     base = (note, name, str(m.get("id") or ""), m.get("version"), str(m.get("date") or ""),
                             str(m.get("author") or ""), str(m.get("source") or ""), summary,
                             Path(note).stem)
                     cause = str(m.get("cause") or "") or None
-                    for f, old, new, change in _changes(summary):
+                    for f, old, new, change in _changes(summary, more):
                         db.execute("INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                    (*base, f, old, new, change, cause))
                         rows += 1
@@ -524,8 +580,11 @@ def _fill_contract(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultB
             db.execute("INSERT INTO temp.link_fields VALUES (?,?,?)", (name, key, kind))
 
 
-def index_lag(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connection, alias: str) -> dict[str, Any]:
-    """Per vault: files whose disk mtime is newer than the index, unindexed, or gone."""
+def index_lag(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connection, alias: str,
+              lagging: set[str] | None = None) -> dict[str, Any]:
+    """Per vault: files whose disk mtime is newer than the index, unindexed, or gone.
+
+    ``examples`` holds at most 5 paths; ``lagging`` collects all of them."""
     from apo_engine.index_db import _iter_notes, _load_ignore
 
     out: dict[str, Any] = {}
@@ -557,6 +616,8 @@ def index_lag(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connecti
         if stale or missing or gone:
             lag["examples"] = (stale + missing + gone)[:5]
             lag["oldest_pending_s"] = round(oldest, 1)
+            if lagging is not None:
+                lagging.update(stale, missing, gone)
         out[name] = lag
     return out
 
@@ -712,6 +773,16 @@ def query(
     bindings, unknown = _pick(vaults)
     if unknown:
         return {"ok": False, "error": "unknown_vault", "message": f"unknown vault(s): {', '.join(unknown)}"}
+    indexed, no_index = _split_indexed(bindings)
+    if no_index and (not indexed or not _names_every_vault(vaults)):
+        n = no_index[0]
+        return {"ok": False, "error": "no_index",
+                "message": f"vault {n}: no index at {bindings[n].index}; run the watcher first"}
+    bindings = indexed
+    if len(bindings) > MAX_VAULTS:
+        return {"ok": False, "error": "too_many_vaults",
+                "message": f"one query reads at most {MAX_VAULTS} vaults and {len(bindings)} are indexed: "
+                           f"pass vaults=[…] with up to {MAX_VAULTS} of {', '.join(bindings)}"}
     try:
         db, cols, alias = _open(bindings)
     except FileNotFoundError as e:
@@ -740,10 +811,11 @@ def query(
                         "tip": _TIP}
         # The time cap covers the query-time fills too, not just the statement.
         deadline = t0 + (int(timeout_ms or TIME_CAP_MS) / 1000.0)
+        incomplete: set[str] = set()
         try:
             if wants_fields_at or re.search(r"\bmilestones\b", low):
                 notes_extra["milestones_source"] = "history sidecars read from disk at query time"
-                _fill_milestones(db, bindings, deadline)
+                _fill_milestones(db, bindings, deadline, incomplete)
             if wants_fields_at:
                 _fill_fields_at(db, names, dates, alias, deadline)
         except _FillTimeout:
@@ -753,7 +825,8 @@ def query(
                                              "values cut at 40 chars; fields without history show today's value")
         if re.search(r"\b(types|link_fields)\b", low):
             _fill_contract(db, bindings, alias)
-        lag = index_lag(bindings, db, alias)
+        lagging: set[str] = set()
+        lag = index_lag(bindings, db, alias, lagging)
 
         guard = _Guard(temp, {f"{alias}{i}" for i in range(len(names))})
         db.set_authorizer(guard)
@@ -807,43 +880,76 @@ def query(
             reply["hint"] = hint
         if ch := _containment_hint(text, bindings):
             reply["hint"] = (reply["hint"] + ". " + ch) if reply.get("hint") else ch
-        lagging = sorted({p for v in lag.values() for p in v.get("examples", [])})
-        if lagging:
-            # Warn only when it can matter: a returned path lags, or the rows carry no paths to check.
-            # index_lag stays in every reply either way.
-            hit = sorted({str(c) for r in out_rows for c in r if isinstance(c, str) and c in lagging})
-            has_paths = any(isinstance(c, str) and c.endswith(".md") for r in out_rows for c in r)
-            if out_rows and not has_paths:  # names only: warn when a lagging note is named in the rows or the SQL
-                stems = {Path(x).stem.lower() for x in lagging}
-                low_sql = text.lower()
-                has_paths = not (any(isinstance(c, str) and c.lower() in stems for r in out_rows for c in r)
-                                 or any(st in low_sql for st in stems))
-            total = sum((v.get("stale") or 0) + (v.get("unindexed") or 0) + (v.get("deleted") or 0) for v in lag.values())
-            if hit or (out_rows and not has_paths) or total > len(lagging):  # examples cap at 5 per vault
-                reply["warning"] = (
-                    ("rows for " + ", ".join(hit) + " may be stale: read_note those paths. " if hit else
-                     "rows carry no paths; if they involve these notes, read_note them. ")
-                    + "Index lags the disk only for: " + ", ".join(lagging[:5]) + "; all other notes are current."
-                )
+        warnings = [w for w in (_lag_warning(text, out_rows, lagging), _cut_history_warning(out_rows, incomplete)) if w]
+        if no_index:
+            warnings.append(f"not searched (no index yet): {', '.join(no_index)}")
+        if warnings:
+            reply["warning"] = " | ".join(warnings)
         reply.update(notes_extra)
         return reply
     finally:
         db.close()
 
 
+def _some(paths: list[str], n: int) -> str:
+    """The first ``n`` paths, and how many more there are."""
+    return ", ".join(paths[:n]) + (f" and {len(paths) - n} more" if len(paths) > n else "")
+
+
+def _returned(rows: list[list[Any]], paths: set[str]) -> tuple[list[str], bool]:
+    """``(paths the rows name, True when the rows carry any note path)``."""
+    cells = {c for r in rows for c in r if isinstance(c, str)}
+    return sorted(cells & paths), any(c.endswith(".md") for c in cells)
+
+
+def _lag_warning(sql: str, rows: list[list[Any]], lagging: set[str]) -> str | None:
+    """Warn only when index lag can matter: a returned path lags, or the rows carry no paths
+    to check. ``index_lag`` is in every reply either way."""
+    if not lagging or not rows:
+        return None
+    hit, has_paths = _returned(rows, lagging)
+    if not hit and not has_paths and len(lagging) <= 5:
+        # Names only: warn when a lagging note is named in the rows or the SQL. With more
+        # notes behind than the warning can list, always warn.
+        stems = {Path(x).stem.lower() for x in lagging}
+        low = sql.lower()
+        has_paths = not (any(isinstance(c, str) and c.lower() in stems for r in rows for c in r)
+                         or any(st in low for st in stems))
+    if hit:
+        rest = len(lagging) - len(hit)
+        return (f"rows for {_some(hit, 20)} may be stale: read_note those paths. "
+                + (f"{rest} more note(s) lag the index, none of them in these rows; " if rest else "")
+                + "all other notes are current.")
+    if has_paths:
+        return None
+    return ("rows carry no paths; if they involve these notes, read_note them. Index lags the disk only for: "
+            + _some(sorted(lagging), 5) + "; all other notes are current.")
+
+
+def _cut_history_warning(rows: list[list[Any]], incomplete: set[str]) -> str | None:
+    """Milestones written before ``summary_more`` lost the changes their summary had no room for."""
+    if not incomplete:
+        return None
+    hit, has_paths = _returned(rows, incomplete)
+    if not hit and has_paths:
+        return None
+    return (f"history is incomplete for {_some(hit or sorted(incomplete), 5)}: a summary ending (+N more) lost N "
+            "changes, so a value or change may be missing")
+
+
 def schema(*, vaults: list[str] | None = None) -> dict[str, Any]:
     bindings, unknown = _pick(vaults)
     if unknown:
         return {"ok": False, "error": "unknown_vault", "message": f"unknown vault(s): {', '.join(unknown)}"}
-    keys: list[str] = []
-    try:
-        db, _cols, alias = _open(bindings)
+    counts: dict[str, int] = {}
+    for batch in index_batches(list(bindings)):
+        db, _cols, alias = _open({n: bindings[n] for n in batch})
         try:
-            keys = _fm_keys(db, len(bindings), alias)
+            for k, c in _fm_counts(db, len(batch), alias).items():
+                counts[k] = counts.get(k, 0) + c
         finally:
             db.close()
-    except FileNotFoundError:
-        pass
+    keys = _rank_keys(counts)
     return {
         "ok": True,
         "views": VIEWS,

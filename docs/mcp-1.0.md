@@ -35,7 +35,7 @@ bake-off found that examples cost tokens and did not help.
 | `links` | `source, vault, target, target_name, source_name, kind, status, target_vault, heading, line, text`. A cross-vault row (`status='foreign'`) has `target` resolved to a path in `target_vault` when that vault is in the query |
 | `chunks` | `path, title, vault, heading, chunk_hash, ord, start_line, text` |
 | `fts` | `path, title, vault, heading, chunk_hash, text, rank`. Needs `WHERE q='fts5 query'` |
-| `milestones` | `path, title, vault, id, version, date, author, source, summary, field, old_value, new_value, change`. `change` is `set`, `added` or `removed`; a removed list item is in `old_value` |
+| `milestones` | `path, title, vault, id, version, date, author, source, summary, field, old_value, new_value, change`. `change` is `set`, `added` or `removed`; a removed list item is in `old_value`. Every change has a row, including those a long `summary` leaves out as `(+N more)` |
 | `types` | `vault, okf_type, registered, class, history_fields, notes`: the OKF contract's type registry plus every type a note uses (`registered=0`: no contract defines it) |
 | `link_fields` | `vault, key, kind`: frontmatter keys whose links are graph edges. In `schema()`, not in the tool description |
 | `within` | `vault, path, name, ancestor, ancestor_name, depth`: containment at any depth over `part_of`, `located_at`, `located_in`, `contained_in` and `inside` links, plus any kind the contract marks as containment (see below) |
@@ -72,6 +72,10 @@ Rules:
 - Text compares ignore case.
 - Columns named after SQL words are quoted: `"from"`, `"to"`.
 - Every reply reports `index_lag`. A `warning` names lagging paths when a returned row may be stale (or the rows carry no paths); confirm those notes with `read_note`, which reads the disk.
+- The warning checks returned rows against every lagging note and says how many more lag. `index_lag` lists at most 5 per vault.
+- Without `vaults=`, a vault that has no index yet is skipped and named in `warning`. Asked for by name, it is an error (`no_index`).
+- One query reads at most 10 vaults. With more registered, pass `vaults=[…]` (`too_many_vaults` otherwise).
+- History recorded before 1.0 kept only `(+N more)` for changes a summary had no room for. When such a note is in the rows, `warning` says its history is incomplete.
 - A 0-row reply that compares frontmatter columns adds `hint`: the values those columns actually hold.
 
 Safety:
@@ -106,13 +110,15 @@ Not in the engine: geometry (coordinates, distances, polygons, point-in-area) an
 **`edit_note`** does everything below in one call:
 - `frontmatter_patch`: a JSON Merge Patch ([RFC 7386](https://www.rfc-editor.org/rfc/rfc7386)).
   - Keys set values, `null` deletes, nested objects merge, and lists are replaced whole.
+  - `null` for a key the note lacks does nothing, and `{}` leaves an existing mapping as it is. A patch with nothing to change succeeds with `noop: true`.
   - JSON types are kept: `6` stays an integer.
   - Also, a numeric or boolean string sent for a numeric or boolean field keeps that field's type.
 - `edits`: body edits.
   - `[{old, new}]` replaces `old`, which must match exactly once (`edit_not_unique` / `edit_not_found`).
   - `{old, new, all: true}` replaces every occurrence.
   - `{after, new}` inserts after the one line containing `after`. After a list item, the insert becomes the next item and numbered lists are renumbered.
-  - With `heading`, edits are scoped to that section.
+  - With `heading`, all edits, `{after, new}` included, are scoped to that section.
+  - `new` is required and must be a string; `""` deletes `old`. An unknown key is refused (`bad_request`).
 - `append`: added at the end (`position: "start"` for the start) of the note, or of the `heading` section.
   A single list item or table row under a heading joins that section's list or table in its order; dated lists stay sorted.
 
@@ -132,7 +138,9 @@ a path wins, and a bare name resolves when exactly one note has that stem or tit
   in memory; then all notes and sidecars commit in one transaction (the D14 move journal).
 - Any failure writes nothing. The reply has `error: "batch_failed"` and `failed:
   [{index, path, error, message}]` for every item that failed its check.
-- A crash mid-commit is rolled back on the next batch, move or watcher start.
+- A crash mid-commit is rolled back on the next batch, move or watcher start. A note
+  changed after the crash is kept as it is and named in `warning`; the text it had before
+  the interrupted change is saved in `txn/kept/` in the engine's runtime folder.
 - Success: `{ok, written, results: [{path, etag, noop?, warning?, tip?}]}`.
 - There is no shared `cause` yet; the batch will take one when single-note writes do.
 
@@ -143,6 +151,10 @@ records the merge, all inside the move's transaction. An orphan sidecar (no note
 
 **`edit_table`** runs one SQL statement on an in-memory copy of the note's single GFM table, named `t`, with the header cells as columns.
 - Anything except `INSERT` / `UPDATE` / `DELETE` on `t` is refused.
+- Cells are text and are written back as they were (`007`, `2.50`), but a comparison with a number is numeric: `Qty > 1`, `Qty = 1`, `Qty IN (1, 2)`. A blank or non-number cell never matches `<`, `>` or `BETWEEN`. Two columns (`Stock < Min`) compare as numbers when both cells hold one.
+- `num(x)` is the number a text holds, or NULL. Other expressions compared with a number need it: `num(replace(Price, '$', '')) > 100` (refused without it, with the fix in the message).
+- Deleting every row keeps the header.
+- Limits: 2 seconds, 4 MB per value, 10,000 rows (`timeout`, `bad_sql`, `too_large`). Nothing is written when one is hit.
 - The result is written back through the guarded `replace_table` op, so contracts, history and indexing behave as before.
 - If the note has several tables, pass `heading=`.
 

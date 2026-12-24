@@ -866,16 +866,20 @@ def _prune_dir_names(ignore: list[str]) -> set[str]:
 
 
 def _iter_notes(root: Path, ignore: list[str]) -> Iterator[Path]:
-    """Yield note paths, pruning ignored directories so we never descend into ``.obsidian`` etc."""
+    """Yield note paths, pruning ignored directories and every dot-segment.
+
+    Dot-paths (``.claude/``, ``.github/``, ``.x.md``) are off limits to every reader and
+    writer (``note_format.has_blocked_dot_segment``), so they are never candidates here.
+    """
     from apo_engine.note_format import is_note_path, resolved_target_exposed
 
     ignore_res = _compile_ignore(ignore)
     prune = _prune_dir_names(ignore)
     root = root.resolve()
     for dirpath, dirnames, filenames in os.walk(root, topdown=True):
-        dirnames[:] = [d for d in dirnames if d not in prune]
+        dirnames[:] = [d for d in dirnames if d not in prune and not d.startswith(".")]
         for name in filenames:
-            if not is_note_path(name):
+            if name.startswith(".") or not is_note_path(name):
                 continue
             p = Path(dirpath) / name
             rel = p.relative_to(root).as_posix()
