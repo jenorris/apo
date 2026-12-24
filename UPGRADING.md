@@ -115,6 +115,27 @@ Additive. Nothing changes until you add the fields.
 
 Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens-and-personas).
 
+### Stricter edits and safer tables (2026-12-23)
+
+- `edit_note` and `edit_notes`: each entry in `edits` needs `new` as a string. A missing,
+  null or misnamed `new`, an unknown key, or a non-boolean `all` is `bad_request`; it used
+  to delete the matched text or write `None`. Send `""` to delete.
+- `heading` now also limits `{after, new}` edits, and `position: "start"` without a
+  heading puts the text at the top. Both were ignored.
+- `frontmatter_patch`: `null` for a missing key and `{}` for an existing mapping do nothing.
+- `edit_table`: comparing a column with a number is numeric. Statements that worked around
+  text comparison (`CAST(Qty AS INTEGER) > 1`) keep working. Any other text expression
+  compared with a number is refused until it is wrapped in `num(...)`.
+- `query` with more than 10 indexed vaults needs `vaults=[…]`. A vault without an index is
+  skipped unless you name it.
+- Notes inside folders whose name starts with a dot (`.obsidian`, `.trash`) are no longer
+  indexed. The watcher drops them on its next pass.
+- `apo` (CLI): a folder's `.apo/engine.json` no longer receives `APO_MCP_TOKEN` when it
+  names another machine. Set `APO_MCP_URL` to use that engine.
+- Pull and reinstall together (`uv sync`, or `just setup`), then restart the servers and
+  watchers. An install with old metadata now loads the built-in extensions anyway and logs
+  a warning.
+
 ### Landed on `develop` (1.0.0.devN)
 
 - **D1** `patch_note` is strict by default: one failed op undoes the call, and

@@ -76,6 +76,7 @@ class RegistryTest(unittest.TestCase):
         if env is not None:
             environ[ex.ENV] = env
         with mock.patch.dict(os.environ, environ, clear=True), \
+                mock.patch.dict(ex.BUILTINS, clear=True), \
                 mock.patch.object(ex.metadata, "entry_points", return_value=eps):
             return ex.registry()
 
@@ -125,6 +126,37 @@ class RegistryTest(unittest.TestCase):
     def test_no_extensions_leaves_core_instructions_unchanged(self):
         self._with_entry_points([])
         self.assertEqual(ex.instructions("Core text."), "Core text.")
+
+
+class BuiltinsTest(unittest.TestCase):
+    def tearDown(self):
+        ex.reset()
+
+    def test_table_matches_pyproject(self):
+        import tomllib
+        from pathlib import Path
+
+        data = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+        self.assertEqual(ex.BUILTINS, data["project"]["entry-points"][ex.ENTRY_POINT_GROUP])
+
+    def test_builtins_load_when_installed_metadata_is_stale(self):
+        environ = {k: v for k, v in os.environ.items() if k != ex.ENV}
+        for eps in ([], [_EP("git", lambda: _ext("git"))]):
+            ex.reset()
+            with mock.patch.dict(os.environ, environ, clear=True), \
+                    mock.patch.object(ex.metadata, "entry_points", return_value=eps), \
+                    self.assertLogs(ex.logger, "WARNING") as log:
+                self.assertEqual(set(ex.registry().names()), set(ex.BUILTINS))
+            self.assertIn("uv sync", "\n".join(log.output))
+
+    def test_a_builtin_that_fails_to_load_is_reported(self):
+        ex.reset()
+        environ = {k: v for k, v in os.environ.items() if k != ex.ENV}
+        with mock.patch.dict(os.environ, environ, clear=True), \
+                mock.patch.dict(ex.BUILTINS, {"git": "apo_engine.nope:Nope"}, clear=True), \
+                mock.patch.object(ex.metadata, "entry_points", return_value=[]):
+            reg = ex.registry()
+        self.assertEqual([s.name for s in reg.skipped], ["git"])
 
 
 class StatusReportsExtensionsTest(unittest.TestCase):

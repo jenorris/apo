@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 import posixpath
-import re
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -212,35 +211,12 @@ def _new_field_value(raw: str, desired: str, post_rel: str, after: World) -> str
 # ---------------------------------------------------------------------------
 
 
-_TOP_KEY = re.compile(r"^[^\s#\-][^:]*:")
-
-
-def _field_block(lines: list[str], field_name: str, yaml_note: bool) -> tuple[int, int] | None:
-    """``[start, end)`` line indexes of a top-level field's block in frontmatter or a YAML note."""
-    top = field_name.split(".", 1)[0].split("[", 1)[0]
-    pat = re.compile(rf"^{re.escape(top)}\s*:")
-    begin, stop = (0, len(lines)) if yaml_note else (1, len(lines))
-    start = None
-    for i in range(begin, stop):
-        line = lines[i].rstrip("\r\n")
-        if not yaml_note and line == "---":
-            if start is not None:
-                return start, i
-            return None
-        if start is None:
-            if pat.match(line):
-                start = i
-        elif _TOP_KEY.match(line):
-            return start, i
-    return (start, stop) if start is not None else None
-
-
 def _apply_edits(
     text: str, rel: str, edits: list[tuple[LinkSpan, str]]
 ) -> tuple[str, list[str]]:
     """Return ``(new_text, problems)``. Body edits replace exact columns; field
-    edits replace the raw value inside the field's YAML block."""
-    from apo_engine.note_format import is_yaml_note
+    edits replace the exact YAML scalar that held the link (``link_fields``)."""
+    from apo_engine import link_fields
 
     lines = text.splitlines(keepends=True)
     problems: list[str] = []
@@ -256,18 +232,10 @@ def _apply_edits(
         for span, new in sorted(items, key=lambda it: it[0].start, reverse=True):
             line = line[: span.start] + new + line[span.end :]
         lines[idx] = line
-    yaml_note = is_yaml_note(rel)
-    for (fname, raw), new in fields.items():
-        block = _field_block(lines, fname, yaml_note)
-        token = re.compile(rf"(?<![\w./\[-]){re.escape(raw)}(?![\w./\]-])")
-        hits = 0
-        if block is not None:
-            for i in range(*block):
-                lines[i], n = token.subn(lambda _m, new=new: new, lines[i])
-                hits += n
-        if hits == 0:
-            problems.append(f"{rel}: could not find link field {fname!r} value {raw!r} to rewrite")
-    return "".join(lines), problems
+    # Body edits leave the frontmatter's bytes alone, so its offsets still hold.
+    out, missing = link_fields.replace_values("".join(lines), rel, fields)
+    problems += [f"{rel}: could not find link field {f!r} value {raw!r} to rewrite" for f, raw in missing]
+    return out, problems
 
 
 # ---------------------------------------------------------------------------
@@ -370,6 +338,17 @@ def index_referrers(reader: sqlite3.Connection | None, target: str, keys: set[st
         return None
 
 
+def _real_rel(root: Path, rel: str) -> str:
+    """``rel``, or the vault-relative path of the file it links to when it is a symlink."""
+    p = root / rel
+    if not p.is_symlink():
+        return rel
+    try:
+        return p.resolve().relative_to(root).as_posix()
+    except (OSError, ValueError):
+        return rel
+
+
 def plan_move(
     root: Path,
     src: str,
@@ -398,11 +377,15 @@ def plan_move(
         candidates = (referrers & set(world.titles)) | stale
         if dst in world.titles:  # links to a note overwrite=true replaces
             candidates |= index_referrers(reader, dst, set()) or set()
-    candidates.add(src)
+    # A symlinked note and its target are one file: edit the real file once. The target
+    # counts even when the ignore list hides it, because the symlink's links are indexed.
+    aliases = {rel: _real_rel(root, rel) for rel in candidates if rel != src}
+    via_symlink = {real for rel, real in aliases.items() if real != rel}
+    candidates = {*aliases.values(), src}
     plan.candidates = candidates
 
     for rel in sorted(candidates):
-        if rel not in world.titles or (rel == dst and rel != src):
+        if (rel not in world.titles and rel not in via_symlink) or (rel == dst and rel != src):
             continue  # the note overwrite=true replaces is discarded, not edited
         try:
             text = read_text(rel)

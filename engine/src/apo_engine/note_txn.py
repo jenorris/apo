@@ -25,12 +25,14 @@ Callers hold :func:`atomic_io.note_write_lock` on every path for the whole
 transaction. Each transaction also holds an exclusive ``flock`` on
 ``<id>.lock`` while it runs; :func:`recover` skips a journal whose lock is held,
 so one process never rolls back another process's live change.
+How recovery treats files that changed after the crash: ``txn_recovery``.
 """
 
 from __future__ import annotations
 
 import errno
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -67,6 +69,8 @@ class _Op:
     content: bytes | None = None  # write only
     temp: Path | None = None  # write: staged new bytes
     backup: Path | None = None  # hard link to the bytes this op replaces or removes
+    old_sha: str | None = None  # target's bytes before this op (None: no file, or an old journal)
+    new_sha: str | None = None  # target's bytes after it (write: staged content; rename: src's bytes)
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -75,6 +79,8 @@ class _Op:
             "src": str(self.src) if self.src else None,
             "temp": str(self.temp) if self.temp else None,
             "backup": str(self.backup) if self.backup else None,
+            "old_sha": self.old_sha,
+            "new_sha": self.new_sha,
         }
 
     @classmethod
@@ -82,7 +88,8 @@ class _Op:
         def p(key: str) -> Path | None:
             return Path(d[key]) if d.get(key) else None
 
-        return cls(kind=d["kind"], target=Path(d["target"]), src=p("src"), temp=p("temp"), backup=p("backup"))
+        return cls(kind=d["kind"], target=Path(d["target"]), src=p("src"), temp=p("temp"), backup=p("backup"),
+                   old_sha=d.get("old_sha"), new_sha=d.get("new_sha"))
 
 
 @dataclass
@@ -156,6 +163,11 @@ class NoteTxn:
         return path.parent / f".{path.name}.apo-txn-{self.id}.{suffix}"
 
     def _stage(self) -> None:
+        state: dict[Path, str | None] = {}  # each path's bytes as the ops so far leave them
+
+        def sha_of(p: Path) -> str | None:
+            return state[p] if p in state else _sha(p)
+
         for op in self.ops:
             for p in (op.target, op.src):
                 if p is not None and p.is_symlink():
@@ -183,6 +195,14 @@ class NoteTxn:
             if op.target.exists() and not self._has_backup_for(op.target, before=op):
                 op.backup = self._staged_name(op.target, "bak")
                 _backup(op.target, op.backup)
+            op.old_sha = sha_of(op.target)
+            if op.kind == "write":
+                op.new_sha = hashlib.sha256(op.content or b"").hexdigest()
+            elif op.kind == "rename":
+                assert op.src is not None
+                op.new_sha = sha_of(op.src)
+                state[op.src] = None
+            state[op.target] = op.new_sha
         for parent in {op.target.parent for op in self.ops}:
             _fsync_parent_directory(parent)
 
@@ -253,6 +273,14 @@ def _backup(src: Path, dst: Path) -> None:
         os.close(fd)
 
 
+def _sha(path: Path) -> str | None:
+    """sha256 of the file's bytes, None when there is no file."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return None
+
+
 def _undo(op: _Op) -> None:
     """Undo one op. Idempotent, so recovery may run it on an op that never applied."""
     if op.kind == "write":
@@ -298,46 +326,7 @@ def _unlock(txn_id: str, fd: int | None) -> None:
 
 
 def recover() -> list[dict[str, Any]]:
-    """Roll back interrupted transactions; finish committed ones. Returns one row per journal.
+    """Roll back interrupted transactions; finish committed ones (:mod:`txn_recovery`)."""
+    from apo_engine import txn_recovery
 
-    A journal whose transaction still holds its lock is live and is skipped.
-    """
-    d = txn_dir()
-    if not d.is_dir():
-        return []
-    out: list[dict[str, Any]] = []
-    for path in sorted(d.glob("*.json")):
-        fd = _lock(path.stem, blocking=False)
-        if fd is None:
-            continue  # a live transaction in this or another process
-        try:
-            out.append(_recover_one(path))
-        finally:
-            _unlock(path.stem, fd)
-    return out
-
-
-def _recover_one(path: Path) -> dict[str, Any]:
-    try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        ops = [_Op.from_json(o) for o in doc.get("ops") or []]
-        state = str(doc.get("state") or "")
-    except FileNotFoundError:
-        return {"journal": str(path), "state": "gone", "action": "none"}
-    except (OSError, ValueError, KeyError) as e:
-        return {"journal": str(path), "error": f"unreadable journal: {e}"}
-    try:
-        if state == "committed":
-            action = "finished"
-        else:  # prepared / applying: nothing or part applied — undo all of it
-            for op in reversed(ops):
-                _undo(op)
-            action = "rolled_back"
-        for op in ops:
-            for p in (op.temp, op.backup):
-                if p is not None:
-                    p.unlink(missing_ok=True)
-        path.unlink(missing_ok=True)
-        return {"journal": str(path), "state": state, "action": action}
-    except OSError as e:
-        return {"journal": str(path), "state": state, "error": str(e)}
+    return txn_recovery.recover()

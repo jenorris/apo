@@ -101,7 +101,7 @@ def check_sidecar(text: str, *, rel: str, vault_root: Path | None) -> list[tuple
             errs.append((bad, f"{where} version {v!r} must be an integer above {last_version}"))
         else:
             last_version = v
-        for key in ("cause", "as_of"):
+        for key in ("cause", "as_of", "summary_more"):
             if key in m and m[key] is not None and not (isinstance(m[key], str) and m[key].strip()):
                 errs.append((bad, f"{where} {key} must be a non-empty string when set"))
     return errs
@@ -226,7 +226,8 @@ def load(text: str, *, document: str) -> dict[str, Any]:
     }
 
 
-_KEY_ORDER = ("id", "source", "version", "date", "author", "reviewer", "summary", "git_anchor", "cause", "as_of")
+_KEY_ORDER = ("id", "source", "version", "date", "author", "reviewer", "summary", "summary_more", "git_anchor",
+              "cause", "as_of")
 
 
 def _scalar(v: Any) -> str:
@@ -271,19 +272,35 @@ def _parse_date(raw: Any) -> datetime | None:
         return None
 
 
+def split_parts(text: str) -> list[str]:
+    return [p for p in (text or "").split("; ") if p]
+
+
 def _split_summary(summary: str) -> tuple[list[str], int]:
     more = 0
     m = _MORE_RE.search(summary or "")
     if m:
         more = int(m.group(1))
         summary = summary[: m.start()]
-    return [p for p in (summary or "").split("; ") if p], more
+    return split_parts(summary), more
 
 
 def merge_summary(existing: str, parts: Iterable[str]) -> str:
-    """Join with ``; ``, drop duplicates, fold field chains (``f: A → B`` + ``f: B → C`` = ``f: A → C``;
-    a chain back to its start is dropped), cap at SUMMARY_MAX with ``(+N more)``."""
+    """The ``summary`` of :func:`merge_parts` when ``existing`` has no ``summary_more``."""
+    return merge_parts(existing, "", parts)[0]
+
+
+def merge_parts(existing: str, existing_more: str, parts: Iterable[str]) -> tuple[str, str]:
+    """``(summary, summary_more)`` after adding ``parts`` to a milestone.
+
+    Join with ``; ``, drop duplicates, fold field chains (``f: A → B`` + ``f: B → C`` = ``f: A → C``;
+    a chain back to its start is dropped), cap the summary at SUMMARY_MAX with ``(+N more)``.
+    ``summary_more`` holds the parts the cap left out, so no change is lost and a later
+    same-day merge folds on all of them. N counts those plus any an older engine dropped.
+    """
     out, more = _split_summary(existing)
+    kept = split_parts(existing_more)
+    out, more = out + kept, max(0, more - len(kept))
     for part in parts:
         part = part.strip()
         if not part or part in out:
@@ -300,15 +317,23 @@ def merge_summary(existing: str, parts: Iterable[str]) -> str:
                     out[hit] = f"{new.group('field')}: {old} {ARROW} {new.group('new')}"
                 continue
         out.append(part)
-    text = ""
+    text, cut = "", []
     for i, p in enumerate(out):
         cand = p if not text else f"{text}; {p}"
         rest = len(out) - i - 1 + more
         if len(cand) + (len(f" (+{rest} more)") if rest else 0) > SUMMARY_MAX and text:
-            more += len(out) - i
+            cut = out[i:]
+            more += len(cut)
             break
         text = cand
-    return f"{text} (+{more} more)" if more else text
+    return (f"{text} (+{more} more)" if more else text), "; ".join(cut)
+
+
+def _set_summary(m: dict[str, Any], parts: list[str]) -> None:
+    m["summary"], more = merge_parts(str(m.get("summary") or ""), str(m.get("summary_more") or ""), parts)
+    m.pop("summary_more", None)
+    if more:
+        m["summary_more"] = more
 
 
 def stamp(
@@ -344,7 +369,7 @@ def stamp(
             and str(last.get("author") or "") == author and ((last.get("cause") or None) == cause)):
         d = _parse_date(last.get("date"))
         if d is not None and d.astimezone(now.tzinfo).date() == now.date():
-            last["summary"] = merge_summary(str(last.get("summary") or ""), parts)
+            _set_summary(last, parts)
             last["date"] = now.isoformat()
             return doc, "coalesced"
     top = max((m.get("version") for m in ms if isinstance(m.get("version"), int)), default=0)
@@ -355,9 +380,10 @@ def stamp(
         "date": now.isoformat(),
         "author": author,
         "reviewer": "",
-        "summary": merge_summary("", parts),
+        "summary": "",
         "git_anchor": None,
     }
+    _set_summary(m, parts)
     if cause:
         m["cause"] = cause
     ms.append(m)

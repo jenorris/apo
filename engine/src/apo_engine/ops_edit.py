@@ -12,8 +12,8 @@
   joins that section's list or table in its order (dated lists stay sorted).
 - Tables: one SQL ``UPDATE`` / ``INSERT`` / ``DELETE`` on the note's GFM table, named ``t``,
   columns = header cells. It runs on an in-memory copy of that one table under an
-  authorizer (nothing else is reachable); the result is written back with the
-  existing guarded ``replace_table`` op.
+  authorizer and time/size caps (``table_sql``; nothing else is reachable); the result
+  is written back with the existing guarded ``replace_table`` op.
 
 Both translate to the shipped engine ops, so history, contracts, indexing and the
 stale-write guard behave exactly as before.
@@ -21,10 +21,10 @@ stale-write guard behave exactly as before.
 from __future__ import annotations
 
 import re
-import sqlite3
 from typing import Any
 
 from apo_engine import ops as apo_ops
+from apo_engine import table_sql
 from apo_engine.table_markdown import find_tables
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -79,17 +79,77 @@ def _precondition(if_match: str | None) -> tuple[float | None, dict | None]:
     return em, None
 
 
-def _merge_ops(patch: dict[str, Any], prefix: str = "") -> list[dict[str, Any]]:
+def _merge_ops(patch: dict[str, Any], current: dict[str, Any] | None, prefix: str = "") -> list[dict[str, Any]]:
+    """JSON Merge Patch (RFC 7386) as patch ops against the note's ``current`` frontmatter.
+
+    ``null`` for a key the note lacks does nothing; an object merges into an existing
+    mapping (``{}`` leaves it alone) and otherwise becomes the value. ``current`` None:
+    the frontmatter could not be read, so every key gets its op and the patch reports why.
+    """
+    from apo_engine import fm_path
+
     ops: list[dict[str, Any]] = []
     for k, v in patch.items():
         field = f"{prefix}{k}"
+        found, old = (True, None) if current is None else fm_path.lookup(current, field)
         if v is None:
-            ops.append({"op": "delete_field", "field": field})
-        elif isinstance(v, dict) and v:
-            ops.extend(_merge_ops(v, prefix=field + "."))
+            if found:
+                ops.append({"op": "delete_field", "field": field})
+        elif isinstance(v, dict) and (isinstance(old, dict) or (current is None and v)):
+            ops.extend(_merge_ops(v, current, prefix=field + "."))
         else:
-            ops.append({"op": "set_field", "field": field, "value": v})
+            ops.append({"op": "set_field", "field": field, "value": _without_nulls(v)})
     return ops
+
+
+def _without_nulls(v: Any) -> Any:
+    """A merge patch object as a new value: its ``null`` members name nothing to delete."""
+    return {k: _without_nulls(x) for k, x in v.items() if x is not None} if isinstance(v, dict) else v
+
+
+def _frontmatter_of(rel: str, text: str) -> dict[str, Any] | None:
+    """The mapping field ops will act on ({} when the note has none), or None when it does not parse."""
+    from apo_engine.frontmatter_repair import apply_invalid_yaml_fix
+    from apo_engine.markdown_patch import PatchError, _load_frontmatter_mapping, normalize_lines
+    from apo_engine.note_format import is_json_catalog, is_yaml_note, parse_json_object, parse_yaml_document
+
+    if is_yaml_note(rel):
+        return parse_yaml_document(text)
+    if is_json_catalog(rel):
+        return parse_json_object(text)
+    try:
+        loaded = _load_frontmatter_mapping(normalize_lines(apply_invalid_yaml_fix(text)))
+    except PatchError:
+        return None
+    return loaded[0] if loaded is not None else {}
+
+
+def _read_frontmatter(path: str, vault: str) -> dict[str, Any] | None:
+    """:func:`_frontmatter_of` the note on disk now; None when it cannot be read."""
+    from apo_engine.ops_common import OpsError, _resolve_binding_and_rel, _safe_resolve
+
+    try:
+        b, rel = _resolve_binding_and_rel(path, vault)
+        return _frontmatter_of(rel, _safe_resolve(b.resolved().root, rel).read_text(encoding="utf-8"))
+    except (OpsError, ValueError, OSError):
+        return None
+
+
+def _nothing_to_change(path: str, vault: str, em: float | None) -> dict[str, Any]:
+    """The reply when the note already matches the patch: checked like a write, nothing written."""
+    from apo_engine import ops_guard
+    from apo_engine.ops_common import OpsError, _resolve_binding_and_rel, _safe_resolve
+
+    try:
+        b, rel = _resolve_binding_and_rel(path, vault, write=True)
+        full = _safe_resolve(b.resolved().root, rel)
+        stale = ops_guard._check_mtime(full, em, rel)
+        return stale or {"ok": True, "path": rel, "noop": True, "modified": full.stat().st_mtime, "vault": b.name,
+                         "detail": "no change: the note already matches frontmatter_patch"}
+    except OpsError as e:
+        return {"ok": False, "path": path, "error": e.code, "message": e.message}
+    except (ValueError, OSError) as e:
+        return {"ok": False, "path": path, "error": "io_error", "message": str(e)}
 
 
 def edit_note(
@@ -114,9 +174,13 @@ def edit_note(
     if frontmatter_patch is not None and not isinstance(frontmatter_patch, dict):
         return {"ok": False, "path": path, "error": "bad_request", "message": "frontmatter_patch must be an object"}
     old_title = current_title(path, vault) if "title" in (frontmatter_patch or {}) else None
-    ops, bad = _build_ops(path, frontmatter_patch, edits, heading)
+    edit_ops, bad = _edit_ops(path, edits, heading)
     if bad:
         return bad
+    ops = _merge_ops(frontmatter_patch, _read_frontmatter(path, vault)) if frontmatter_patch else []
+    ops += edit_ops
+    if not ops and not append:
+        return slim(_nothing_to_change(path, vault, em))
     if edits:
         bad = _check_unique(path, vault, [e["old"] for e in edits if "old" in e and not e.get("all")], heading)
         if bad:
@@ -151,22 +215,41 @@ def edit_note(
     return attach_title_warning(slim(reply), path, vault, old_title)
 
 
-def _build_ops(
-    path: str, frontmatter_patch: dict[str, Any] | None, edits: list[dict[str, Any]] | None, heading: str | None,
+def _edit_problem(e: Any) -> str | None:
+    """What is wrong with one ``edits`` entry, or None. A guess here would delete or garble text."""
+    if not isinstance(e, dict):
+        return "must be an object: {old, new, all?} or {after, new}"
+    anchor = "after" if "after" in e and "old" not in e else "old"
+    if not isinstance(e.get(anchor), str) or not e[anchor]:
+        return "needs non-empty old and new"
+    extra = sorted(str(k) for k in set(e) - {anchor, "new", *(("all",) if anchor == "old" else ())})
+    if extra:
+        return f"has unknown key(s) {', '.join(extra)}: use {{old, new, all?}} or {{after, new}}"
+    if not isinstance(e.get("new"), str):
+        return 'needs new as a string ("" deletes the old text)' if anchor == "old" else "needs new as a string"
+    if not isinstance(e.get("all", False), bool):
+        return "all must be true or false"
+    return None
+
+
+def _edit_ops(
+    path: str, edits: list[dict[str, Any]] | None, heading: str | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    """edit_note's frontmatter_patch + edits as patch ops, or a bad_request reply."""
-    ops = _merge_ops(frontmatter_patch or {})
+    """edit_note's edits as patch ops scoped to ``heading``, or a bad_request reply."""
+    if edits is not None and not isinstance(edits, list):
+        return [], {"ok": False, "path": path, "error": "bad_request", "message": "edits must be a list"}
+    ops: list[dict[str, Any]] = []
     for i, e in enumerate(edits or []):
-        if isinstance(e, dict) and isinstance(e.get("after"), str) and e.get("after") and "old" not in e:
-            ops.append({"op": "insert_after", "after": e["after"], "text": str(e.get("new", ""))})
-            continue
-        if not isinstance(e, dict) or not isinstance(e.get("old"), str) or not e.get("old"):
-            return [], {"ok": False, "path": path, "error": "bad_request",
-                        "message": f"edits[{i}] needs non-empty old and new"}
-        op = {"op": "replace_text", "find": e["old"], "replace": str(e.get("new", "")),
-              "count": "all" if e.get("all") else 1}
-        if heading:
-            op["scope"] = {"heading": heading}
+        if problem := _edit_problem(e):
+            return [], {"ok": False, "path": path, "error": "bad_request", "message": f"edits[{i}] {problem}"}
+        if "after" in e:
+            op = {"op": "insert_after", "after": e["after"], "text": e["new"]}
+            if heading:
+                op["heading"] = heading
+        else:
+            op = {"op": "replace_text", "find": e["old"], "replace": e["new"], "count": "all" if e.get("all") else 1}
+            if heading:
+                op["scope"] = {"heading": heading}
         ops.append(op)
     return ops, None
 
@@ -268,29 +351,6 @@ def _table_heading(lines: list[str], start: int) -> str | None:
     return None
 
 
-class _TableGuard:
-    def __init__(self) -> None:
-        self.denied: str | None = None
-
-    def __call__(self, action, a1, a2, dbname, source):  # noqa: ANN001
-        if action in (sqlite3.SQLITE_INSERT, sqlite3.SQLITE_UPDATE, sqlite3.SQLITE_DELETE, sqlite3.SQLITE_READ):
-            if a1 == "t" and dbname in ("main", None):
-                return sqlite3.SQLITE_OK
-            if action == sqlite3.SQLITE_READ and dbname is None:
-                return sqlite3.SQLITE_OK
-        if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE):
-            if action == sqlite3.SQLITE_FUNCTION and (a2 or "").lower() in {"load_extension", "readfile", "writefile"}:
-                self.denied = f"function {a2}"
-                return sqlite3.SQLITE_DENY
-            return sqlite3.SQLITE_OK
-        self.denied = f"action {action} on {a1}"
-        return sqlite3.SQLITE_DENY
-
-
-def _qi(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 def edit_table(
     path: str,
     sql: str,
@@ -322,23 +382,10 @@ def edit_table(
                 "message": "note has several tables; pass heading=", "headings": heads}
     tbl = tables[0]
     hdrs = [h.strip() for h in tbl.headers]
-    db = sqlite3.connect(":memory:")
     try:
-        db.execute(f"CREATE TABLE t ({', '.join(_qi(h) for h in hdrs)})")
-        db.executemany(f"INSERT INTO t VALUES ({','.join('?' * len(hdrs))})",
-                       [(list(row) + [""] * len(hdrs))[: len(hdrs)] for row in tbl.rows])
-        guard = _TableGuard()
-        db.set_authorizer(guard)
-        try:
-            cur = db.execute(stmt)
-        except sqlite3.DatabaseError as e:
-            return {"ok": False, "path": path, "error": "not_allowed" if guard.denied else "bad_sql",
-                    "message": guard.denied or str(e), "columns": hdrs}
-        changed = cur.rowcount
-        db.set_authorizer(None)
-        rows = db.execute(f"SELECT {', '.join(_qi(h) for h in hdrs)} FROM t ORDER BY rowid").fetchall()
-    finally:
-        db.close()
+        changed, rows = table_sql.run(stmt, hdrs, tbl.rows)
+    except table_sql.TableSqlError as e:
+        return {"ok": False, "path": path, "error": e.code, "message": e.message, "columns": hdrs}
     if changed == 0:
         return {"ok": True, "path": path, "rows_changed": 0, "etag": if_match, "columns": hdrs}
     records = [{h: ("" if v is None else _cell(v)) for h, v in zip(hdrs, row)} for row in rows]

@@ -405,9 +405,13 @@ def search(
         return _err(error="bad_request", message=err)
     if offset < 0:
         return _err(error="bad_request", message="offset must be >= 0")
-    # Over-fetch one past the page so has_more is exact without an extra count query;
-    # without a date in the query, k more so a newer dated section can move up.
-    fetch_k = k + offset + 1 + (0 if search_recency.query_names_date(query) else k)
+    # Over-fetch one past the page so has_more is exact without an extra count query.
+    # Without a date in the query, dated sections are reordered inside windows of two
+    # pages counted from the first hit: every page sees the same windows, so fetch to the
+    # end of the one the page ends in.
+    fetch_k, window = k + offset + 1, max(1, 2 * k)
+    if not search_recency.query_names_date(query):
+        fetch_k = ((offset + k) // window + 1) * window
     if folder.strip() and folders:
         return _err(
             error="bad_request",
@@ -496,7 +500,7 @@ def search(
     if total_attempts > 1:
         all_rows.sort(key=lambda r: float(r.get("score") or 0.0), reverse=True)
 
-    all_rows = search_recency.newest_dated_first(all_rows, query)
+    all_rows = search_recency.newest_dated_first(all_rows, query, window=window)
     # Page the fused/ranked rows: offset window + exact has_more from the over-fetch.
     has_more = len(all_rows) > offset + k
     all_rows = all_rows[offset : offset + k]

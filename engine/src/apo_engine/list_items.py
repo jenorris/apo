@@ -554,13 +554,18 @@ def apply_add_item(lines: list[str], heading_line: int, section_end: int, item: 
     return new, f"added to the {kind} under {label}, {why}{restyled}"
 
 
-def apply_insert_after(lines: list[str], anchor: str, text: str) -> tuple[list[str], str]:
-    """Insert text after the one body line matching anchor; after a list item it becomes the next item."""
+def apply_insert_after(
+    lines: list[str], anchor: str, text: str, *, within: tuple[int, int] | None = None,
+) -> tuple[list[str], str]:
+    """Insert text after the one body line matching anchor; after a list item it becomes the next item.
+
+    ``within``: 0-based ``[start, end)`` lines of one section, to look (and insert) only there.
+    """
     block = tighten_list((text or "").strip("\n")).split("\n")
     if not "".join(block).strip():
         raise ListItemError("text is empty")
-    off = body_start(lines)
-    body = lines[off:]
+    off, end = within or (body_start(lines), len(lines))
+    body = lines[off:end]
     n = find_anchor_line(body, anchor)  # 1-based within body
     anchor_line = body[n - 1]
     if _LIST_ITEM_RE.match(anchor_line):
@@ -572,10 +577,10 @@ def apply_insert_after(lines: list[str], anchor: str, text: str) -> tuple[list[s
         block = _as_list_item(block[0], _marker_of(anchor_line))
     before, after = body[:n], body[n:]
     new = before + _gap(before[-1] if before else None, block[0]) + block \
-        + _gap(block[-1], after[0] if after else None) + after
+        + _gap(block[-1], after[0] if after else lines[end] if end < len(lines) else None) + after
     if as_item:
         new = renumber_list_at(new, n)
-    return lines[:off] + new, f"inserted after body line {n}" + (" as the next list item" if as_item else "")
+    return lines[:off] + new + lines[end:], f"inserted after body line {n}" + (" as the next list item" if as_item else "")
 
 
 def _gap(prev: str | None, nxt: str | None) -> list[str]:

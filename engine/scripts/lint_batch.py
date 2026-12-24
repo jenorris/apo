@@ -35,6 +35,8 @@ def main() -> int:
             fix=True,
             limit=args.limit,
             offset=offset,
+            _route="admin",  # the vault tool itself is read-only; running this script is the confirmation
+            confirm=True,
         )
         if not out.get("ok"):
             print(f"error: {out.get('error')} {out.get('message')}", file=sys.stderr)
@@ -42,7 +44,7 @@ def main() -> int:
         if grand_total is None:
             grand_total = int(out.get("flaws_total") or 0)
         batch = out.get("flaws") or []
-        fixed = sum(1 for f in batch if f.get("fixed"))
+        fixed = sum(1 for f in batch if f.get("status") == "fixed")
         total_fixed += fixed
         total_seen += len(batch)
         print(

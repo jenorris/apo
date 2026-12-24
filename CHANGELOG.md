@@ -325,6 +325,9 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Security
 
+- **`cause=` no longer reveals other vaults to a scoped token.** It resolved and suggested note paths in every registered vault. A vault outside the token's scope is now treated as not registered, so a real path and a made-up one get the same refusal.
+- **`apo` does not send `APO_MCP_TOKEN` to an address a folder chose.** Running `apo` inside an untrusted folder sent the token to the `mcp_url` in its `.apo/engine.json`. It now goes only to this machine or to `$APO_MCP_URL`, and a refusal says how to trust the address.
+- **`edit_table` statements have limits.** A recursive statement could hang the server or use up its memory. Statements now stop at 2 seconds, 4 MB per value, 64 MB in total and 10,000 rows, and nothing is written.
 Security review of the P0–P3 integration (2026-12-16). Each item has a regression test.
 
 - **Scope check sees every vault prefix (H1).** `VaultScopeMiddleware` spotted `<vault>:` prefixes
@@ -360,6 +363,21 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
 
 ### Fixed
 
+- **Crash recovery keeps later edits.** Rolling back an interrupted move or batch overwrote notes changed since the crash, without taking their locks. It now undoes a note only when it still holds what the interrupted change left there. Others are kept and named in `warning`, and their earlier text is saved in `txn/kept/`.
+- **`edit_table` compares numbers as numbers.** `Qty > 1` matched every row and `Qty = 1` none, because cells are text. Deleting the last rows no longer removes the header.
+- **`edit_note` / `edit_notes` refuse malformed edits.** A missing or misnamed `new` deleted text and a null wrote `None`. `heading` now applies to `{after, new}`, `position: "start"` works without a heading, and `frontmatter_patch` follows RFC 7386 for `{}` and for null on a missing key.
+- **`move_note` changes only links to the moved note.** Moving `Harrow` also rewrote `Harrow Keep` and neighbouring frontmatter fields. Unquoted inline lists are rewritten, a symlink to a linking note no longer blocks the move, and the refusal no longer advises a parameter MCP does not have.
+- **Folders starting with a dot are not indexed.** `.obsidian` and `.trash` notes could appear in search and block moves.
+- **Table cells keep an escaped pipe.** Writing back a cell with `\|` split it in two.
+- **`query` survives unindexed and many vaults.** One vault without an index broke every default query, and more than 10 vaults raised an error in `query`, `schema` and not-found suggestions.
+- **The lag warning is accurate.** It named at most 5 notes and called all others current.
+- **`milestones` and `fields_at` keep every change.** Changes cut from a long summary as `(+N more)` were lost. They are now stored in `summary_more`, and older cut history is reported as incomplete.
+- **Search pages do not overlap.** Moving newer dated sections up depended on the page, so a result could repeat while the newest was never shown.
+- **Built-in extensions load with stale install metadata.** After a pull without a reinstall the engine ran with none, silently.
+- **Locking every note uses 64 files, not 256**, which exceeded launchd's default limit. Running out of files is now a lock failure (git sync reports `busy`).
+- **`apo read` and `apo replace` see the whole note.** Notes over 32 KB were cut to a preview without saying so.
+- **Event-stream replies with U+2028, U+2029 or U+0085 parse** in `apo` and `apo-engine call`.
+- **`engine/scripts` run again.** `hygiene_batch.py` failed on a moved import and `lint_batch.py` on every run (`moved_to_admin`). Both are now linted and tested.
 - **`suggested_op` names live tools.** Flaws from writes and lint suggested `patch_note`, which 1.0 removed. They now suggest `edit_note` with its `path`: known values are in `frontmatter_patch`, and keys the caller must write are listed under `needs` (`{"needs": {"frontmatter_patch": ["description"]}}`) instead of being sent as null, which a merge patch reads as delete. `skill.no_upstream` now names its tool, and the engine-fixed foreign-link flaw no longer carries an op (`evidence.suggested_target` has the target). `apo types` no longer fails on a suggested move.
 - **No message or generated policy names a removed tool.** `vault(request={action: project})` still taught `append_note`, `patch_note`, `filter_notes`, `graph_neighbors` and `expected_modified`, and so did about 20 refusals and hints (`overwrite_unconfirmed`, `unsupported_format`, `stale_write`, history sidecars). They now name `edit_note`, `edit_table`, `query` and `if_match`; `apo-local` errors name its own verbs (`patch`, `patch-table`, `filter`). Habit ids in vault contracts (`patch_note_wire`, `prefer_append_patch`, …) keep their names. The docs follow, and `check_stale_vocabulary.py` now refuses the removed names there (it replaces `check-filter-notes-wire`).
 - **`vault stats` `write_habits` counts 1.0 edits.** It counted only `patch_note`, so it was always 0. `patch_note_calls` is now `edit_calls` (`edit_note`, `edit_notes`, `edit_table`), and `expected_modified_set` counts calls that pass `if_match`.

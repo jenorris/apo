@@ -288,7 +288,7 @@ def cause_gate(cause: str | None, path: str, vault: str = "") -> tuple[str | Non
         return None, {"ok": False, "path": path, "error": e.code, "message": e.message}
     from apo_engine import vaults as vaults_mod
 
-    _, bindings = vaults_mod.load_bindings()
+    bindings = _visible(vaults_mod.load_bindings()[1])
     try:
         qualified = _vault_prefixed(str(cause), bindings)
         if qualified is not None:  # vault:path; a prefix naming this vault is plain path
@@ -300,6 +300,16 @@ def cause_gate(cause: str | None, path: str, vault: str = "") -> tuple[str | Non
         hint = _suggest_other_vault(str(cause), b.name, bindings)
         msg = f"{e.message} Did you mean {hint!r}? Pass only the path." if hint else e.message
         return None, {"ok": False, "path": path, "error": "bad_cause", "message": msg}
+
+
+def _visible(bindings: dict[str, Any]) -> dict[str, Any]:
+    """The vaults this client may read. ``cause`` treats any other as not registered, so a
+    scoped token learns neither its name nor its note paths from the refusal."""
+    try:
+        from apo_engine.vault_scope import scoped_vault_ids
+    except ImportError:  # no fastmcp (the CLI): nobody is scoped
+        return bindings
+    return {n: bindings[n] for n in scoped_vault_ids(bindings)}
 
 
 def _vault_prefixed(cause: str, bindings: dict[str, Any]) -> tuple[str, str] | None:

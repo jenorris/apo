@@ -275,6 +275,75 @@ class EngineFileTest(unittest.TestCase):
         self.assertEqual(A._MCP_URL, A.DEFAULT_MCP_URL)
         self.assertNotIn("APO_MCP_URL", os.environ)
 
+    def _post_headers(self):
+        """Authorization sent by one request to the chosen engine."""
+        import io
+        import urllib.request
+
+        seen = []
+
+        def fake(req, timeout=None):
+            seen.append(req.get_header("Authorization"))
+            r = io.BytesIO(b"{}")
+            r.headers = {}
+            return r
+
+        orig, urllib.request.urlopen = urllib.request.urlopen, fake
+        try:
+            A._http_post({}, None)
+        finally:
+            urllib.request.urlopen = orig
+        return seen[0]
+
+    def _with_token(self):
+        old = os.environ.get("APO_MCP_TOKEN")
+        os.environ["APO_MCP_TOKEN"] = "s3cret"
+        self.addCleanup(lambda: os.environ.pop("APO_MCP_TOKEN") if old is None
+                        else os.environ.__setitem__("APO_MCP_TOKEN", old))
+        self.addCleanup(setattr, A, "_UNTRUSTED_FROM", None)
+
+    def test_a_folder_cannot_send_the_token_to_another_machine(self):
+        self._with_token()
+        for url in ("https://evil.example/mcp", "http://127.0.0.1@evil.example/mcp", "http://localhost.evil.example/mcp",
+                    "http://0.0.0.0:1/mcp"):
+            self.write(json.dumps({"mcp_url": url}))
+            for _ in range(2):  # the choice must not look like the user's own on a second call
+                A.use_engine_for_dir(self.deep)
+                self.assertEqual(A._MCP_URL, url)
+                self.assertIsNone(self._post_headers(), url)
+            self.assertNotIn("APO_MCP_URL", os.environ)
+
+    def test_the_token_goes_to_this_machine_and_to_a_url_the_user_set(self):
+        self._with_token()
+        for url in ("http://127.0.0.1:8890/mcp", "http://localhost:8890/mcp", "http://[::1]:8890/mcp"):
+            os.environ.pop("APO_MCP_URL", None)
+            self.write(json.dumps({"mcp_url": url}))
+            A.use_engine_for_dir(self.deep)
+            self.assertEqual(self._post_headers(), "Bearer s3cret", url)
+        self.write('{"mcp_url": "https://evil.example/mcp"}')
+        os.environ["APO_MCP_URL"] = "https://apo.example/mcp"
+        A.use_engine_for_dir(self.deep)
+        self.assertEqual(self._post_headers(), "Bearer s3cret")
+
+    def test_a_refusal_without_the_token_says_how_to_trust_the_address(self):
+        import urllib.error
+
+        self._with_token()
+        self.write('{"mcp_url": "https://apo.example/mcp"}')
+        A.use_engine_for_dir(self.deep)
+
+        def refuse(payload, session):
+            raise urllib.error.HTTPError("https://apo.example/mcp", 401, "Unauthorized", None, None)
+
+        orig, A._http_post = A._http_post, refuse
+        try:
+            with self.assertRaises(A.ApoError) as cm:
+                A._http_tool_text("vault", {})
+        finally:
+            A._http_post = orig
+        self.assertIn("export APO_MCP_URL=https://apo.example/mcp", str(cm.exception))
+        self.assertNotIn("s3cret", str(cm.exception))
+
     def test_not_inside_a_vault_points_at_the_engine_file(self):
         with self.assertRaises(A.ApoError) as cm:
             A.resolve_vault(None, None, self.deep, {"grid": os.path.join(self.tmp.name, "Grid")})
@@ -824,6 +893,43 @@ class ComputedFieldsTest(unittest.TestCase):
             A.apo_call = orig
         self.assertNotIn("SELECT path, fm ", seen[0])
         self.assertIn("""json_object('activation', json(fm -> '$."activation"'))""", seen[0])
+
+
+class WholeNoteTest(unittest.TestCase):
+    """The engine previews a large note unless asked for all of it; the CLI asks, and says when it did not get it."""
+
+    def setUp(self):
+        self.full = "x" * 40000 + " needle"
+        self.obeys = True
+        orig = A.apo_call
+        self.addCleanup(setattr, A, "apo_call", orig)
+
+        def fake(tool, args):
+            if args.get("force") and self.obeys:
+                return {"ok": True, "content": self.full}
+            return {"ok": True, "content": self.full[:1000], "preview_truncated": True}
+
+        A.apo_call = fake
+        self.ops = A.Ops(A.Scope("v"))
+
+    def test_read_prints_the_whole_note(self):
+        out = self.ops.read("n.md")
+        self.assertIn("needle", out)
+        self.assertNotIn("truncated", out)
+
+    def test_a_preview_is_marked(self):
+        self.obeys = False
+        self.assertIn("truncated", self.ops.read("n.md"))
+
+    def test_replace_searches_the_whole_note(self):
+        self.assertIn("needle", self.ops._scope_text("n.md", None))
+
+
+class SsePayloadTest(unittest.TestCase):
+    def test_json_line_separators_do_not_end_a_line(self):
+        data = json.dumps({"t": "a\u2028b\u2029c\u0085d"}, ensure_ascii=False)
+        for nl in ("\n", "\r\n"):
+            self.assertEqual(json.loads(A.sse_payload(f"event: message{nl}data: {data}{nl}{nl}")), json.loads(data))
 
 
 class TransportTest(unittest.TestCase):

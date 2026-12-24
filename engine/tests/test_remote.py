@@ -71,6 +71,18 @@ class _FakeMcp(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
 
+class SsePayloadTest(unittest.TestCase):
+    def test_json_line_separators_do_not_end_a_line(self):
+        data = json.dumps({"t": "a\u2028b\u2029c\u0085d"}, ensure_ascii=False)
+        for nl in ("\n", "\r\n", "\r"):
+            body = f"event: message{nl}data: {data}{nl}{nl}"
+            self.assertEqual(json.loads(remote.sse_payload(body)), json.loads(data))
+
+    def test_last_event_wins_and_data_lines_join(self):
+        self.assertEqual(remote.sse_payload('data: {"a":1}\n\ndata: {"b":\ndata: 2}\n\n: ping\n\n'), '{"b":\n2}')
+        self.assertEqual(remote.sse_payload(": ping\n\n"), "")
+
+
 class RemoteTest(unittest.TestCase):
     def setUp(self):
         _FakeMcp.seen = []

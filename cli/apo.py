@@ -104,6 +104,22 @@ DEFAULT_MCP_URL = "http://127.0.0.1:8878/mcp"
 ENGINE_FILE = os.path.join(".apo", "engine.json")
 _MCP_URL = os.environ.get("APO_MCP_URL") or DEFAULT_MCP_URL
 _http_session: dict = {}
+_UNTRUSTED_FROM: str | None = None  # the engine.json that named _MCP_URL, when it is not on this machine
+
+
+def is_loopback_url(url: str) -> bool:
+    """True when ``url`` can only reach this machine."""
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if "@" in parts.netloc or "\\" in url:  # clients disagree on which part is the host
+            return False
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def engine_file_for_dir(cwd: str) -> tuple[str, str] | None:
@@ -139,8 +155,13 @@ def use_engine_for_dir(cwd: str) -> str:
 
     The choice is exported as $APO_MCP_URL so a forwarded `apo-engine call|tools`
     talks to the same engine. Returns where the URL came from.
+
+    engine.json comes with the folder, so anyone who wrote the folder wrote it. When it
+    names another machine, that machine gets no $APO_MCP_TOKEN, and the URL is not
+    exported (a child process could not tell it from one the user set).
     """
-    global _MCP_URL
+    global _MCP_URL, _UNTRUSTED_FROM
+    _UNTRUSTED_FROM = None
     if os.environ.get("APO_MCP_URL"):
         _MCP_URL = os.environ["APO_MCP_URL"]
         return "$APO_MCP_URL"
@@ -149,9 +170,25 @@ def use_engine_for_dir(cwd: str) -> str:
         _MCP_URL = DEFAULT_MCP_URL
         return "default"
     _MCP_URL = found[0]
-    os.environ["APO_MCP_URL"] = found[0]
+    if is_loopback_url(found[0]):
+        os.environ["APO_MCP_URL"] = found[0]
+    else:
+        _UNTRUSTED_FROM = found[1]
     _http_session.clear()
     return found[1]
+
+
+def sse_payload(body: str) -> str:
+    """The last event's data in an event stream ("" when there is none).
+
+    Lines end only at LF, CRLF or CR. str.splitlines also breaks at U+2028, U+2029 and
+    U+0085, which JSON may carry unescaped inside a string.
+    """
+    last = ""
+    for event in body.replace("\r\n", "\n").replace("\r", "\n").split("\n\n"):
+        data = "\n".join(ln[5:].strip(" ") for ln in event.split("\n") if ln.startswith("data:"))
+        last = data or last
+    return last
 
 
 def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | None]:
@@ -160,7 +197,7 @@ def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | N
 
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     token = os.environ.get("APO_MCP_TOKEN")
-    if token:
+    if token and not _UNTRUSTED_FROM:
         headers["Authorization"] = f"Bearer {token}"
     if session:
         headers["Mcp-Session-Id"] = session
@@ -169,8 +206,7 @@ def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | N
         sid = resp.headers.get("Mcp-Session-Id") or session
         body = resp.read().decode("utf-8", "replace")
         if "event-stream" in (resp.headers.get("Content-Type") or ""):
-            datas = [ln[5:].strip() for ln in body.splitlines() if ln.startswith("data:")]
-            body = datas[-1] if datas else ""
+            body = sse_payload(body)
     return (json.loads(body) if body.strip() else None), sid
 
 
@@ -188,6 +224,10 @@ def _http_tool_text(tool: str, args: dict) -> str:
         reply, _ = _http_post({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                "params": {"name": tool, "arguments": args}}, _http_session["id"])
     except (urllib.error.URLError, OSError) as e:
+        if getattr(e, "code", None) in (401, 403) and _UNTRUSTED_FROM and os.environ.get("APO_MCP_TOKEN"):
+            raise ApoError(f"{_MCP_URL} refused the request ({e}). $APO_MCP_TOKEN was not sent, because "
+                           f"{_UNTRUSTED_FROM} chose that address and it is not on this machine. "
+                           f"If you trust it: export APO_MCP_URL={_MCP_URL}") from e
         raise ApoError(f"cannot reach the Apo engine at {_MCP_URL}: {e}") from e
     if not reply:
         raise ApoError(f"apo {tool}: empty response")
@@ -395,12 +435,13 @@ class Ops:
             if not toc:
                 return f"{rel}: no headings"
             return f"{rel} headings:\n" + "\n".join(f"{'  ' * (t['level'] - 1)}{'#' * t['level']} {t['title']}" for t in toc)
-        args = {"vault": self.s.vault, "path": rel, "fields": []}
+        # force: the whole text. Without it the engine sends a preview of a large note.
+        args = {"vault": self.s.vault, "path": rel, "fields": [], "force": True}
         if heading:
             args["heading"] = heading
         d = apo_call("read_note", args)
         body = d.get("content", "")
-        if d.get("truncated"):
+        if d.get("truncated") or d.get("preview_truncated"):
             body += "\n[... truncated; read one heading at a time ...]"
         return f"{rel}" + (f" › {heading}" if heading else "") + f"\n\n{body.strip()}\n"
 
@@ -746,7 +787,7 @@ class Ops:
                                  based_on=mtime)
 
     def _scope_text(self, rel: str, heading: str | None) -> str:
-        args = {"vault": self.s.vault, "path": rel, "fields": []}
+        args = {"vault": self.s.vault, "path": rel, "fields": [], "force": True}
         if heading:
             args["heading"] = heading
         return apo_call("read_note", args).get("content", "")

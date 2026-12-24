@@ -263,6 +263,16 @@ def get_at_path(data: dict[str, Any], field: str) -> Any:
         return None
 
 
+def lookup(data: dict[str, Any], field: str) -> tuple[bool, Any]:
+    """``(present, value)`` for ``field``. A path that is malformed or ambiguous counts as
+    present, so the op on it runs and reports the error instead of being skipped."""
+    try:
+        parent, leaf = get_parent(data, split_path(field), create=False)
+        return True, _traverse(parent, leaf, create=False)
+    except FmPathError as e:
+        return e.code != "anchor_not_found", None
+
+
 def delete_at_path(data: dict[str, Any], field: str) -> None:
     parts = split_path(field)
     parent, leaf = get_parent(data, parts, create=False)

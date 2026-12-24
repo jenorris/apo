@@ -212,11 +212,38 @@ def _instantiate(obj: Any) -> Extension:
     return ext
 
 
+# The built-in extensions, as pyproject.toml registers them (a test keeps the two equal).
+# Installed metadata can be older than the source tree (``git pull`` without ``uv sync``);
+# without this list such an install would run with no extensions and say nothing.
+BUILTINS: dict[str, str] = {
+    "auth": "apo_engine.ext.auth:AuthExtension",
+    "git": "apo_engine.ext.git:GitExtension",
+    "history": "apo_engine.ext.history:HistoryExtension",
+    "lint": "apo_engine.ext.lint:LintExtension",
+    "mermaid": "apo_engine.ext.mermaid:MermaidExtension",
+    "okf": "apo_engine.ext.okf.extension:OkfExtension",
+    "rerank": "apo_engine.ext.rerank:RerankExtension",
+    "projection": "apo_engine.ext.projection:ProjectionExtension",
+    "telemetry": "apo_engine.ext.telemetry:TelemetryExtension",
+}
+
+
+def _entry_points() -> list[Any]:
+    """Registered entry points, then the built-ins the installed metadata does not list."""
+    eps = list(metadata.entry_points(group=ENTRY_POINT_GROUP))
+    missing = [n for n in BUILTINS if n not in {ep.name for ep in eps}]
+    if missing:
+        logger.warning(
+            "the installed apo-engine metadata does not list %s; loading from source. "
+            "Reinstall to refresh it (uv sync, or just setup)", ", ".join(missing))
+    return eps + [metadata.EntryPoint(n, BUILTINS[n], ENTRY_POINT_GROUP) for n in missing]
+
+
 def _discover() -> tuple[list[Extension], list[Skipped]]:
     found: list[Extension] = []
     skipped: list[Skipped] = []
     seen: set[str] = set()
-    for ep in metadata.entry_points(group=ENTRY_POINT_GROUP):
+    for ep in _entry_points():
         try:
             ext = _instantiate(ep.load())
         except Exception as e:  # noqa: BLE001 - a broken extension must not stop core

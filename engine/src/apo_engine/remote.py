@@ -78,6 +78,19 @@ def _split_args(argv: list[str], value_flags: set[str]) -> tuple[str, str, list[
     return server_url, token, positionals, flags
 
 
+def sse_payload(body: str) -> str:
+    """The last event's data in an event stream ("" when there is none).
+
+    Lines end only at LF, CRLF or CR (the event-stream format). ``str.splitlines`` also
+    breaks at U+2028, U+2029 and U+0085, which JSON may carry unescaped inside a string.
+    """
+    last = ""
+    for event in body.replace("\r\n", "\n").replace("\r", "\n").split("\n\n"):
+        data = "\n".join(ln[5:].strip(" ") for ln in event.split("\n") if ln.startswith("data:"))
+        last = data or last
+    return last
+
+
 class _Session:
     """One streamable-HTTP MCP session: initialize once, then requests."""
 
@@ -99,8 +112,7 @@ class _Session:
                 self.session_id = resp.headers.get("Mcp-Session-Id") or self.session_id
                 body = resp.read().decode("utf-8", "replace")
                 if "event-stream" in (resp.headers.get("Content-Type") or ""):
-                    datas = [ln[5:].strip() for ln in body.splitlines() if ln.startswith("data:")]
-                    body = datas[-1] if datas else ""
+                    body = sse_payload(body)
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace").strip()[:300]
             raise RemoteError(f"{self.url}: HTTP {e.code} {e.reason}" + (f": {detail}" if detail else "")) from e

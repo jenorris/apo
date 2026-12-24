@@ -486,8 +486,11 @@ def apply_append(
         if position == "start":
             bounds = _frontmatter_bounds(lines)
             at = (bounds[1] + 1) if bounds else 0
-            merged, n = _insert_text_lines(lines, insert_lines, at)
-            return merged, f"appended {n} line(s) at document start"
+            while at < len(lines) and not lines[at].strip():
+                at += 1
+            block = _trim_blank_edges(insert_lines)
+            merged = _splice_block(lines, block, at) if block else lines
+            return merged, f"appended {len(block)} line(s) at document start"
         at = len(lines)
         if lines and lines[-1] != "":
             insert_lines = (["\n"] if lines[-1].strip() else []) + insert_lines
@@ -678,7 +681,11 @@ def apply_op(lines: list[str], op: dict[str, Any]) -> tuple[list[str], str]:
 
         try:
             if kind == "insert_after":
-                return apply_insert_after(lines, str(op.get("after") or ""), str(op.get("text") or ""))
+                within = None
+                if op.get("heading"):
+                    sec = find_section(lines, str(op["heading"]), exact_only=True)
+                    within = (sec.body_start, sec.body_end)
+                return apply_insert_after(lines, str(op.get("after") or ""), str(op.get("text") or ""), within=within)
             heading = _target_heading_from_op(op)
             if not heading:
                 raise PatchError("invalid_op", "add_item requires heading (the section the list is in)")

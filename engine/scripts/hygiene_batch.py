@@ -17,7 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from apo_engine import hygiene_apply, vaults  # noqa: E402
+from apo_engine import vaults  # noqa: E402
+from apo_engine.ext.lint import hygiene_apply  # noqa: E402
 
 
 def main() -> int:

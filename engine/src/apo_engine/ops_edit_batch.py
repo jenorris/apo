@@ -86,7 +86,7 @@ def _same_file_key(full: Path) -> Any:
 
 
 def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -> dict[str, Any]:
-    from apo_engine import note_txn
+    from apo_engine import note_txn, txn_recovery
     from apo_engine.atomic_io import note_write_lock
     from apo_engine.ops_common import OpsError, _require_note_path, _resolve_binding_and_rel, _safe_resolve
 
@@ -137,7 +137,7 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
         if it.append is not None and not isinstance(it.append, str):
             failed.append(_fail(i, it.path, "bad_request", "append must be a string"))
             continue
-        it.ops, bad = ops_edit._build_ops(it.path, it.fm_patch, it.edits, it.heading)
+        it.ops, bad = ops_edit._edit_ops(it.path, it.edits, it.heading)
         if bad:
             failed.append(_fail(i, it.path, bad["error"], bad["message"]))
             continue
@@ -249,11 +249,13 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
     if getattr(ops_guard._enqueue_state, "failed", False):
         ops_guard._enqueue_state.failed = False
         warnings.insert(0, ops_guard._ENQUEUE_FAILED_WARNING)
+    n_recovered, kept_warning = txn_recovery.recovery_reply(recovered, root)
+    if n_recovered:
+        out["recovered_txns"] = n_recovered
+    if kept_warning:
+        warnings.append(kept_warning)
     if warnings:
         out["warning"] = " | ".join(warnings)
-    done = [r for r in recovered if r.get("action") in ("rolled_back", "finished")]
-    if done:
-        out["recovered_txns"] = len(done)
     return out
 
 
@@ -267,8 +269,9 @@ def _compute(b: Any, root: Path, it: _Item) -> str:
         if bad:
             raise _ItemError(str(bad.get("error") or "bad_request"), str(bad.get("message") or ""))
     text = it.before
-    if it.ops:
-        text = _patch_text(b, root, it.rel, text, it.ops)
+    ops = [*ops_edit._merge_ops(it.fm_patch or {}, ops_edit._frontmatter_of(it.rel, text)), *it.ops]
+    if ops:
+        text = _patch_text(b, root, it.rel, text, ops)
     if it.append and ops_edit._is_list_append(it.append, it.heading):
         pos = {"start": "first", "end": "last"}.get(it.position or "", "auto")
         text = _patch_text(b, root, it.rel, text, [{"op": "add_item", "heading": it.heading,
@@ -340,7 +343,7 @@ def _append_text(b: Any, rel: str, text: str, append: str, heading: str | None, 
         if heading:
             merged, _detail = apply_append(lines, append, heading=heading, position=position or "end")
         else:
-            merged, _detail = apply_append(lines, append, heading=None, position="end")
+            merged, _detail = apply_append(lines, append, heading=None, position=position or "end")
     except PatchError as e:
         raise _ItemError(e.code, e.message) from e
     new = "\n".join(merged)
