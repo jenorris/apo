@@ -64,7 +64,8 @@ def format_types(rep: dict) -> str:
               "type.dated_lists": "Dated lists running against the default"}
     out = [f"{rep['vault']}: {rep['notes_scanned']} notes scanned"]
     by: dict = {}
-    for f in rep["flaws"]:
+    findings = rep.get("hints") or rep.get("flaws") or []  # hints[] since D25
+    for f in findings:
         by.setdefault(f["code"], []).append(f)
     for code, title in titles.items():
         if code not in by:
@@ -76,8 +77,8 @@ def format_types(rep: dict) -> str:
             if op:
                 sets = ", ".join(f"{k} = {v}" for k, v in (op.get("frontmatter_patch") or {}).items())
                 hint = f"  -> set {sets}" if sets else f"  -> move to {op['dst']}"
-            out.append(f"  {f['path']}: {f['message']}{hint}")
-    if not rep["flaws"]:
+            out.append(f"  {f['path']}: {f.get('why') or f.get('message')}{hint}")
+    if not findings:
         out.append("No findings.")
     d = rep.get("dry_run") or {}
     if d.get("retyped") or d.get("newly_flawed") or d.get("shadowed_rules") or rep.get("rule_overlaps"):
@@ -355,7 +356,8 @@ class Ops:
     def _edit(self, rel: str, args: dict, what: str) -> tuple[str, str]:
         """One edit_note call; returns (diff, the engine's detail sentence)."""
         out = self._write(rel, "edit_note", args, what)
-        rebuilt = [f.get("message", "") for f in self.last.get("flaws") or [] if f.get("code") == "field.computed"]
+        rebuilt = [f.get("why") or f.get("message", "") for f in self.last.get("hints") or self.last.get("flaws") or []
+                   if f.get("code") == "field.computed"]
         if rebuilt:
             out += "\n" + "; ".join(rebuilt) + "."
         return out, str(self.last.get("detail") or "")
@@ -664,7 +666,8 @@ class Ops:
         old, new = before.get(name), after.get(name)
         if name in before and name in after and old == new:
             return f"NO CHANGE to {rel}: field '{name}' was already {json.dumps(new, ensure_ascii=False)}."
-        rebuilt = [f.get("message", "") for f in (self.last_patch or {}).get("flaws") or []
+        last = self.last_patch or {}
+        rebuilt = [f.get("why") or f.get("message", "") for f in last.get("hints") or last.get("flaws") or []
                    if f.get("code") == "field.computed"]
         extra = ("\n" + "; ".join(rebuilt) + ".") if rebuilt else ""
         if self.seen.get(rel) == mtime:  # fields changed, body lines did not move

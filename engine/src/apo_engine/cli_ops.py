@@ -304,7 +304,10 @@ def _emit(cmd: str, result: dict[str, Any], args: argparse.Namespace) -> int:
     if getattr(args, "text", False) or getattr(args, "oneline", False):
         _render(cmd, result, args)
     else:
-        _print_json(result)
+        from apo_engine import hints
+
+        # JSON is the wire form: tip/flaws/suggestions become hints[] (D25), as over MCP.
+        _print_json(hints.finalize(dict(result), tool=cmd.replace("-", "_"), capped=cmd != "lint"))
     _record_cli_metrics(cmd, args, result)
     return _exit_code(result)
 

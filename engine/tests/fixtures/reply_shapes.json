@@ -309,7 +309,6 @@
   "ok": "bool",
   "path": "string",
   "start_line": "number",
-  "tip": "string",
   "truncated": "bool",
   "vault": "string"
  },

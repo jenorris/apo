@@ -1,7 +1,7 @@
 """``flaws[]``: the structured corpus-quality items any write or read reply may carry.
 
 Core vocabulary shared by every extension that reports flaws (lint, OKF, Mermaid,
-skill contract). Channel split (normative): ``tip`` = habits · ``warning`` = ops ·
+skill contract). On the wire they become ``hints[]`` (D25, :mod:`apo_engine.hints`). Channel split: ``tip`` = habits · ``warning`` = ops ·
 ``flaws`` = corpus quality. See docs/library-scribe.md.
 """
 

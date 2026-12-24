@@ -6,8 +6,6 @@ from __future__ import annotations
 from apo_engine import reply_keys as rk
 
 import json
-import os
-import shlex
 import sqlite3
 import time
 from datetime import datetime, time as dt_time, timezone
@@ -692,9 +690,8 @@ def read_note(
                     "the whole body (needed before write_note replaces it)."
                 )
                 partial = True
-    hint = _history_hint(root, path_s, vault=b.name)
-    if hint:
-        out[rk.TIP] = f"{out[rk.TIP]} | {hint}" if out.get(rk.TIP) else hint
+    # The "past changes are recorded" hint comes from the history extension's
+    # hints() hook at the reply boundary (D25), not from here.
 
     if partial:
         # A truncated read (whole-note or section preview) proves nothing about the
@@ -1341,43 +1338,6 @@ def _parse_history_bound(
             f"invalid {'until' if end_of_day else 'since'}={raw!r}; "
             "use YYYY-MM-DD or ISO datetime"
         )
-
-
-def _history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
-    """One line when the note has a history sidecar, so an agent can find past values.
-
-    B2 (docs/plans/1.0-history-sidecar.md §5): agents that read a current-state note did
-    not look for its history on their own. The reply carries the lookup, ready to run.
-    """
-    from . import note_history
-
-    hs = note_history.service()
-    if hs is None or not rel.lower().endswith(".md"):
-        return None
-    side = root / hs.sidecar_for(rel)
-    if not side.is_file():
-        return None
-    try:
-        n = len(hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"])
-    except (OSError, ValueError):  # SidecarError, bad UTF-8 and YAML limits are ValueErrors
-        return None
-    if not n:
-        return None
-    other = ""
-    if vault:
-        try:
-            from . import vaults
-
-            other = vault if vault != vaults.load_bindings()[0] else ""
-        except Exception:  # noqa: BLE001 - the hint is best effort
-            pass
-    if os.environ.get("APO_SURFACE") == "cli":
-        call = "apo-local history" + (f" --vault {other}" if other else "") + f" --path {shlex.quote(rel)}"
-    else:
-        quoted = rel.replace("'", "''")
-        sql = f"SELECT date, field, old_value, new_value FROM milestones WHERE path='{quoted}'"
-        call = "query(" + (f'vaults=["{other}"], ' if other else "") + f'sql="{sql}")'
-    return f"{n} past change(s) to this note are recorded; earlier values: {call}"
 
 
 def _parse_when(raw: Any) -> datetime | None:

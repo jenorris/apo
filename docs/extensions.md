@@ -72,6 +72,7 @@ Every hook is optional. Hooks today:
 | `contract_checkers()` | contract lint: `{contract_id: check(data) -> findings}` |
 | `write_prepare(text, path=, vault=, okf_result=, format_only=)` | before a write lands: `(text, flaws)`; runs in hook order |
 | `write_review(root, path, content=)` | after a write lands: `(flaws, tip)` |
+| `hints(ctx)` | every reply, at the boundary: extra `hints[]` (`ctx`: `tool`, `reply`, `path`, `vault`); no new file walks ([hints.md](hints.md)) |
 | `read_flaws(text, path=, vault_root=, vault=, vault_roots=)` | `read_note(lint=true)`: flaws, or None when this extension does not lint |
 | `vault_actions()` | `vault(action=...)` for actions core does not handle |
 | `admin_handlers()` | `apo_admin` capabilities the extension owns (`okf_types`) |
