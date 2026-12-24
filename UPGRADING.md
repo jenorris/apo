@@ -308,6 +308,17 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   the env names are ignored. Drop the arguments; plain `search_notes` is the
   same hybrid search. The `apo-query-expand` Ollama model can be removed
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
+- **D24 Extensions (S3).** `lint` is an extension. Modules moved: `note_lint`,
+  `hygiene_apply`, `archival_contract`, `skill_registry` →
+  `apo_engine.ext.lint.*`; the `vault(action=lint)` sweep moved from `ops_vault`
+  to `apo_engine.ext.lint.vault_lint`. Core keeps `apo_engine.flaws` (`Flaw`,
+  `suggest_fields`, `extract_flaws_metrics`), `apo_engine.frontmatter_repair`
+  (`apply_invalid_yaml_fix`) and `note_shape`; `note_lint` still re-exports the
+  first two. Without `lint`: writes are not auto-formatted and carry no corpus
+  `flaws[]` (the frontmatter repair still runs), `vault(action=lint)` and
+  `apo_admin lint_fix` refuse with `extension_disabled`, and
+  `read_note(lint=true)` adds a `warning`. Write replies now list lint's flaws
+  before OKF's unregistered-type and computed-field flaws.
 - **D24 Extensions (S2).** `git` and `mermaid` are extensions. Modules moved:
   `git_sync`, `git_contract`, `git_catalog`, `ref_catalog` →
   `apo_engine.ext.git.*`; `mermaid_contract`, `mermaid_index`,

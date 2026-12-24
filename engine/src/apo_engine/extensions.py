@@ -96,6 +96,23 @@ class Extension:
         """``{contract_id: check_contract(data) -> findings}`` for contracts this extension reads."""
         return {}
 
+    def write_prepare(
+        self, text: str, *, path: str, vault: str, okf_result: Any = None, format_only: bool = False
+    ) -> tuple[str, list[dict[str, Any]]]:
+        """Before a write lands: return the (possibly fixed) text and any ``flaws[]`` to report."""
+        del path, vault, okf_result, format_only
+        return text, []
+
+    def write_review(self, root: Any, path: str, *, content: str | None = None) -> tuple[list[Any], str | None]:
+        """After a write lands: ``(flaws, tip)`` about the written note."""
+        del root, path, content
+        return [], None
+
+    def read_flaws(self, text: str, *, path: str, vault_root: Any, vault: str, vault_roots: Any) -> list[Any] | None:
+        """``read_note(lint=true)``: corpus flaws for one note, or None if this extension does not lint."""
+        del text, path, vault_root, vault, vault_roots
+        return None
+
     def vault_actions(self) -> dict[str, Any]:
         """``{action: handler(**vault_op kwargs) -> reply}`` for ``vault(action=...)``."""
         return {}
@@ -290,6 +307,8 @@ OWNERS: dict[tuple[str, str], str] = {
     ("admin", "list_refs"): "git",
     ("param", "ref"): "git",
     ("param", "format=node"): "mermaid",
+    ("vault_action", "lint"): "lint",
+    ("param", "lint"): "lint",
 }
 
 
@@ -333,6 +352,38 @@ def auth_provider() -> Any | None:
         if provider is not None:
             return provider
     return None
+
+
+def write_prepare(
+    text: str, *, path: str, vault: str, okf_result: Any = None, format_only: bool = False
+) -> tuple[str, list[dict[str, Any]]]:
+    """Run every loaded extension's ``write_prepare`` in hook order."""
+    flaws: list[dict[str, Any]] = []
+    for ext in registry():
+        text, more = ext.write_prepare(text, path=path, vault=vault, okf_result=okf_result, format_only=format_only)
+        flaws.extend(more)
+    return text, flaws
+
+
+def write_review(root: Any, path: str, *, content: str | None = None) -> tuple[list[Any], list[str]]:
+    flaws: list[Any] = []
+    tips: list[str] = []
+    for ext in registry():
+        more, tip = ext.write_review(root, path, content=content)
+        flaws.extend(more)
+        if tip:
+            tips.append(tip)
+    return flaws, tips
+
+
+def read_flaws(text: str, *, path: str, vault_root: Any, vault: str, vault_roots: Any) -> list[Any] | None:
+    """Flaws from every loaded linter, or None when none is loaded (``lint=true`` then warns)."""
+    out: list[Any] | None = None
+    for ext in registry():
+        more = ext.read_flaws(text, path=path, vault_root=vault_root, vault=vault, vault_roots=vault_roots)
+        if more is not None:
+            out = [*(out or []), *more]
+    return out
 
 
 def mcp_middleware(slot: str, **ctx: Any) -> list[Any]:

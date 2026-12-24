@@ -8,7 +8,8 @@ from pathlib import Path
 
 import yaml
 
-from apo_engine import note_lint as N, type_profiles as TP
+from apo_engine import type_profiles as TP
+from apo_engine.ext.lint import note_lint as N
 from apo_engine import embeddings
 from apo_engine.list_items import computed_values, render_template
 from apo_engine.okf.contract import clear_contract_cache

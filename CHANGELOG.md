@@ -75,6 +75,12 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **Lint is an extension** (D24, S3). The library scribe (format auto-fixes,
+  `flaws[]`, archival hints, corpus lint, skill-contract lint) loads through
+  `write_prepare`, `write_review`, `read_flaws`, `vault_actions` and
+  `contract_checkers`. With it off, Apo writes exactly what it is given. The
+  frontmatter repair and the `Flaw` vocabulary move to core modules
+  (`frontmatter_repair`, `flaws`). Core → extension allowlist: 39 → 29.
 - **Git and Mermaid are extensions** (D24, S2). Core reaches them through
   service facades (`extensions.service("git" | "mermaid")`), the watcher's
   extension hooks and a new `apo_writes` event that arms the git-sync debounce.

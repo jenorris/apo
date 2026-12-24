@@ -212,8 +212,6 @@ def _checker_for(cid: str) -> Callable[[dict[str, Any]], list[dict[str, str]]] |
         from apo_engine.search_contract import check_contract as fn
     elif cid == "table-contract":
         from apo_engine.table_contract import check_contract as fn
-    elif cid == "archival-contract":
-        from apo_engine.archival_contract import check_contract as fn
     elif cid == "usage-contract":
         from apo_engine.usage_contract import check_contract as fn
     else:

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from apo_engine.note_lint import Flaw, suggest_fields
+from apo_engine.flaws import Flaw, suggest_fields
 
 
 def registered_types(contract: Any) -> set[str]:

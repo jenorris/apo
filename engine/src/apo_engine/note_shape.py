@@ -35,7 +35,7 @@ class ShapeError(Exception):
 
 
 def _mapping(text: str) -> dict | None:
-    from .note_lint import _fm_parses, apply_invalid_yaml_fix
+    from .frontmatter_repair import _fm_parses, apply_invalid_yaml_fix
 
     if not _fm_parses(text):
         fixed = apply_invalid_yaml_fix(f"---\n{text}\n---\n")

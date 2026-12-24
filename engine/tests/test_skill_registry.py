@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import skill_registry
+from apo_engine.ext.lint import skill_registry
 
 
 def _write(root: Path, rel: str, text: str) -> None:

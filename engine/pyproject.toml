@@ -68,6 +68,7 @@ apo-mcp = "apo_engine.mcp.server:main"
 [project.entry-points."apo.extensions"]
 auth = "apo_engine.ext.auth:AuthExtension"
 git = "apo_engine.ext.git:GitExtension"
+lint = "apo_engine.ext.lint:LintExtension"
 mermaid = "apo_engine.ext.mermaid:MermaidExtension"
 rerank = "apo_engine.ext.rerank:RerankExtension"
 projection = "apo_engine.ext.projection:ProjectionExtension"

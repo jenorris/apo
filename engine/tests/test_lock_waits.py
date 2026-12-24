@@ -104,7 +104,7 @@ class LintFixBusyTest(unittest.TestCase):
     def test_busy_note_is_skipped_and_listed(self):
         import tempfile
 
-        from apo_engine.note_lint import lint_folder
+        from apo_engine.ext.lint.note_lint import lint_folder
 
         root = Path(tempfile.mkdtemp(prefix="apo-lintbusy-")).resolve()
         (root / "a.md").write_text("# A\n\ntrailing   \n", encoding="utf-8")

@@ -20,7 +20,6 @@ from apo_engine import (
     core,
     link_index,
     links,
-    note_lint,
     search_contract,
     vaults,
 )
@@ -720,18 +719,15 @@ def read_note(
             _vault_roots = {n: bb.resolved().root for n, bb in _bindings.items()}
         except Exception:
             _vault_roots = None
-        _, lint_flaws = note_lint.lint_note(
-            text,
-            path=path_s,
-            vault_root=root,
-            vault=b.name,
-            include_links=True,
-            include_usage=True,
-            include_format=True,
-            vault_roots=_vault_roots,
-            auto_fix=False,
+        lint_flaws = apo_extensions.read_flaws(
+            text, path=path_s, vault_root=root, vault=b.name, vault_roots=_vault_roots
         )
-        out = _attach_flaws(out, lint_flaws)
+        if lint_flaws is None:
+            out["warning"] = "; ".join(
+                w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
+            )
+        else:
+            out = _attach_flaws(out, lint_flaws)
     return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
 
 
@@ -868,18 +864,15 @@ def _read_note_at_ref(
             _vault_roots = {n: bb.resolved().root for n, bb in _bindings.items()}
         except Exception:
             _vault_roots = None
-        _, lint_flaws = note_lint.lint_note(
-            text,
-            path=path_s,
-            vault_root=root,
-            vault=b.name,
-            include_links=True,
-            include_usage=True,
-            include_format=True,
-            vault_roots=_vault_roots,
-            auto_fix=False,
+        lint_flaws = apo_extensions.read_flaws(
+            text, path=path_s, vault_root=root, vault=b.name, vault_roots=_vault_roots
         )
-        out = _attach_flaws(out, lint_flaws)
+        if lint_flaws is None:
+            out["warning"] = "; ".join(
+                w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
+            )
+        else:
+            out = _attach_flaws(out, lint_flaws)
     return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
 
 

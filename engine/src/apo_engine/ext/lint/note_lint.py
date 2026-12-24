@@ -11,16 +11,15 @@ from apo_engine.okf import frontmatter as okf_frontmatter
 import re
 import threading
 import time
-from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from typing import Any, Iterable
 
-from . import vaults as vault_reg
-from .atomic_io import rewrite_note_locked
-from .links import split_wikilink
+from apo_engine import vaults as vault_reg
+from apo_engine.atomic_io import rewrite_note_locked
+from apo_engine.links import split_wikilink
 
-Remediation = Literal["auto", "llm", "human"]
-Severity = Literal["info", "warn", "error"]
+from apo_engine.flaws import Flaw, Remediation, Severity, extract_flaws_metrics, suggest_fields  # noqa: F401 - re-exported
+from apo_engine.frontmatter_repair import _fm_block, _fm_parses, apply_invalid_yaml_fix  # noqa: F401 - re-exported
 
 _CALLOUT_RE = re.compile(r"^>\s*\[!", re.M)
 _WIKILINK_RE = re.compile(r"\[\[([^\]]+?)\]\]")
@@ -33,44 +32,6 @@ _SKILL_MENTION_RE = re.compile(
     r"`([a-z0-9][a-z0-9._-]{1,63})`\s+skill\b"
     r"|\bthe\s+([A-Za-z][A-Za-z0-9._-]{1,63})\s+skill\b",
 )
-
-
-@dataclass
-class Flaw:
-    code: str
-    severity: Severity
-    path: str
-    message: str
-    evidence: dict[str, Any] = field(default_factory=dict)
-    remediation: Remediation = "llm"
-    suggested_op: dict[str, Any] | None = None
-    vault: str | None = None
-    status: str | None = None  # e.g. "fixed"
-
-    def as_dict(self) -> dict[str, Any]:
-        out = asdict(self)
-        if out.get("suggested_op") is None:
-            del out["suggested_op"]
-        if out.get("vault") is None:
-            del out["vault"]
-        if out.get("status") is None:
-            del out["status"]
-        return out
-
-
-def suggest_fields(path: str, *, values: dict[str, Any] | None = None, needs: list[str] | None = None) -> dict[str, Any]:
-    """``suggested_op`` that sets frontmatter: an ``edit_note`` call without its ``if_match``.
-
-    ``values`` are known and go in ``frontmatter_patch`` as they are. ``needs`` names keys the
-    caller must write a value for. They are listed apart because a null in a merge patch
-    deletes the key, so an unfilled suggestion must not look like a finished call.
-    """
-    op: dict[str, Any] = {"tool": "edit_note", "path": path}
-    if values:
-        op["frontmatter_patch"] = dict(values)
-    if needs:
-        op["needs"] = {"frontmatter_patch": list(needs)}
-    return op
 
 
 def flaws_from_okf(
@@ -631,69 +592,6 @@ def detect_dated_lists(content: str, *, path: str, vault: str = "") -> list[Flaw
     return flaws
 
 
-_FM_PLAIN_KV_RE = re.compile(r"^([A-Za-z_][\w-]*):[ \t]+(.+?)[ \t]*$")
-
-
-def _fm_block(content: str) -> tuple[int, int] | None:
-    """(first, end) line indexes of the frontmatter body, between the --- fences."""
-    lines = content.split("\n")
-    if not lines or lines[0].strip() != "---":
-        return None
-    for i in range(1, len(lines)):
-        if lines[i].strip() in ("---", "..."):
-            return 1, i
-    return None
-
-
-def _fm_parses(text: str) -> bool:
-    import yaml
-
-    try:
-        yaml.safe_load(text)
-        return True
-    except yaml.YAMLError:
-        return False
-
-
-def _quote_plain(value: str) -> str:
-    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def apply_invalid_yaml_fix(content: str) -> str:
-    """Quote top-level plain values that hold ': ' or ' #' when that alone makes the frontmatter valid.
-
-    Applied only if the result parses and each quoted value reads back
-    exactly as written; any other YAML error is left for a person.
-    """
-    import yaml
-
-    span = _fm_block(content)
-    if not span:
-        return content
-    lines = content.split("\n")
-    a, b = span
-    fm = "\n".join(lines[a:b])
-    if _fm_parses(fm):
-        return content
-    fixed, quoted = list(lines), {}
-    for i in range(a, b):
-        m = _FM_PLAIN_KV_RE.match(lines[i])
-        if not m:
-            continue
-        key, val = m.group(1), m.group(2)
-        if val[0] in "\"'[{|>&*!%@`" or (": " not in val and " #" not in val):
-            continue
-        fixed[i] = f"{key}: {_quote_plain(val)}"
-        quoted[key] = val
-    new_fm = "\n".join(fixed[a:b])
-    if not quoted or not _fm_parses(new_fm):
-        return content
-    data = yaml.safe_load(new_fm) or {}
-    if any(data.get(k) != v for k, v in quoted.items()):
-        return content
-    return "\n".join(fixed)
-
-
 def detect_invalid_yaml(content: str, *, path: str, vault: str = "") -> list[Flaw]:
     if not path.lower().endswith(".md"):
         return []
@@ -1191,7 +1089,7 @@ def detect_read_contract_type_mismatches(
     onboarding gap, not a defect). No-op when either contract is missing or
     unparsed, so a vault without a read-contract lints byte-identical to today.
     """
-    from . import vault_contracts
+    from apo_engine import vault_contracts
 
     found = vault_contracts.discover_contracts(vault_root)
     read_entry = found.get("read-contract")
@@ -1574,24 +1472,3 @@ def merge_lint_results(*parts: dict[str, Any]) -> dict[str, Any]:
     if warnings:
         out["warning"] = "; ".join(warnings)
     return out
-
-
-def extract_flaws_metrics(result: Any) -> dict[str, int]:
-    """Flags for tool-metrics from a tool result dict."""
-    if not isinstance(result, dict):
-        return {}
-    flaws = result.get("flaws")
-    if not isinstance(flaws, list) or not flaws:
-        return {}
-    emitted = 0
-    auto_fixed = 0
-    for f in flaws:
-        if not isinstance(f, dict):
-            continue
-        emitted += 1
-        if f.get("status") == "fixed":
-            auto_fixed += 1
-    return {
-        "flaws_emitted": emitted,
-        "flaws_auto_fixed": auto_fixed,
-    }

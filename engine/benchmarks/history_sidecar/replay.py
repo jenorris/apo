@@ -100,7 +100,8 @@ def _utc_day(raw: Any) -> str:
 def _week(root: Path, arm: str, priors: dict[int, set[str]], current: dict[int, str],
           changes: list[tuple[int, str, str]], k: int) -> dict[str, Any]:
     """``changes``: (note, UTC day, end-of-day value) for days that changed the value."""
-    from apo_engine import core, history_sidecar as hs, note_lint, ops
+    from apo_engine import core, history_sidecar as hs, ops
+    from apo_engine.ext.lint import note_lint
 
     core.index_vault(verbose=False)
     stale = snips = contra = 0

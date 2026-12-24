@@ -31,7 +31,7 @@ from typing import Any, Callable, Iterable
 
 import yaml
 
-from .note_lint import Flaw, suggest_fields
+from apo_engine.flaws import Flaw, suggest_fields
 
 SKILL_CONTRACT_ID = "skill-contract"
 
@@ -61,7 +61,7 @@ def iter_records(
     vault_root: Path, okf_type: str, *, folder: str = ""
 ) -> Iterable[tuple[str, dict[str, Any]]]:
     """Yield ``(rel_path, frontmatter)`` for every note stamped ``okf_type``."""
-    from .okf_cli import iter_notes
+    from apo_engine.okf_cli import iter_notes
 
     root = vault_root.resolve()
     marker = f"okf_type: {okf_type}"
@@ -251,7 +251,7 @@ def lint_catalog(
 
 
 def skill_contract(vault_root: Path) -> dict[str, Any] | None:
-    from . import vault_contracts
+    from apo_engine import vault_contracts
 
     entry = vault_contracts.discover_contracts(vault_root).get(SKILL_CONTRACT_ID)
     if not entry or not entry.get("ok"):
