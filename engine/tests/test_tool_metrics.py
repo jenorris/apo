@@ -9,7 +9,7 @@ from unittest import mock
 
 import sqlite3
 
-from apo_engine import tool_metrics
+from apo_engine.ext.telemetry import tool_metrics
 
 
 class ToolMetricsTest(unittest.TestCase):

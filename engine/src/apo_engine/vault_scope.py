@@ -1,9 +1,9 @@
 """FastMCP middleware: enforce a client's vault scope server-side.
 
 A bearer client whose tokens-file entry lists ``vaults`` (see
-:class:`apo_engine.mcp_auth.StaticBearerTokenVerifier`), or an OIDC persona
+:class:`apo_engine.ext.auth.mcp_auth.StaticBearerTokenVerifier`), or an OIDC persona
 whose ``mcp-auth.json`` entry does (see
-:class:`apo_engine.mcp_auth.PersonaGoogleTokenVerifier`), can only touch those
+:class:`apo_engine.ext.auth.mcp_auth.PersonaGoogleTokenVerifier`), can only touch those
 vaults, whatever its prompt says. Both verifiers set the same access-token
 claims (``apo_vaults``, ``apo_default_vault``, ``apo_read_only_vaults``), and
 this middleware reads only those claims, so tokens and personas are enforced

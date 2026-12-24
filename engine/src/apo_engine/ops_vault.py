@@ -6,7 +6,6 @@ from __future__ import annotations
 from apo_engine import reply_keys as rk
 
 from collections import OrderedDict
-import hashlib
 import threading
 import time
 from pathlib import Path
@@ -15,14 +14,12 @@ from typing import Any
 from apo_engine import (
     archival_contract,
     config,
-    host_projection,
     note_lint,
     skill_registry,
     vault_contracts,
-    vault_desk,
-    vault_project,
     vaults,
 )
+from apo_engine import extensions as apo_extensions
 from apo_engine.atomic_io import atomic_write_bytes
 from apo_engine.ops_common import (
     _binding,
@@ -151,6 +148,29 @@ def _vault_row(b: vaults.VaultBinding, *, default_name: str) -> dict[str, Any]:
     }
 
 
+def scoped_bindings(vault: str, vaults: list[str] | None) -> tuple[str, dict[str, Any]] | dict[str, Any]:
+    """``(default_name, bindings)`` narrowed to ``vaults=`` when given, else a refusal reply."""
+    try:
+        default_name, bindings = _load_bindings()
+    except Exception as e:
+        return _err(error="bad_vault", message=str(e))
+
+    if vaults:
+        if vault:
+            return _err(error="bad_request", message="pass vault= or vaults=, not both")
+        names = [v.strip() for v in vaults if isinstance(v, str) and v.strip()]
+        unknown = [n for n in names if n not in bindings]
+        if unknown:
+            return _err(
+                error="bad_vault",
+                message=f"unknown vault(s) {unknown!r}; available: {sorted(bindings)}",
+            )
+        bindings = {k: b for k, b in bindings.items() if k in names}
+        if default_name not in bindings:
+            default_name = sorted(bindings)[0] if bindings else default_name
+    return default_name, bindings
+
+
 def vault_op(
     action: str = "list",
     *,
@@ -241,6 +261,18 @@ def vault_op(
             message=f"vault is read-only: use apo_admin(action=invoke, name={what}, confirm=true)",
         )
 
+    # Actions owned by extensions (D24): the loaded extension handles them; an
+    # unloaded one refuses with extension_disabled naming it.
+    handler = apo_extensions.vault_action(act)
+    if handler is not None:
+        return handler(
+            vault=vault, vaults=vaults, full=full, days=days, folder=folder, limit=limit,
+            offset=offset, mode=mode, op=op,
+        )
+    refusal = apo_extensions.disabled("vault_action", act)
+    if refusal is not None:
+        return refusal
+
     if act in ("query", "schema"):
         from apo_engine import sql_read
 
@@ -289,24 +321,6 @@ def vault_op(
 
         out = discover_types(b.resolved().root, b.name)
         return page_types_report(out, limit=limit, offset=offset, full=full)
-
-    if act == "stats":
-        from apo_engine import telemetry_ops
-
-        key = (vault or "").strip()
-        try:
-            b = _binding(key) if key else _binding("")
-        except OpsError as e:
-            return _err(error=e.code, message=e.message)
-        if days is not None and days < 0:
-            return _err(error="bad_request", message="days must be >= 0 or null")
-        out = telemetry_ops.vault_stats(
-            vault_root=b.resolved().root,
-            collection=b.collection,
-            days=days,
-        )
-        out["vault"] = b.name
-        return out
 
     if act == "lint":
         if vaults:
@@ -385,42 +399,6 @@ def vault_op(
             out[rk.TIP] = "; ".join(dict.fromkeys(tips))
         return out
 
-    if act == "grammar":
-        if vaults:
-            return _err(
-                error="bad_request",
-                message="grammar accepts vault= (single vault), not vaults=",
-            )
-        op_s = (op or "").strip().lower()
-        if op_s not in ("write", "query"):
-            return _err(error="bad_request", message="grammar requires op=write|query")
-        key = (vault or "").strip()
-        try:
-            b = _binding(key) if key else _binding("")
-        except OpsError as e:
-            return _err(error=e.code, message=e.message)
-        root = b.resolved().root
-        found = vault_contracts.discover_contracts(root)
-        contracts = vault_contracts.present_contracts(found, full=True)
-        row = {"contracts": contracts}
-        compiled = host_projection.compile_vault_grammar(
-            row, op_s, top_level_dirs=_top_level_dirs(root)
-        )
-        grammar_text = compiled["grammar"]
-        grammar_hash = hashlib.blake2b(
-            grammar_text.encode("utf-8", "replace"), digest_size=8
-        ).hexdigest()
-        return {
-            "ok": True,
-            "action": "grammar",
-            "op": op_s,
-            "vault": b.name,
-            "grammar": grammar_text,
-            "grammar_hash": grammar_hash,
-            "folders": compiled["folders"],
-            "okf_types": compiled["okf_types"],
-        }
-
     if act == "clone":
         if vaults:
             return _err(
@@ -494,24 +472,10 @@ def vault_op(
         }
         return out
 
-    try:
-        default_name, bindings = _load_bindings()
-    except Exception as e:
-        return _err(error="bad_vault", message=str(e))
-
-    if vaults:
-        if vault:
-            return _err(error="bad_request", message="pass vault= or vaults=, not both")
-        names = [v.strip() for v in vaults if isinstance(v, str) and v.strip()]
-        unknown = [n for n in names if n not in bindings]
-        if unknown:
-            return _err(
-                error="bad_vault",
-                message=f"unknown vault(s) {unknown!r}; available: {sorted(bindings)}",
-            )
-        bindings = {k: b for k, b in bindings.items() if k in names}
-        if default_name not in bindings:
-            default_name = sorted(bindings)[0] if bindings else default_name
+    scoped = scoped_bindings(vault, vaults)
+    if isinstance(scoped, dict):
+        return scoped
+    default_name, bindings = scoped
 
     want_full = bool(full)
 
@@ -560,83 +524,6 @@ def vault_op(
             "root": str(root),
             "contracts": vault_contracts.present_contracts(found, full=want_full),
         }
-
-    def _merge_payload(*, bodies: bool) -> dict[str, Any]:
-        desk = vault_desk.load_desk()
-        roles = desk.get("vault_roles") if isinstance(desk.get("vault_roles"), dict) else {}
-        merged_vaults: dict[str, Any] = {}
-        for name, b in sorted(bindings.items()):
-            root = b.resolved().root
-            found = vault_contracts.discover_contracts(root)
-            row: dict[str, Any] = {
-                "root": str(root),
-                "collection": b.collection,
-                "ingest_dir": config.INGEST_DIR,
-                "default": name == default_name,
-                "read_only": b.read_only,
-                "top_level_dirs": _top_level_dirs(root),
-                "contract_ids": vault_contracts.contract_ids(root),
-                "contracts": vault_contracts.present_contracts(found, full=bodies),
-            }
-            if name in roles:
-                row["role"] = roles[name]
-            merged_vaults[name] = row
-        desk_meta = {
-            "source": desk.get("_source"),
-            "path": desk.get("_path"),
-        }
-        if desk.get("_error"):
-            desk_meta["error"] = desk["_error"]
-        pub_desk = vault_project.scope_desk_overlay(
-            vault_desk.public_desk(desk), merged_vaults
-        )
-        return {
-            "ok": True,
-            "action": "merge",
-            "full": bodies,
-            "default_vault": default_name,
-            "desk": pub_desk,
-            "desk_meta": desk_meta,
-            "merge_rules": {
-                "cross_pollinate_contracts": bool(
-                    desk.get("cross_pollinate_contracts", False)
-                ),
-                "desk_overlay_keys": [
-                    "dual_write",
-                    "citations",
-                    "vault_roles",
-                    "habits",
-                    "pointers",
-                    "role_notes",
-                    "workspace",
-                ],
-            },
-            "vaults": merged_vaults,
-        }
-
-    if act == "merge":
-        return _merge_payload(bodies=want_full)
-
-    if act == "project":
-        # Full parsed bodies for every contract — render_desk_body() decides what to surface.
-        merge = _merge_payload(bodies=True)
-        if not merge.get("ok"):
-            return merge
-        proj_mode = (mode or "full").strip().lower()
-        if proj_mode not in ("full", "index"):
-            return _err(error="bad_request", message="mode must be full|index")
-        # Provenance rides on the same inputs maybe_reproject watches, so a placed
-        # file's `sources` hash can be diffed against a fresh render.
-        merge["provenance"] = vault_project.provenance(
-            desk_mtime=vault_project._desk_mtime(),
-            contracts_sig=vault_project._contracts_signature(),
-        )
-        projected = host_projection.project(merge, mode=proj_mode)
-        if not projected.get("ok"):
-            return projected
-        projected["default_vault"] = merge.get("default_vault")
-        projected["desk_meta"] = merge.get("desk_meta")
-        return projected
 
     # describe — single vault (default when vault empty). Resolve against the
     # (possibly vaults=-filtered) bindings loaded above, not a fresh _binding()

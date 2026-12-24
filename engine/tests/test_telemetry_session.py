@@ -10,8 +10,9 @@ from unittest import mock
 
 import yaml
 
-from apo_engine import telemetry_contract as tc
-from apo_engine import tool_metrics
+from apo_engine import session_context
+from apo_engine.ext.telemetry import telemetry_contract as tc
+from apo_engine.ext.telemetry import tool_metrics
 
 
 class TelemetryContractTest(unittest.TestCase):
@@ -116,7 +117,7 @@ class SessionStatsTest(unittest.TestCase):
 
     def test_active_session_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(tc, "active_session_path", return_value=Path(tmp) / "nope.json"):
+            with mock.patch.object(session_context, "active_session_path", return_value=Path(tmp) / "nope.json"):
                 out = tool_metrics.read_active_session()
                 self.assertFalse(out["active"])
 
@@ -127,9 +128,9 @@ class SessionStatsTest(unittest.TestCase):
                 json.dumps({"conversation_id": "from-file"}),
                 encoding="utf-8",
             )
-            with mock.patch.object(tc, "active_session_path", return_value=path):
+            with mock.patch.object(session_context, "active_session_path", return_value=path):
                 with mock.patch.dict(os.environ, {}, clear=True):
-                    self.assertEqual(tc.conversation_id_from_env(), "from-file")
+                    self.assertEqual(session_context.conversation_id_from_env(), "from-file")
 
 
 if __name__ == "__main__":

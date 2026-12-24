@@ -13,7 +13,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from . import config
+from apo_engine import config
 
 _lock = threading.Lock()
 _encoder: Any = None

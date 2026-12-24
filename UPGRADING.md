@@ -308,6 +308,18 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   the env names are ignored. Drop the arguments; plain `search_notes` is the
   same hybrid search. The `apo-query-expand` Ollama model can be removed
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
+- **D24 Extensions (S1).** `auth`, `rerank`, `telemetry` and `projection` are
+  extensions, loaded by default. Their modules moved: `apo_engine.mcp_auth`,
+  `token_admin`, `token_admin_http` → `apo_engine.ext.auth.*`; `rerank`,
+  `search_eval` → `apo_engine.ext.rerank.*`; `tool_metrics`,
+  `tool_metrics_middleware`, `metrics_backend`, `otlp_backend`,
+  `telemetry_ops`, `telemetry_contract` → `apo_engine.ext.telemetry.*`;
+  `host_projection`, `vault_project`, `vault_desk` → `apo_engine.ext.projection.*`.
+  The session-id helpers (`conversation_id_from_env`, `active_session_path`)
+  moved to `apo_engine.session_context`. With an extension excluded by
+  `APO_EXTENSIONS`, its vault actions refuse with `error: "extension_disabled"`
+  and `extension: <name>`, its `apo-engine` subcommands are absent, and the HTTP
+  server refuses to start if `APO_MCP_AUTH` is set without `auth`.
 - **D24 Extensions (S0).** `apo_admin status` gains an `extensions` object
   (`selection`, `loaded`, and `skipped` when any were skipped). New env
   `APO_EXTENSIONS` (`all` default, `none`, or names). Nothing is an extension

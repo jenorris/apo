@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from apo_engine import metrics_backend as mb
-from apo_engine import telemetry_contract as tc
-from apo_engine import tool_metrics as tm
+from apo_engine.ext.telemetry import metrics_backend as mb
+from apo_engine.ext.telemetry import telemetry_contract as tc
+from apo_engine.ext.telemetry import tool_metrics as tm
 
 # Tools that change part of an existing note.
 _EDIT_TOOLS = frozenset({"edit_note", "edit_notes", "edit_table"})

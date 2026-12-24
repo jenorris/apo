@@ -24,7 +24,8 @@ from fastmcp.exceptions import ToolError
 from pydantic import ValidationError as PydanticValidationError
 from pydantic import create_model
 
-from apo_engine import config, metrics_backend, ops, ops_place, tool_metrics
+from apo_engine import config, ops, ops_place
+from apo_engine.ext.telemetry import metrics_backend, tool_metrics
 from apo_engine import atomic_io
 from apo_engine import ops_mutate
 from apo_engine import ops_guard
@@ -32,7 +33,7 @@ from apo_engine import ops_common
 from apo_engine.arg_coercion import coerce_arguments, optional_non_nullable
 from apo_engine.markdown_patch import apply_patch
 from apo_engine.patch_ops import PatchNoteOp, ReplaceTextOp
-from apo_engine.tool_metrics_middleware import ToolMetricsMiddleware, _result_payload
+from apo_engine.ext.telemetry.tool_metrics_middleware import ToolMetricsMiddleware, _result_payload
 from apo_engine.validation_hints import format_tool_validation_error
 from apo_engine.write_guard import file_region_hashes
 

@@ -57,7 +57,7 @@ from typing import Any
 
 import yaml
 
-from . import ops, vaults
+from apo_engine import ops, vaults
 
 
 def _is_hit(result_path: str, expect: list[str]) -> bool:

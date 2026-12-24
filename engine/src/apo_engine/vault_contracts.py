@@ -218,12 +218,12 @@ def _checker_for(cid: str) -> Callable[[dict[str, Any]], list[dict[str, str]]] |
         from apo_engine.mermaid_contract import check_contract as fn
     elif cid == "archival-contract":
         from apo_engine.archival_contract import check_contract as fn
-    elif cid == "telemetry-contract":
-        from apo_engine.telemetry_contract import check_contract as fn
     elif cid == "usage-contract":
         from apo_engine.usage_contract import check_contract as fn
     else:
-        return None
+        from apo_engine import extensions as apo_extensions
+
+        return apo_extensions.contract_checker(cid)
     return fn
 
 
@@ -535,3 +535,9 @@ def contracts_summary(vault_root: Path) -> list[dict[str, Any]]:
     return [
         summarize_entry(entry) for entry in discover_contracts(vault_root).values()
     ]
+
+
+def is_contracts_rel(rel: str) -> bool:
+    """True when a vault-relative path is under ``system/contracts/``."""
+    r = (rel or "").replace("\\", "/").lstrip("/")
+    return r == "system/contracts" or r.startswith("system/contracts/")

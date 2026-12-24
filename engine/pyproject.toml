@@ -63,6 +63,14 @@ apo-local = "apo_engine.cli_ops:main"
 # in-process. `uv tool install`'d onto PATH alongside apo-engine/apo-local.
 apo-mcp = "apo_engine.mcp.server:main"
 
+# Built-in extensions (D24). Same group third-party extensions use; core loads
+# them through apo_engine.extensions, never by import. APO_EXTENSIONS selects.
+[project.entry-points."apo.extensions"]
+auth = "apo_engine.ext.auth:AuthExtension"
+rerank = "apo_engine.ext.rerank:RerankExtension"
+projection = "apo_engine.ext.projection:ProjectionExtension"
+telemetry = "apo_engine.ext.telemetry:TelemetryExtension"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

@@ -2,7 +2,14 @@
 
 Apo core is the vault data plane: files, the index, the watcher, `query`, read, search and the write tools. Everything optional is an **extension** that plugs into core through one registry, `apo_engine.extensions` (D24). Core never names an extension; it asks the registry what is loaded and calls hooks.
 
-Status: **S0 of the D24 plan.** The registry, selection and boundary check exist; the built-in features still live in core modules and move to extensions one family at a time (S1–S6). Until then `APO_EXTENSIONS` has nothing to turn off.
+Status: **S1 of the D24 plan.** Four built-ins are extensions under `apo_engine/ext/`: `auth`, `rerank`, `telemetry` and `projection`. Mermaid, git, lint, OKF and history still live in core modules and move in S2–S5.
+
+| Extension | What it adds | With it off |
+|---|---|---|
+| `auth` | Bearer tokens or OIDC personas for the HTTP server (`APO_MCP_AUTH`), `/admin/clients` | The server refuses to start if `APO_MCP_AUTH` is set |
+| `rerank` | Cross-encoder reranking (`APO_RERANK=1`); `apo-engine search-eval`, `check-evals` | Plain hybrid ranking; the two subcommands are absent |
+| `telemetry` | Tool-use metrics (SQLite / OTLP), telemetry contract, `vault(action=stats)` | Nothing is recorded; `stats` refuses with `extension_disabled`. Deprecation counts (the 1.0 soak) are core and still recorded |
+| `projection` | Desk merge and host projection: `vault(action=merge\|project\|grammar)`, `apo-engine desk-project`, watcher re-projection | Those actions refuse with `extension_disabled`; the subcommand is absent |
 
 ## Loading
 
@@ -42,7 +49,23 @@ class MyExtension(Extension):
         return "Myext: one sentence agents need."   # appended to the MCP instructions
 ```
 
-Every hook is optional. Today's hook is `instructions()`; the write, read, index, query, watcher and admin hooks arrive with the families that use them (plan table below).
+Every hook is optional. Hooks today:
+
+| Hook | Called when |
+|---|---|
+| `instructions()` | MCP server start: a fragment appended to the server instructions |
+| `auth_provider()` | MCP server start: the first non-None provider is used |
+| `mcp_middleware(slot, **ctx)` | MCP server start; slot `observe` sits after caller identity, before argument coercion |
+| `mcp_setup(mcp, vault_names=)` | after the server is built (extra HTTP routes) |
+| `contract_checkers()` | contract lint: `{contract_id: check(data) -> findings}` |
+| `vault_actions()` | `vault(action=...)` for actions core does not handle |
+| `cli_commands(subparsers)` | `apo-engine` argument parsing |
+| `on_event(name, payload)` | core events; today `tool_call` from `apo-local` |
+| `reranks()`, `rerank(query, texts)` | hybrid search, when the reranker is on |
+| `watch_hooks(binding, verbose=)` | watcher start, per vault: `(name, hook(*, index_busy))` |
+| `on_contracts_changed(reason, verbose=)` | the watcher saw `system/contracts/` change |
+
+The write, read, index and query hooks arrive with the families that use them (plan table below).
 
 What an extension may not do: add top-level MCP tools or parameters. The 11 tools and their parameters are frozen for 1.0. An extension adds admin capabilities, vault actions, reply fields, query views and text.
 
@@ -54,9 +77,9 @@ What an extension may not do: add top-level MCP tools or parameters. The 11 tool
 
 | Step | Family | Hooks it brings |
 |---|---|---|
-| S1 | auth, rerank + search eval, telemetry, projection | `auth_provider`, `rerank`, `mcp_middleware`, `vault_actions`, `watch_hooks` |
+| S1 ✓ | auth, rerank + search eval, telemetry, projection | `auth_provider`, `mcp_middleware`, `mcp_setup`, `contract_checkers`, `vault_actions`, `cli_commands`, `on_event`, `rerank`, `watch_hooks`, `on_contracts_changed` |
 | S2 | Mermaid, git | `index_note`, `write_prepare`, `read_ref`, `search_ref`, `admin_capabilities` |
-| S3 | lint + archival | `write_review`, `read_extras` |
+| S3 | lint + archival + skill contract | `write_review`, `read_extras` |
 | S4 | OKF + types | `write_prepare`, `index_note`, `query_views` |
 | S5 | history sidecars | `owned_files`, `stage`, `caller`, `query_views` |
 | S6 | allowlist empty; core-only CI job with `APO_EXTENSIONS=none` | — |

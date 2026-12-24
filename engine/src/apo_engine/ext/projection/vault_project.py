@@ -206,7 +206,7 @@ def provenance(*, desk_mtime: float | None, contracts_sig: str) -> dict[str, str
 
 
 def _desk_mtime() -> float | None:
-    from . import vault_desk
+    from apo_engine.ext.projection import vault_desk
 
     path = vault_desk.resolve_desk_path()
     if path is None or not path.is_file():
@@ -219,7 +219,7 @@ def _desk_mtime() -> float | None:
 
 def _contracts_signature() -> str:
     """Cheap fingerprint of live contract files across the vault registry."""
-    from . import vaults
+    from apo_engine import vaults
 
     try:
         _default, bindings = vaults.load_bindings()
@@ -247,12 +247,6 @@ def _contracts_signature() -> str:
     return "|".join(parts)
 
 
-def is_contracts_rel(rel: str) -> bool:
-    """True when a vault-relative path is under ``system/contracts/``."""
-    r = (rel or "").replace("\\", "/").lstrip("/")
-    return r == "system/contracts" or r.startswith("system/contracts/")
-
-
 def project_live(vaults: list[str] | None = None, *, mode: str = "full") -> dict[str, Any]:
     """Build merge IR from the live registry/desk and project (CLI).
 
@@ -260,7 +254,7 @@ def project_live(vaults: list[str] | None = None, *, mode: str = "full") -> dict
     ``vault_op``'s docstring. ``mode`` selects Tier 1 (``"index"``) vs.
     Tier 2 (``"full"``, default) — see ``project``.
     """
-    from . import ops
+    from apo_engine import ops
 
     return ops.vault_op("project", vaults=vaults, mode=mode)
 

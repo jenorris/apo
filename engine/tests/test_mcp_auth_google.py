@@ -1,6 +1,6 @@
 """Google multi-persona auth for the portal MCP endpoint — mocked OIDC, no network.
 
-Exercises ``apo_engine.mcp_auth.PersonaGoogleTokenVerifier`` directly
+Exercises ``apo_engine.ext.auth.mcp_auth.PersonaGoogleTokenVerifier`` directly
 (signature / issuer / audience / expiry / email-allowlist) against a
 locally-minted RS256 ID token and a fake JWKS endpoint, then confirms the
 wiring into ``server.py`` gates every tool call — including mutations like
@@ -22,7 +22,7 @@ from fastmcp.server.auth.providers.jwt import RSAKeyPair
 from joserfc import jwk
 from starlette.testclient import TestClient
 
-from apo_engine.mcp_auth import (
+from apo_engine.ext.auth.mcp_auth import (
     AuthConfigError,
     Persona,
     PersonaGoogleTokenVerifier,

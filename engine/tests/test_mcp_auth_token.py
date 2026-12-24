@@ -16,7 +16,7 @@ from pathlib import Path
 
 from starlette.testclient import TestClient
 
-from apo_engine.mcp_auth import (
+from apo_engine.ext.auth.mcp_auth import (
     AuthConfigError,
     StaticBearerTokenVerifier,
     load_token_digests,

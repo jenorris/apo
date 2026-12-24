@@ -10,7 +10,8 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
-from apo_engine import host_projection, ops, vault_contracts, vault_project
+from apo_engine import ops, vault_contracts
+from apo_engine.ext.projection import host_projection, vault_project
 
 
 class ContractIdTest(unittest.TestCase):
@@ -1130,7 +1131,7 @@ class VaultOpTest(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"APO_DESK_CONFIG": str(missing)}):
             # resolve_desk_path returns None when explicit path missing
             with unittest.mock.patch(
-                "apo_engine.vault_desk.resolve_desk_path", return_value=None
+                "apo_engine.ext.projection.vault_desk.resolve_desk_path", return_value=None
             ):
                 out = ops.vault_op("merge")
         self.assertTrue(out["ok"])

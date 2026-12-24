@@ -14,7 +14,7 @@ FIXTURE = ENGINE / "tests" / "fixtures" / "reply_shapes.json"
 REPLY_MODULES = [
     *sorted((ENGINE / "src" / "apo_engine").glob("ops_*.py")),
     ENGINE / "src" / "apo_engine" / "mcp" / "server.py",
-    ENGINE / "src" / "apo_engine" / "telemetry_ops.py",
+    ENGINE / "src" / "apo_engine" / "ext" / "telemetry" / "telemetry_ops.py",
     ENGINE / "src" / "apo_engine" / "cli_ops.py",
 ]
 

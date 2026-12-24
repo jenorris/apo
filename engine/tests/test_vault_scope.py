@@ -19,7 +19,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.auth import AccessToken
 
 from apo_engine import vault_scope
-from apo_engine.mcp_auth import AuthConfigError, StaticBearerTokenVerifier, load_token_scopes
+from apo_engine.ext.auth.mcp_auth import AuthConfigError, StaticBearerTokenVerifier, load_token_scopes
 from apo_engine.vault_scope import VaultScopeMiddleware
 
 KNOWN = ["atlas", "grid", "lyra", "family"]

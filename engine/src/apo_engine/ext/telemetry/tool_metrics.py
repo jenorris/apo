@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from apo_engine import telemetry_contract as tc
+from apo_engine.ext.telemetry import telemetry_contract as tc
 
 try:
     from apo_engine import __version__ as _ENGINE_VERSION
@@ -64,7 +64,7 @@ DEFERRED_DIR = _runtime_dir()
 
 
 def metrics_enabled(vault_root: Path | None = None) -> bool:
-    from apo_engine.metrics_backend import metrics_enabled as _mb_enabled
+    from apo_engine.ext.telemetry.metrics_backend import metrics_enabled as _mb_enabled
 
     return _mb_enabled(vault_root)
 
@@ -526,11 +526,11 @@ def record_call(
             event["conversation_id"] = cid
     event.update(tc.extract_note_context(tool, arguments, policy))
 
-    from apo_engine.metrics_backend import get_backend
+    from apo_engine.ext.telemetry.metrics_backend import get_backend
 
     backend = get_backend(vault_root)
     if path is not None and isinstance(backend, object):
-        from apo_engine.metrics_backend import EmbeddedSqliteBackend
+        from apo_engine.ext.telemetry.metrics_backend import EmbeddedSqliteBackend
 
         EmbeddedSqliteBackend(path).record(collection, event)
         return
@@ -612,7 +612,7 @@ def read_events(
             conversation_id=conversation_id,
             path=path,
         )
-    from apo_engine.metrics_backend import get_backend
+    from apo_engine.ext.telemetry.metrics_backend import get_backend
 
     return get_backend().read_events(
         collection,
@@ -792,7 +792,7 @@ def tool_stats(
     if path is not None:
         out["metrics_path"] = str(metrics_db_path(path))
     else:
-        from apo_engine.metrics_backend import get_backend, resolve_store_config
+        from apo_engine.ext.telemetry.metrics_backend import get_backend, resolve_store_config
 
         cfg = resolve_store_config()
         status = get_backend().status()
@@ -834,7 +834,7 @@ def session_stats(
     if path is not None:
         out["metrics_path"] = str(metrics_db_path(path))
     else:
-        from apo_engine.metrics_backend import get_backend, resolve_store_config
+        from apo_engine.ext.telemetry.metrics_backend import get_backend, resolve_store_config
 
         cfg = resolve_store_config(vault_root)
         status = get_backend(vault_root).status()
@@ -853,7 +853,9 @@ def session_stats(
 
 
 def read_active_session() -> dict[str, Any]:
-    p = tc.active_session_path()
+    from apo_engine.session_context import active_session_path
+
+    p = active_session_path()
     if not p.is_file():
         return {"ok": True, "active": False, "path": str(p)}
     try:

@@ -19,7 +19,8 @@ try:
 except ImportError:
     _np = None
 
-from . import config, ref_catalog, rerank, table_markdown, vaults
+from . import config, ref_catalog, table_markdown, vaults
+from . import extensions as apo_extensions
 from . import ranking, search_recency
 from .content import _FM_KEY_SAFE
 from . import embeddings
@@ -622,7 +623,8 @@ def _search_lex_boosted(
 ) -> list[Hit]:
     """Keyword-only search with retrieval boosts (no query embed, no vector scan)."""
     folder_prefix = folder.replace("\\", "/").strip("/")
-    rerank_on = config.RERANK and k > 0
+    reranker = apo_extensions.reranker()
+    rerank_on = reranker is not None and k > 0
     collect_n = max(k, config.RERANK_POOL) if rerank_on else k
     hits = search_lex_only(
         query,
@@ -637,7 +639,7 @@ def _search_lex_boosted(
     )
     full_texts = [h.text for h in hits]
     if rerank_on and hits:
-        scores, status = rerank.rerank_scores(query, full_texts)
+        scores, status = reranker.rerank(query, full_texts)
         if scores is not None:
             lo, hi = min(scores), max(scores)
             span = hi - lo
@@ -704,9 +706,9 @@ def search(
     one result set, not across queries. Catalog-scoped or architecture-vocabulary
     queries apply :func:`ranking._catalog_retrieval_boost` on top of that normalization,
     which can push a boosted hit's score *above* 1.0 — "1.0 = top hit" is exact
-    only when no boost is in play. With ``config.RERANK`` on, this is the
+    only when no boost is in play. With a reranker on (``APO_RERANK=1``), this is the
     *pre-rerank* score the reranker score is then position-aware blended
-    against (see :func:`rerank.rerank_scores`) — the top hit's final score can
+    against (see the rerank extension) — the top hit's final score can
     land just under 1.0 when the reranker didn't fully agree it belonged
     there, or above 1.0 when it was already boosted.
 
@@ -811,7 +813,8 @@ def search(
 
     ranked = sorted(fused, key=lambda i: fused[i], reverse=True)
     # Reranking rescores a wider fused pool before the cut to k.
-    rerank_on = config.RERANK and k > 0
+    reranker = apo_extensions.reranker()
+    rerank_on = reranker is not None and k > 0
     collect_n = max(k, config.RERANK_POOL) if rerank_on else k
     # Folder already constrained retrieval. Exclude may drop hits — when exclude is set,
     # fetch all fused candidates so we don't under-fill k after filtering.
@@ -988,7 +991,7 @@ def search(
     if rerank_on and hits:
         # Position-aware blend, not a full override — see docs/search-quality.md for
         # the eval (0.795 -> 0.826 MRR@5 vs. the old rerank.rerank_hits() reorder).
-        scores, status = rerank.rerank_scores(query, full_texts)
+        scores, status = reranker.rerank(query, full_texts)
         if scores is not None:
             lo, hi = min(scores), max(scores)
             span = hi - lo

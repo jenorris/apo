@@ -23,7 +23,6 @@ from apo_engine import deferred as index_deferred
 from apo_engine import core as apo_core
 from apo_engine import ops as apo_ops
 from apo_engine import vaults as apo_vaults
-from apo_engine.mcp_auth import build_auth_provider_from_env
 from apo_engine.tool_aliases import RetiredToolMiddleware
 from apo_engine import extensions as apo_extensions
 from apo_engine.mcp_instructions import MCP_INSTRUCTIONS as _MCP_INSTRUCTIONS
@@ -212,11 +211,15 @@ def _top_level_dirs(v: Vault) -> list[str]:
 ###############################################################################
 
 # APO_MCP_AUTH unset (the default for stdio/loopback clients — Claude Code,
-# Cursor, each Hermes gateway) -> build_auth_provider_from_env() returns None
-# and this is byte-identical to no auth= kwarg at all. Only a dedicated
-# instance with APO_MCP_AUTH=google (the public portal endpoint) pays for or
-# is gated by auth.
-_AUTH_PROVIDER = build_auth_provider_from_env()
+# Cursor, each Hermes gateway) -> no provider, byte-identical to no auth= kwarg.
+# The auth extension builds the provider from env (D24). Set but with no
+# extension to honor it, the server refuses to start rather than run open.
+_AUTH_PROVIDER = apo_extensions.auth_provider()
+if _AUTH_PROVIDER is None and (os.environ.get("APO_MCP_AUTH") or "").strip():
+    raise SystemExit(
+        f"apo-mcp: APO_MCP_AUTH={os.environ['APO_MCP_AUTH']!r} is set but no loaded extension "
+        f"provides auth (APO_EXTENSIONS={apo_extensions.registry().selection}); refusing to start unauthenticated"
+    )
 # Server instructions: core text plus each loaded extension's fragment (D24).
 mcp = FastMCP("Apo", instructions=apo_extensions.instructions(_MCP_INSTRUCTIONS), auth=_AUTH_PROVIDER)
 
@@ -277,16 +280,16 @@ def _metrics_vault_for_args(args: dict[str, Any]) -> tuple[str, Path | None, str
     return key, Path(root_s).expanduser() if root_s else None, coll
 
 
-from apo_engine.tool_metrics_middleware import ToolMetricsMiddleware  # noqa: E402
 from apo_engine.session_context_middleware import SessionContextMiddleware  # noqa: E402
 from apo_engine.caller_middleware import CallerIdentityMiddleware  # noqa: E402
 
 mcp.add_middleware(SessionContextMiddleware())
 # Binds the token's client / persona as the history milestone author (D6).
 mcp.add_middleware(CallerIdentityMiddleware())
-mcp.add_middleware(
-    ToolMetricsMiddleware(vault_resolver=_metrics_vault_for_args)
-)
+# "observe" slot: extensions that watch calls (telemetry's tool metrics) sit
+# outside validation, so schema rejects are recorded with their error shape.
+for _mw in apo_extensions.mcp_middleware("observe", vault_resolver=_metrics_vault_for_args):
+    mcp.add_middleware(_mw)
 # Between metrics and validation: metrics records the arguments the agent sent
 # (so coercions are counted); validation sees the coerced ones.
 from apo_engine.arg_coercion_middleware import ArgCoercionMiddleware  # noqa: E402
@@ -310,14 +313,9 @@ def _scope_known_vaults() -> set[str]:
 
 mcp.add_middleware(VaultScopeMiddleware(_scope_known_vaults))
 
-# Token-auth instances also serve /admin/clients: issue / rescope / rotate /
-# revoke scoped clients, for admin clients only (apo_engine.token_admin).
-from apo_engine.mcp_auth import StaticBearerTokenVerifier  # noqa: E402
-
-if isinstance(mcp.auth, StaticBearerTokenVerifier):
-    from apo_engine.token_admin_http import register_admin_routes  # noqa: E402
-
-    register_admin_routes(mcp, mcp.auth, os.environ["APO_MCP_TOKENS_FILE"], lambda: VAULTS.keys())
+# Extensions finish setup on the built server: the auth extension serves
+# /admin/clients on token-auth instances (issue / rescope / rotate / revoke).
+apo_extensions.mcp_setup(mcp, vault_names=lambda: VAULTS.keys())
 
 # Index backend connects lazily per vault (registry loaded above).
 

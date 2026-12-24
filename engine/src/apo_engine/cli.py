@@ -113,49 +113,6 @@ def _vacuum_index(b) -> int:
     return 0
 
 
-def _cmd_search_eval(args) -> int:
-    from . import search_eval
-
-    report = search_eval.run_eval(
-        args.file,
-        k=args.k,
-        vault=getattr(args, "vault", "") or "",
-        exclude=args.exclude or None,
-    )
-    if args.json:
-        print(json.dumps(report, indent=2))
-    else:
-        print(search_eval.format_report(report, verbose=args.verbose))
-    # Distinct, non-zero exit when the fixture itself is stale (expect paths gone
-    # missing) — separate signal from an ordinary ranking miss, which stays exit 0
-    # here (the routine `check-evals` gate is what fails a build on those).
-    return 2 if report.get("stale_expect_count") else 0
-
-
-def _cmd_check_evals(args) -> int:
-    from . import search_eval
-
-    files = search_eval.discover_eval_files(args.dir)
-    if not files:
-        print("check-evals: no fixture files found (docs/examples/ + ~/.apo/)", file=sys.stderr)
-        return 1
-    results = [
-        search_eval.check_eval_file(
-            f,
-            regress_threshold=args.regress_threshold,
-            save_new_baseline=args.write_baseline,
-        )
-        for f in files
-    ]
-    if args.json:
-        print(json.dumps(results, indent=2))
-    else:
-        print(search_eval.format_check_evals_report(results))
-    if args.write_baseline:
-        return 0
-    return search_eval.check_evals_exit_code(results)
-
-
 def _cmd_stats(args) -> int:
     vault_arg = getattr(args, "vault", None) or ""
     result = apo_ops.stats(vault=vault_arg)
@@ -387,19 +344,6 @@ def _cmd_watch(args) -> int:
     return 0
 
 
-def _cmd_desk_project(args) -> int:
-    """Render desk policy body + guidance from live desk + vault contracts."""
-    from . import vault_project
-
-    mode = (getattr(args, "mode", None) or "full").strip().lower()
-    if mode not in ("full", "index"):
-        print(f"error: --mode must be full|index, got {mode!r}", file=sys.stderr)
-        return 1
-    out = vault_project.project_live(vaults=args.vaults or None, mode=mode)
-    print(json.dumps(out, indent=2))
-    return 0 if out.get("ok") else 1
-
-
 # Raw MCP access lives with the admin CLI, not the vault CLI: `apo-engine call
 # <tool> --args '<json>'` / `apo-engine tools` speak MCP over HTTP to a running
 # server (apo_engine.remote, stdlib only; D22 replaced the Go `apo-remote`).
@@ -505,44 +449,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     pi.set_defaults(func=_cmd_index)
 
-    pe = sub.add_parser(
-        "search-eval",
-        help="labeled search-quality eval (hit@k / MRR) — file format in docs/examples/",
-    )
-    pe.add_argument("--file", required=True, help="YAML eval file (lives outside the repo)")
-    pe.add_argument("-k", type=int, default=0, help="cutoff (default: file `k` or 5)")
-    pe.add_argument("--vault", default=os.environ.get("APO_VAULT", ""), help="usage-contract vault_id ($APO_VAULT)")
-    pe.add_argument("--exclude", nargs="*", default=[], help="glob(s) applied to every query")
-    pe.add_argument("--json", action="store_true")
-    pe.add_argument("--verbose", action="store_true", help="also list per-query passes")
-    pe.set_defaults(func=_cmd_search_eval)
-
-    pce = sub.add_parser(
-        "check-evals",
-        help="run every discovered search-eval fixture (docs/examples/ + ~/.apo/); "
-        "fail on stale expect paths or hit@k regression vs a stored baseline",
-    )
-    pce.add_argument(
-        "--dir",
-        action="append",
-        default=None,
-        help="fixture directory to scan (repeatable; default: docs/examples + ~/.apo)",
-    )
-    pce.add_argument(
-        "--regress-threshold",
-        type=float,
-        default=15.0,
-        help="max allowed hit@k point drop vs stored baseline before failing (default 15)",
-    )
-    pce.add_argument(
-        "--write-baseline",
-        action="store_true",
-        help="snapshot current hit@k/MRR/composition as each fixture's new baseline "
-        "(<fixture>.baseline.json) instead of checking against one; always exits 0",
-    )
-    pce.add_argument("--json", action="store_true")
-    pce.set_defaults(func=_cmd_check_evals)
-
     pt = sub.add_parser("stats", help="index stats")
     pt.add_argument("--vault", default=os.environ.get("APO_VAULT", ""), help="usage-contract vault_id ($APO_VAULT)")
     pt.set_defaults(func=_cmd_stats)
@@ -570,29 +476,6 @@ def main(argv: list[str] | None = None) -> int:
     pw.add_argument("--poll-only", action="store_true", help="disable fsevents; poll on interval only")
     pw.set_defaults(func=_cmd_watch)
 
-    pd = sub.add_parser(
-        "desk-project",
-        help=(
-            "project desk policy body + guidance from ~/.apo/desk.yaml + vault contracts "
-            "(same operation as the MCP tool's vault(request={action: 'project'}))"
-        ),
-    )
-    pd.add_argument(
-        "--vaults",
-        nargs="*",
-        default=[],
-        help="scope projection to these vault names (default: all registered)",
-    )
-    pd.add_argument(
-        "--mode",
-        choices=["full", "index"],
-        default="full",
-        help=(
-            "full (default): complete desk body. index: compact always-loaded "
-            "pointer surface — bake into a static file, call full on demand per vault."
-        ),
-    )
-    pd.set_defaults(func=_cmd_desk_project)
 
     pc = sub.add_parser("contracts", help="vault contract files: migrate to the 0.45 names")
     pc.add_argument("action", choices=["migrate"])
@@ -612,6 +495,10 @@ def main(argv: list[str] | None = None) -> int:
     from . import okf_cli
 
     okf_cli.add_parser(sub)
+    # Extension subcommands (D24): present only when their extension is loaded.
+    from . import extensions as apo_extensions
+
+    apo_extensions.cli_commands(sub)
 
     args = p.parse_args(argv)
     vaults.apply_discovery_namespace(args)

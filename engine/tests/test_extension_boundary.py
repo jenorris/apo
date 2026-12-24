@@ -32,11 +32,11 @@ ALLOWLIST = Path(__file__).with_name("extension_boundary_allowlist.txt")
 # a family's line goes when its modules move under apo_engine.ext.
 EXTENSION_MODULES = {
     "okf": r"okf(\..*)?|okf_cli|okf_types_admin|type_registry|type_discovery|type_profiles",
-    "lint": r"note_lint|hygiene_apply|archival_contract|note_shape",
+    "lint": r"note_lint|hygiene_apply|archival_contract|note_shape|skill_registry",
     "git": r"git_sync|git_contract|git_catalog|ref_catalog",
     "history": r"history_sidecar|history_stamp|history_migrate",
     "mermaid": r"mermaid_\w+",
-    "projection": r"host_projection|vault_project|skill_registry",
+    "projection": r"host_projection|vault_project|vault_desk",
     "telemetry": r"tool_metrics\w*|metrics_backend|otlp_backend|telemetry_ops",
     "rerank": r"rerank|search_eval",
     "auth": r"mcp_auth",

@@ -8,7 +8,7 @@ from pydantic import ValidationError as PydanticValidationError
 from pydantic import TypeAdapter
 
 from apo_engine.patch_ops import PatchOp
-from apo_engine.tool_metrics_middleware import _validation_error_shape
+from apo_engine.ext.telemetry.tool_metrics_middleware import _validation_error_shape
 from apo_engine.validation_hints import (
     _pydantic_errors,
     flatten_patch_failure_error,

@@ -34,7 +34,6 @@ from pydantic import TypeAdapter, ValidationError
 
 from . import __version__
 from . import ops as apo_ops
-from . import tool_metrics
 from . import vaults
 from .patch_ops import PatchNoteOp, PatchNotesItem, TablePatchOp
 from .validation_hints import format_tool_validation_error
@@ -285,7 +284,9 @@ def _record_cli_metrics(cmd: str, args: argparse.Namespace, result: dict[str, An
         vault_id = binding.name if binding else key
         collection = binding.collection if binding else ""
         ok = bool(result.get("ok"))
-        tool_metrics.record_call(
+        from . import extensions as apo_extensions
+
+        apo_extensions.emit("tool_call", dict(
             collection=collection,
             tool=cmd.replace("-", "_"),
             ok=ok,
@@ -294,7 +295,7 @@ def _record_cli_metrics(cmd: str, args: argparse.Namespace, result: dict[str, An
             vault_id=vault_id,
             vault_root=vault_root,
             surface="cli",
-        )
+        ))
     except Exception:
         pass
 

@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import tool_metrics
+from apo_engine.ext.telemetry import tool_metrics
 
 _ENGINE = Path(__file__).resolve().parents[1]
 _SERVER = _ENGINE / "src" / "apo_engine" / "mcp" / "server.py"
@@ -71,7 +71,7 @@ class McpValidationHintTest(unittest.TestCase):
             vault.mkdir()
             mod = _load_server(vault, tmp)
             from apo_engine.agent_validation import AgentValidationMiddleware
-            from apo_engine.tool_metrics_middleware import ToolMetricsMiddleware
+            from apo_engine.ext.telemetry.tool_metrics_middleware import ToolMetricsMiddleware
 
             chain = list(mod.mcp.middleware)
             # FastMCP may prepend DereferenceRefsMiddleware; among our two,
@@ -116,7 +116,7 @@ class McpValidationHintTest(unittest.TestCase):
 
             # conftest redirects tool_metrics.DEFERRED_DIR into an isolated tmp.
             # _load_server re-execs apo_engine.*; the middleware queued into that copy.
-            _sys.modules["apo_engine.tool_metrics"].flush()
+            _sys.modules["apo_engine.ext.telemetry.tool_metrics"].flush()
             metrics_db = tool_metrics.metrics_db_path()
             self.assertTrue(metrics_db.is_file(), f"missing metrics db at {metrics_db}")
             stats = tool_metrics.tool_stats("hint_test", days=None, path=metrics_db)
