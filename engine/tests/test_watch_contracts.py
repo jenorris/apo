@@ -16,10 +16,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
 import yaml
 
 from apo_engine import config, core, deferred, vaults, watch
-from apo_engine import embeddings
+from apo_engine import embeddings, indexing, link_index
 from apo_engine.ext.okf import contract as okf_contract
 from test_retrieval_gaps import _fake_embed
 
@@ -164,6 +165,36 @@ class ContractTriggerTest(unittest.TestCase):
         self.assertTrue(watch._backfill_links_if_needed("t", verbose=False))
         self.assertEqual({r["kind"] for r in core.list_links(source="svc.md")}, {"depends-on"})
         self.assertFalse(watch._backfill_links_if_needed("t", verbose=False))
+
+    def _save_contract_late(self, module):
+        """Save the contract after every note was read and before the state is stamped."""
+        real = module.resolve_links
+
+        def late(db, *args, **kwargs):
+            self.write_contract({"link_fields": [{"key": "depends_on", "kind": "depends-on"}]})
+            return real(db, *args, **kwargs)
+
+        return mock.patch.object(module, "resolve_links", late)
+
+    def assert_next_check_catches_up(self):
+        self.assertNotEqual(self.link_kinds(), {"depends-on"})  # read under the old contract
+        self.assertTrue(watch._backfill_links_if_needed("t", verbose=False))
+        self.assertEqual(self.link_kinds(), {"depends-on"})
+        self.assertFalse(watch._backfill_links_if_needed("t", verbose=False))
+
+    @pytest.mark.extensions("okf")
+    def test_contract_saved_during_a_backfill_is_not_marked_current(self):
+        core.index_vault(verbose=False)
+        self.write_contract({})
+        with self._save_contract_late(link_index):
+            core.backfill_links()
+        self.assert_next_check_catches_up()
+
+    @pytest.mark.extensions("okf")
+    def test_contract_saved_during_a_rebuild_is_not_marked_current(self):
+        with self._save_contract_late(indexing):
+            core.index_vault(rebuild=True, verbose=False)
+        self.assert_next_check_catches_up()
 
     def test_contract_edit_backfills_before_reconcile(self):
         try:

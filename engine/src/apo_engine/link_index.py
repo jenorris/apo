@@ -202,10 +202,15 @@ def links_backfill_needed(db: sqlite3.Connection) -> bool:
     return not row or row[0] != links_state()
 
 
-def _mark_links_current(db: sqlite3.Connection) -> None:
+def _mark_links_current(db: sqlite3.Connection, state: str) -> None:
+    """Stamp ``state``: the ``links_state()`` taken before the first note was read.
+
+    A contract saved while notes are being read then leaves an older stamp, and the
+    next check extracts again. Reading the state here would mark old links current.
+    """
     db.execute(
         "INSERT OR REPLACE INTO meta(key, value) VALUES ('links_schema_version', ?)",
-        (links_state(),),
+        (state,),
     )
 
 
@@ -218,6 +223,7 @@ def backfill_links(*, verbose: bool = False) -> int:
     """
     root = vaults.notes_root()
     db = index_db.writer_connect()
+    state = links_state()
     known_vaults = _known_vault_ids()
     rels = [r[0] for r in db.execute("SELECT path FROM files")]
     done = 0
@@ -231,7 +237,7 @@ def backfill_links(*, verbose: bool = False) -> int:
         _insert_links(db, rel, _note_links(rel, text, fm_json, known_vaults=known_vaults))
         done += 1
     resolve_links(db)
-    _mark_links_current(db)
+    _mark_links_current(db, state)
     db.commit()
     if verbose:
         print(f"  links: re-extracted {done} note(s)", flush=True)
