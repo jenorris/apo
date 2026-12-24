@@ -11,7 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import config, core, okf, ops
+from apo_engine import config, core, ops
+from apo_engine.ext import okf
 from apo_engine import embeddings
 from apo_engine.note_format import is_yaml_note, parse_yaml_document
 from apo_engine.yaml_patch import apply_yaml_patch, set_field_path

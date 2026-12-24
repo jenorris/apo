@@ -11,7 +11,8 @@ from unittest import mock
 import pytest
 import yaml
 
-from apo_engine import config, core, okf, vaults
+from apo_engine import config, core, vaults
+from apo_engine.ext import okf
 from apo_engine.ext.rerank import search_eval
 from apo_engine import embeddings
 

@@ -8,9 +8,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import type_profiles as TP
+from apo_engine.ext.okf import type_profiles as TP
 from apo_engine.markdown_patch import PatchError, apply_append, apply_patch, find_section, normalize_lines
-from apo_engine.okf.contract import clear_contract_cache
+from apo_engine.ext.okf.contract import clear_contract_cache
 
 NOTE = """# Acme renewal thread
 

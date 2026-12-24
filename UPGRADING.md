@@ -308,6 +308,16 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   the env names are ignored. Drop the arguments; plain `search_notes` is the
   same hybrid search. The `apo-query-expand` Ollama model can be removed
   (`ollama rm apo-query-expand`). `search_notes` is 224 chars smaller.
+- **D24 Extensions (S4).** `okf` is an extension. Modules moved: the
+  `apo_engine.okf` package → `apo_engine.ext.okf`; `okf_cli`, `okf_types_admin`,
+  `type_registry`, `type_discovery`, `type_profiles` → `apo_engine.ext.okf.*`.
+  Core asks about typed notes through `apo_engine.concepts` (`process_concept`,
+  `get_contract`, `prepare_ops`, link-field helpers). Without `okf`: no stamping
+  or type validation on write, default link fields (the link-field fingerprint
+  changes, so the watcher re-extracts links once), empty
+  `types`/`within`/`edges` views, `vault(action=types|okf_dry_run)` and
+  `apo_admin okf_types` refuse with `extension_disabled`, and `apo-engine okf`
+  is absent.
 - **D24 Extensions (S3).** `lint` is an extension. Modules moved: `note_lint`,
   `hygiene_apply`, `archival_contract`, `skill_registry` →
   `apo_engine.ext.lint.*`; the `vault(action=lint)` sweep moved from `ops_vault`

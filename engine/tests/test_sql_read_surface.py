@@ -92,7 +92,8 @@ def _built(tmp_path_factory):
 
 @pytest.fixture
 def surf(_built, monkeypatch):
-    from apo_engine import okf, vaults
+    from apo_engine import vaults
+    from apo_engine.ext import okf
 
     cfg, vault = _built
     monkeypatch.setenv("APO_VAULTS", str(cfg))
@@ -111,7 +112,7 @@ def _rows(sql):
 
 
 def test_contract_parses_contains_and_edge_kinds_and_check_is_quiet():
-    from apo_engine.okf import contract as c
+    from apo_engine.ext.okf import contract as c
 
     data = c.yaml.safe_load(CONTRACT)
     parsed = c.parse_contract(data)

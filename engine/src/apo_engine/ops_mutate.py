@@ -10,7 +10,8 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from apo_engine import core, okf as apo_okf, refusal_hints, vaults
+from apo_engine import core, refusal_hints, vaults
+from apo_engine import concepts
 from apo_engine import extensions as apo_extensions
 from apo_engine.agent_args import resolve_body_text
 from apo_engine import atomic_io
@@ -355,7 +356,7 @@ def write_note(
             # Quote ': ' values before OKF parses the fence, as the no-contract path does.
             content = apply_invalid_yaml_fix(content)
         try:
-            okf = apo_okf.process_concept(vault_root=root, rel_path=path, content=content)
+            okf = concepts.process_concept(vault_root=root, rel_path=path, content=content)
             okf_meta = okf.as_response_fields()
             if not okf.ok:
                 return _err(
@@ -1209,7 +1210,7 @@ def patch_note(
         if not catalog:
             from .list_items import ListItemError
             from .frontmatter_repair import apply_invalid_yaml_fix
-            from .type_profiles import prepare_ops
+            from .concepts import prepare_ops
 
             # Frontmatter that only fails because a plain value holds ': ' is quoted
             # first, so field ops on such a note work (the write-time fix comes too late).
@@ -1286,7 +1287,7 @@ def patch_note(
                 return io_err
             ops_guard._enqueue_index(b, full)
         else:
-            okf = apo_okf.process_concept(
+            okf = concepts.process_concept(
                 vault_root=root,
                 rel_path=path,
                 content=result.content,

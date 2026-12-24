@@ -41,7 +41,7 @@ def _note_links(
     if not body and not fm:
         return []
     active = vaults.active()
-    from apo_engine.okf import contract as okf_contract
+    from apo_engine import concepts as okf_contract
 
     return links.extract_links(
         rel,
@@ -58,7 +58,7 @@ def _note_links(
 
 def _links_contract():
     """The bound vault's OKF contract (mtime-cached), or None."""
-    from apo_engine.okf import contract as okf_contract
+    from apo_engine import concepts as okf_contract
 
     try:
         return okf_contract.get_contract(vaults.notes_root())
@@ -67,7 +67,7 @@ def _links_contract():
 
 
 def _link_fields_for(rel: str) -> tuple[tuple[str, str], ...]:
-    from apo_engine.okf import contract as okf_contract
+    from apo_engine import concepts as okf_contract
 
     return okf_contract.link_fields_for(_links_contract(), rel)
 
@@ -78,7 +78,7 @@ def links_state() -> str:
     A registry change that moves the GitHub remote → vault map re-extracts links
     (no re-embed) on the next scan.
     """
-    from apo_engine.okf import contract as okf_contract
+    from apo_engine import concepts as okf_contract
 
     state = f"{links.LINKS_SCHEMA_VERSION}:{okf_contract.link_fields_fingerprint(_links_contract())}"
     remote_fp = vault_remotes.remote_map_fingerprint(vault_remotes.remote_map())

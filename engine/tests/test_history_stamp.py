@@ -12,7 +12,8 @@ from unittest import mock
 import pytest
 import yaml
 
-from apo_engine import config, core, history_sidecar as hs, history_stamp, okf, ops, vaults
+from apo_engine import config, core, history_sidecar as hs, history_stamp, ops, vaults
+from apo_engine.ext import okf
 from apo_engine import embeddings
 
 CONTRACT = textwrap.dedent(
@@ -366,7 +367,7 @@ def test_send_note_overwrite_stamps_a_living_note(vault, tmp_path):
 
 def test_edit_notes_stamps_sidecars_in_its_transaction(vault, monkeypatch):
     from apo_engine import ops_edit, ops_edit_batch
-    from apo_engine.okf import stamp
+    from apo_engine.ext.okf import stamp
 
     # Both edits stamp `timestamp` to the second; pin it so the two files compare equal
     # even when the edits straddle a second (CI flake, PR 143 run 51236428188).

@@ -25,8 +25,8 @@ def test_restore_puts_originals_back_and_drops_the_copies():
 
 
 def test_restore_keeps_a_module_imported_normally():
-    name = "apo_engine.okf_cli"
+    name = "apo_engine.ext.okf.okf_cli"
     known = {n: m for n, m in engine_modules().items() if n != name}
     mod = importlib.import_module(name)
     restore_engine_modules(known)
-    assert sys.modules[name] is mod is apo_engine.okf_cli
+    assert sys.modules[name] is mod is apo_engine.ext.okf.okf_cli

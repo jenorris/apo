@@ -1,6 +1,6 @@
 """Version-agnostic view of an OKF concept.
 
-Both :mod:`apo_engine.okf.v0_1` and :mod:`apo_engine.okf.v0_2` produce a
+Both :mod:`apo_engine.ext.okf.v0_1` and :mod:`apo_engine.ext.okf.v0_2` produce a
 :class:`ConceptMeta`, so callers read one shape regardless of which spec
 version a note was written against.
 """

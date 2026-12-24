@@ -167,7 +167,8 @@ def main() -> int:
             "/tmp" not in os.environ.get("HOME", ""):
         print("refusing: set HOME to a temp dir", file=sys.stderr)
         return 2
-    from apo_engine import config, core, history_sidecar as hs, okf, ops, vaults
+    from apo_engine import config, core, history_sidecar as hs, ops, vaults
+    from apo_engine.ext import okf
 
     tmp = Path(tempfile.mkdtemp(prefix="apo-b3-"))
     root = tmp / "vault"

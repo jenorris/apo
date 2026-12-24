@@ -29,14 +29,14 @@ import yaml
 from apo_engine import (
     config,
     core,
-    okf,
-    okf_cli,
     ops,
     search_contract,
     table_contract,
     vault_contracts,
 )
 from apo_engine import ops_vault
+from apo_engine.ext import okf
+from apo_engine.ext.okf import okf_cli
 from apo_engine.ext.lint import note_lint, vault_lint
 from apo_engine import embeddings
 

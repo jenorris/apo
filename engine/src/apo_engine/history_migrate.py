@@ -307,7 +307,7 @@ def _merged_sidecar(root: Path, rel: str, imported: list[dict[str, Any]]) -> tup
 
 def find(root: Path, folder: str) -> list[Proposal]:
     """Proposals for every living note under ``folder`` (vault-relative) with body history."""
-    from .type_profiles import _contract, class_for_fm
+    from apo_engine.ext.okf.type_profiles import _contract, class_for_fm
     from .history_stamp import _split
 
     c = _contract(root)

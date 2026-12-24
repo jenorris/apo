@@ -16,7 +16,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import config, core, deferred, okf, ops, vaults
+from apo_engine import config, core, deferred, ops, vaults
+from apo_engine.ext import okf
 from apo_engine import ops_guard
 from apo_engine import embeddings
 from apo_engine.json_patch import apply_json_patch

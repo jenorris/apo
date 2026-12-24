@@ -289,7 +289,7 @@ _LARGE_MODULE_CAPS = {
     "ext/projection/host_projection.py": 1312,
     "mcp/server.py": 1306,
     "ext/git/git_sync.py": 1220,
-    "okf_cli.py": 991,
+    "ext/okf/okf_cli.py": 992,  # +1: import split by the D24 S4 move (apo_engine.ext.okf)
     "ext/telemetry/tool_metrics.py": 932,
     "ext/git/git_catalog.py": 887,
     "vaults.py": 882,  # +8: VaultBinding remote/contracts (0.45.2); remotes moved to vault_remotes.py

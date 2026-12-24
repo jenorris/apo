@@ -20,7 +20,7 @@ import yaml
 
 from apo_engine import config, core, deferred, vaults, watch
 from apo_engine import embeddings
-from apo_engine.okf import contract as okf_contract
+from apo_engine.ext.okf import contract as okf_contract
 from test_retrieval_gaps import _fake_embed
 
 _CONTRACT = "system/contracts/okf-contract.schema.yaml"

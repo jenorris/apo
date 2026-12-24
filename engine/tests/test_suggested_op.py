@@ -12,11 +12,12 @@ from unittest import mock
 
 from fastmcp import Client
 
-from apo_engine import config, okf, ops, ops_edit
+from apo_engine import config, ops, ops_edit
+from apo_engine.ext import okf
 from apo_engine.ext.lint import note_lint, skill_registry
 from apo_engine.ext.lint.archival_contract import __file__ as _ARCHIVAL
-from apo_engine.okf.contract import clear_contract_cache
-from apo_engine.type_registry import flaw_unregistered_type
+from apo_engine.ext.okf.contract import clear_contract_cache
+from apo_engine.ext.okf.type_registry import flaw_unregistered_type
 from test_toolset import _load_server
 
 _SRC = Path(_ARCHIVAL).resolve().parent
@@ -62,7 +63,7 @@ class SuggestedOpSchemaTest(unittest.TestCase):
         report = mock.Mock(enforcement="soft", violations=[
             {"field": "frontmatter", "expected": "present"}, {"field": "title", "expected": "non-empty"}])
         contract = mock.Mock()
-        with mock.patch("apo_engine.type_registry.registered_types", return_value={"Character"}):
+        with mock.patch("apo_engine.ext.okf.type_registry.registered_types", return_value={"Character"}):
             spelling = flaw_unregistered_type("character", contract, path="npcs/a.md")
         found = [*note_lint.flaws_from_okf(soft, path="npcs/a.md"),
                  *note_lint.flaws_from_okf_report(report, path="npcs/a.md"), spelling]

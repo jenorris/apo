@@ -115,7 +115,7 @@ def _parse(rel: str, text: str) -> tuple[dict | None, bool]:
 
 def _spans(rel: str, text: str) -> list[tuple[Link, LinkSpan]]:
     from apo_engine.link_index import _link_fields_for, _links_contract
-    from apo_engine.okf import contract as okf_contract
+    from apo_engine import concepts as okf_contract
 
     fm, body = _parse(rel, text)
     if not body and not fm:

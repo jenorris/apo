@@ -156,6 +156,7 @@ def vault_op(
         return handler(
             vault=vault, vaults=vaults, full=full, days=days, folder=folder, limit=limit,
             offset=offset, mode=mode, op=op, fix=fix, confirm=confirm, known_skills=known_skills,
+            contract=contract,
         )
     refusal = apo_extensions.disabled("vault_action", act)
     if refusal is not None:
@@ -179,36 +180,6 @@ def vault_op(
             include_unresolved=include_unresolved,
             limit=max_nodes,
         )
-
-    if act == "okf_dry_run":
-        if vaults:
-            return _err(
-                error="bad_request",
-                message="okf_dry_run accepts vault= (single vault), not vaults=",
-            )
-        key = (vault or "").strip()
-        try:
-            b = _binding(key) if key else _binding("")
-        except OpsError as e:
-            return _err(error=e.code, message=e.message)
-        if not (contract or "").strip():
-            return _err(error="bad_request", message="okf_dry_run requires contract=<proposed YAML text>")
-        from apo_engine import okf as okf_mod
-
-        return okf_mod.okf_dry_run(b.resolved().root, b.name, contract)
-
-    if act == "types":
-        if vaults:
-            return _err(error="bad_request", message="types accepts vault= (single vault), not vaults=")
-        key = (vault or "").strip()
-        try:
-            b = _binding(key) if key else _binding("")
-        except OpsError as e:
-            return _err(error=e.code, message=e.message)
-        from apo_engine.type_discovery import discover_types, page_types_report
-
-        out = discover_types(b.resolved().root, b.name)
-        return page_types_report(out, limit=limit, offset=offset, full=full)
 
     if act == "clone":
         if vaults:

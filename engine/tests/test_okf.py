@@ -7,8 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import okf
-from apo_engine.okf import contract as okf_contract
+from apo_engine.ext import okf
+from apo_engine.ext.okf import contract as okf_contract
 
 _MINI_CONTRACT = """
 okf_version: "0.1"

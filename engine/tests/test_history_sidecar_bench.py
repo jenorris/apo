@@ -13,7 +13,7 @@ import pytest
 
 from apo_engine import config, core, vaults
 from apo_engine import embeddings
-from apo_engine.okf.contract import clear_contract_cache
+from apo_engine.ext.okf.contract import clear_contract_cache
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks" / "history_sidecar"))
 import superseded  # noqa: E402

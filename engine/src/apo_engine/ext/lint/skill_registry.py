@@ -61,7 +61,7 @@ def iter_records(
     vault_root: Path, okf_type: str, *, folder: str = ""
 ) -> Iterable[tuple[str, dict[str, Any]]]:
     """Yield ``(rel_path, frontmatter)`` for every note stamped ``okf_type``."""
-    from apo_engine.okf_cli import iter_notes
+    from apo_engine.ext.okf.okf_cli import iter_notes
 
     root = vault_root.resolve()
     marker = f"okf_type: {okf_type}"

@@ -19,8 +19,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from apo_engine.okf import v0_1, v0_2
-from apo_engine.okf.contract import (
+from apo_engine.ext.okf import v0_1, v0_2
+from apo_engine.ext.okf.contract import (
     OkfContract,
     PathRule,
     clear_contract_cache,
@@ -36,8 +36,8 @@ from apo_engine.okf.contract import (
     spec_type_updates,
     utc_now,
 )
-from apo_engine.okf.dry_run import okf_dry_run
-from apo_engine.okf.frontmatter import (
+from apo_engine.ext.okf.dry_run import okf_dry_run
+from apo_engine.ext.okf.frontmatter import (
     body_of,
     first_h1,
     has_frontmatter,
@@ -46,7 +46,7 @@ from apo_engine.okf.frontmatter import (
     set_fields,
     set_structured_fields,
 )
-from apo_engine.okf.model import (
+from apo_engine.ext.okf.model import (
     Actor,
     Attribution,
     ConceptMeta,
@@ -54,7 +54,7 @@ from apo_engine.okf.model import (
     UsageWindow,
     parse_actor,
 )
-from apo_engine.okf.stamp import (
+from apo_engine.ext.okf.stamp import (
     OkfResult,
     ValidationReport,
     process_concept,

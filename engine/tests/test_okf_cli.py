@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from apo_engine import okf, okf_cli
+from apo_engine.ext import okf
+from apo_engine.ext.okf import okf_cli
 
 CONTRACT = """
 okf_version: "0.1"
@@ -514,7 +515,7 @@ if __name__ == "__main__":
 
 class EscapedPipeLinkifyRegexTest(unittest.TestCase):
     def test_wikilink_re_target_excludes_escape(self):
-        from apo_engine import okf_cli
+        from apo_engine.ext.okf import okf_cli
 
         got = [m.group(1) for m in okf_cli._WIKILINK_RE.finditer("| [[a/b\\|T]] | [[c|d]] [[e#h]] [[f]] |")]
         self.assertEqual(got, ["a/b", "c", "e", "f"])

@@ -13,7 +13,7 @@ from typing import Any
 
 import yaml
 
-from apo_engine.okf.contract import (
+from apo_engine.ext.okf.contract import (
     OkfContract,
     PathRule,
     get_contract,
@@ -21,8 +21,8 @@ from apo_engine.okf.contract import (
     match_rule,
     path_glob_match,
 )
-from apo_engine.okf.frontmatter import _parse_scalars
-from apo_engine.okf.stamp import _infer_okf_type
+from apo_engine.ext.okf.frontmatter import _parse_scalars
+from apo_engine.ext.okf.stamp import _infer_okf_type
 
 # Fields process_concept auto-derives on write (H1/title/stem/utc_now) — a
 # violation on one of these self-heals the next time the note is written,

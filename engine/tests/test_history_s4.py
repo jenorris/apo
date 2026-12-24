@@ -22,7 +22,7 @@ from apo_engine import caller_middleware, history_sidecar as hs, history_stamp, 
 from apo_engine.caller_middleware import CallerIdentityMiddleware, caller_from_token
 from apo_engine.history_stamp import cause_gate, stamp_context
 from apo_engine.ext.auth.mcp_auth import AuthConfigError, load_persona_config
-from apo_engine.okf.contract import check_contract
+from apo_engine.ext.okf.contract import check_contract
 
 from test_history_stamp import REF, vault  # noqa: F401 - fixture
 
@@ -66,7 +66,7 @@ EVENT = "---\nokf_type: Event\n---\n# The raid\n\nThe docks burned.\n"
 @pytest.fixture
 def v(vault):  # noqa: F811 - wraps the shared fixture
     (vault / "system/contracts/okf-contract.yaml").write_text(CONTRACT, encoding="utf-8")
-    from apo_engine import okf
+    from apo_engine.ext import okf
 
     okf.clear_contract_cache()
     (vault / "chars").mkdir()
