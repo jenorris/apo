@@ -158,6 +158,13 @@ def test_lag_warning_only_when_it_can_matter(bakeoff):
     assert _q("SELECT path FROM notes WHERE title='Aria'")["index_lag"]["campaign"]["stale"] == 1
 
 
+def test_lag_warning_on_aggregates(bakeoff):
+    # A count names no note, so it can't show the lag is irrelevant: warn (regression from a2680c3).
+    r = _q("SELECT count(*) FROM notes WHERE okf_type='Character'")
+    assert r["rows"] and not any(isinstance(c, str) for c in r["rows"][0])
+    assert "characters/Mira.md" in r["warning"]
+
+
 def test_milestones_parse_with_libyaml(bakeoff, monkeypatch):
     import yaml
 

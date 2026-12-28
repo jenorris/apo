@@ -908,9 +908,10 @@ def _lag_warning(sql: str, rows: list[list[Any]], lagging: set[str]) -> str | No
     if not lagging or not rows:
         return None
     hit, has_paths = _returned(rows, lagging)
-    if not hit and not has_paths and len(lagging) <= 5:
+    has_text = any(isinstance(c, str) for r in rows for c in r)
+    if not hit and not has_paths and has_text and len(lagging) <= 5:
         # Names only: warn when a lagging note is named in the rows or the SQL. With more
-        # notes behind than the warning can list, always warn.
+        # notes behind than the warning can list, or rows with no text (counts, sums), always warn.
         stems = {Path(x).stem.lower() for x in lagging}
         low = sql.lower()
         has_paths = not (any(isinstance(c, str) and c.lower() in stems for r in rows for c in r)
