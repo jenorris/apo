@@ -22,6 +22,7 @@ attached. ``milestones`` is built from history sidecars on disk per query (not i
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -827,6 +828,7 @@ def query(
             _fill_contract(db, bindings, alias)
         lagging: set[str] = set()
         lag = index_lag(bindings, db, alias, lagging)
+        changed = _changed_fields(bindings, db, alias, lagging) if 0 < len(lagging) <= 5 else {}
 
         guard = _Guard(temp, {f"{alias}{i}" for i in range(len(names))})
         db.set_authorizer(guard)
@@ -880,7 +882,7 @@ def query(
             reply["hint"] = hint
         if ch := _containment_hint(text, bindings):
             reply["hint"] = (reply["hint"] + ". " + ch) if reply.get("hint") else ch
-        warnings = [w for w in (_lag_warning(text, out_rows, lagging), _cut_history_warning(out_rows, incomplete)) if w]
+        warnings = [w for w in (_lag_warning(text, out_rows, lagging, changed), _cut_history_warning(out_rows, incomplete)) if w]
         if no_index:
             warnings.append(f"not searched (no index yet): {', '.join(no_index)}")
         if warnings:
@@ -902,28 +904,79 @@ def _returned(rows: list[list[Any]], paths: set[str]) -> tuple[list[str], bool]:
     return sorted(cells & paths), any(c.endswith(".md") for c in cells)
 
 
-def _lag_warning(sql: str, rows: list[list[Any]], lagging: set[str]) -> str | None:
-    """Warn only when index lag can matter: a returned path lags, or the rows carry no paths
-    to check. ``index_lag`` is in every reply either way."""
-    if not lagging or not rows:
+def _changed_fields(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connection, alias: str,
+                    lagging: set[str]) -> dict[str, set[str] | None]:
+    """For each lagging path: the frontmatter keys (lower case) whose disk value differs from the index,
+    ``{"body"}`` when only the body changed, or ``None`` when unknown (unindexed, deleted, unreadable)."""
+    from apo_engine.content import note_catalog_json
+
+    out: dict[str, set[str] | None] = {}
+    for i, b in enumerate(bindings.values()):
+        root = Path(b.root)
+        for rel in lagging:
+            row = db.execute(f"SELECT frontmatter FROM {alias}{i}.files WHERE path=?", (rel,)).fetchone()
+            if row is None:
+                if (root / rel).exists():
+                    out[rel] = None  # unindexed here
+                continue
+            try:
+                disk = json.loads(note_catalog_json((root / rel).read_text(encoding="utf-8"), rel) or "{}")
+                old = json.loads(row[0] or "{}")
+            except (OSError, ValueError):
+                out[rel] = None  # deleted or unreadable
+                continue
+            if not isinstance(disk, dict) or not isinstance(old, dict):
+                out[rel] = None
+                continue
+            keys = {k.lower() for k in set(disk) | set(old) if disk.get(k) != old.get(k)}
+            prev = out.get(rel, set())
+            out[rel] = None if prev is None else prev | (keys or {"body"})
+    return out
+
+
+def _may_filter_out(sql: str, fields: set[str] | None) -> bool:
+    """Can this query's FROM/WHERE/GROUP part depend on these changed fields? ``None`` (unknown): yes."""
+    if fields is None:
+        return True
+    low = sql.lower()
+    m = re.search(r"\bfrom\b", low)
+    tail = low[m.start():] if m else low
+    if "body" in fields and re.search(r"\b(fts|chunks)\b", tail):
+        return True
+    return any(re.search(rf"\b{re.escape(f)}\b", tail) for f in fields if f != "body")
+
+
+def _lag_warning(sql: str, rows: list[list[Any]], lagging: set[str],
+                 changed: dict[str, set[str] | None] | None = None) -> str | None:
+    """Warn when index lag can matter: a returned row may hold old values, or a lagging note the rows
+    leave out changed a field the query filters on (so it may now match). With more than 5 notes
+    behind, changes are not compared and every query warns. ``index_lag`` is in every reply either way."""
+    if not lagging:
         return None
     hit, has_paths = _returned(rows, lagging)
-    if not hit and not has_paths and len(lagging) <= 5:
-        # Names only: warn when a lagging note is named in the rows or the SQL. With more
-        # notes behind than the warning can list, always warn.
-        stems = {Path(x).stem.lower() for x in lagging}
-        low = sql.lower()
-        has_paths = not (any(isinstance(c, str) and c.lower() in stems for r in rows for c in r)
-                         or any(st in low for st in stems))
     if hit:
-        rest = len(lagging) - len(hit)
-        return (f"rows for {_some(hit, 20)} may be stale: read_note those paths. "
-                + (f"{rest} more note(s) lag the index, none of them in these rows; " if rest else "")
-                + "all other notes are current.")
-    if has_paths:
+        rest = sorted(lagging - set(hit))
+        return (f"the index is behind the disk for {_some(hit, 20)}: their values in these rows may be wrong; "
+                "read_note them before answering. "
+                + (f"Also behind, not in these rows (a filter may have missed them): {_some(rest, 5)}. " if rest else "")
+                + "All other notes are current.")
+    if changed is None or len(lagging) > 5:
+        relevant = sorted(lagging)
+    else:
+        # A lagging note named in the rows or the SQL (names-only rows) counts as returned.
+        stems = {p: Path(p).stem.lower() for p in lagging}
+        cells = {c.lower() for r in rows for c in r if isinstance(c, str)}
+        low = sql.lower()
+        relevant = sorted(p for p in lagging
+                          if stems[p] in cells or stems[p] in low or _may_filter_out(sql, changed.get(p)))
+    if not relevant:
         return None
-    return ("rows carry no paths; if they involve these notes, read_note them. Index lags the disk only for: "
-            + _some(sorted(lagging), 5) + "; all other notes are current.")
+    if has_paths or not rows:
+        return ("the index is behind the disk for " + _some(relevant, 5) + ", not in these rows; a field this "
+                "query filters on may have changed there, so it may now match: read_note them. "
+                "All other notes are current.")
+    return ("rows carry no paths; the index is behind the disk for " + _some(relevant, 5) + ", which this "
+            "query may involve: read_note them before answering. All other notes are current.")
 
 
 def _cut_history_warning(rows: list[list[Any]], incomplete: set[str]) -> str | None:

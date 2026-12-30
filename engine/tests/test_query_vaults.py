@@ -101,7 +101,7 @@ def test_the_lag_warning_checks_every_lagging_note(reg):
     fresh = "places/A.md"
     os.utime(root / fresh, (1, 1))  # older than the index: current
     r = sql_read.query(f"SELECT path FROM notes WHERE path='{fresh}'")
-    assert r["rows"] == [[fresh]] and "warning" not in r
+    assert r["rows"] == [[fresh]] and "not in these rows" in r["warning"]  # over 5 behind: not compared
     r = sql_read.query("SELECT count(*) FROM notes")
     assert f"and {len(rels) - 1 - 5} more" in r["warning"]
 

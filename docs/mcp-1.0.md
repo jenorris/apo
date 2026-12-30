@@ -71,7 +71,7 @@ Rules:
 - Frontmatter values have `[[links]]` unwrapped.
 - Text compares ignore case.
 - Columns named after SQL words are quoted: `"from"`, `"to"`.
-- Every reply reports `index_lag`. A `warning` names lagging paths when a returned row may be stale (or the rows carry no paths); confirm those notes with `read_note`, which reads the disk.
+- Every reply reports `index_lag`. While the index lags, a `warning` names the lagging paths that can matter: a returned row may hold old values, or a lagging note left out of the rows changed a field the query filters on, so it may now match. Confirm those notes with `read_note`, which reads the disk.
 - The warning checks returned rows against every lagging note and says how many more lag. `index_lag` lists at most 5 per vault.
 - Without `vaults=`, a vault that has no index yet is skipped and named in `warning`. Asked for by name, it is an error (`no_index`).
 - One query reads at most 10 vaults. With more registered, pass `vaults=[…]` (`too_many_vaults` otherwise).

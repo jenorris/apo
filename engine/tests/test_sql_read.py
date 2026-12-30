@@ -151,25 +151,41 @@ def test_zero_rows_hint_shows_values_in_use(bakeoff):
     assert "hint" not in _q("SELECT title FROM notes WHERE status='dead'")
 
 
-def test_lag_warning_only_when_it_can_matter(bakeoff):
-    assert "warning" not in _q("SELECT path FROM notes WHERE title='Aria'")  # a path, not lagging
+def test_lag_warning_names_returned_and_missing_notes(bakeoff):
     hit = _q("SELECT path FROM notes WHERE title='Mira'")
-    assert "characters/Mira.md may be stale" in hit["warning"]
+    assert "behind the disk for characters/Mira.md: their values in these rows may be wrong" in hit["warning"]
+    # A filter on index values can leave out a lagging note that now matches on disk.
+    for sql in ("SELECT path FROM notes WHERE okf_type='Character' AND status='dead'",
+                "SELECT path FROM notes WHERE status='petrified'"):
+        assert "characters/Mira.md, not in these rows" in _q(sql)["warning"]
+    # ...but not when the query filters only on fields that did not change there.
+    assert "warning" not in _q("SELECT path FROM notes WHERE title='Aria'")
+    assert "warning" not in _q("SELECT path, status FROM notes WHERE title LIKE 'Ar%'")
     assert _q("SELECT path FROM notes WHERE title='Aria'")["index_lag"]["campaign"]["stale"] == 1
+
+
+def test_lag_warning_on_aggregates(bakeoff):
+    # A count names no note, so it can't show the lag is irrelevant: warn (regression from a2680c3).
+    r = _q("SELECT count(*) FROM notes WHERE okf_type='Character' AND status='dead'")
+    assert r["rows"] and not any(isinstance(c, str) for c in r["rows"][0])
+    assert "characters/Mira.md" in r["warning"]
+    # Mira's status changed on disk, not her type: a count by type is unaffected.
+    assert "warning" not in _q("SELECT count(*) FROM notes WHERE okf_type='Character'")
 
 
 def test_milestones_parse_with_libyaml(bakeoff, monkeypatch):
     import yaml
 
+    from apo_engine import content, sql_read
     from apo_engine.ext.history import history_sidecar as hs
-    from apo_engine import sql_read
 
     sql_read._SIDECAR_CACHE.clear()  # parsed sidecars are cached across queries
     calls = []
     real = yaml.load
     monkeypatch.setattr(yaml, "load", lambda s, Loader: calls.append(Loader) or real(s, Loader=Loader))
     assert _q("SELECT count(*) FROM milestones")["ok"]
-    assert calls and set(calls) == {hs._Loader}
+    assert calls and set(calls) <= {hs._Loader, content._FrontmatterLoader}  # libyaml both (the second reads lagging notes)
+    assert all(issubclass(c, hs._Loader) for c in calls)
 
 
 @pytest.fixture(scope="module")
@@ -223,3 +239,12 @@ def test_containment_hint_on_hand_joined_location(_family, monkeypatch):
     assert r["rows"] and "within" in r.get("hint", ""), r
     assert "hint" not in _q("SELECT name FROM within WHERE ancestor_name = 'Maple Street'")
     assert "hint" not in _q("SELECT title FROM notes WHERE role = 'child'")
+
+
+def test_lag_filter_check():
+    from apo_engine.sql_read import _may_filter_out as f
+    assert f("SELECT path FROM notes WHERE status='dead'", {"status"})
+    assert not f("SELECT path, status FROM notes WHERE title='Aria'", {"status"})  # select list only
+    assert f("SELECT status, count(*) FROM notes GROUP BY status", {"status"})
+    assert f("SELECT path FROM notes WHERE title='x'", None)  # unindexed or deleted: unknown
+    assert f("SELECT path FROM fts WHERE q='debt'", {"body"}) and not f("SELECT path FROM notes", {"body"})
