@@ -5,19 +5,28 @@ on:
     branches: [main, develop, "release/**"]
     tags: ["v*"]
   pull_request:
+  # macOS runs nightly (main and develop) and on demand, not on every push: hosted macOS
+  # runners often never pick a job up, which held PRs on jobs that never ran.
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
 
 jobs:
   test:
+    # Same check names as before on push / pull_request; nightly runs add the ref.
+    name: test (${{ matrix.os }}${{ matrix.ref && format(', {0}', matrix.ref) || '' }}, ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
-    # macOS arm64 hosted runners are often unavailable (job "not acquired by Runner"); keep them informational.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # push / pull_request: Ubuntu. schedule: macOS on main and develop. workflow_dispatch: macOS on the chosen ref.
+        os: ${{ fromJSON(contains(fromJSON('["schedule","workflow_dispatch"]'), github.event_name) && '["macos-latest"]' || '["ubuntu-latest"]') }}
+        ref: ${{ fromJSON(github.event_name == 'schedule' && '["main","develop"]' || '[""]') }}
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
@@ -82,6 +91,7 @@ jobs:
         run: engine/.venv/bin/python scripts/check_stale_vocabulary.py
 
   docker:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     # The root image is documented in README and the Dockerfile; build it so a
     # broken image fails here, not on a user's machine.
     runs-on: ubuntu-latest
