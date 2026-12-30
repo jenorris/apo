@@ -82,6 +82,11 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Added
 
+- **Restraint bench suite** (D25 H3). `just bench restraint`: six write tasks
+  whose replies carry a right high-confidence hint, a wrong low-confidence
+  hint or noise; passing means acting on the first and leaving the others.
+  Crafted hints come from a bench-only extension on the `hints(ctx)` hook.
+  Scored on its own; gates on no regression from its first crash-free run.
 - **Core runs alone in CI** (D24, S6). A CI step and `just test-core` run the
   suite with no extensions loaded (2,246 pass, 222 skip as needing one);
   `@pytest.mark.extensions(...)` and `tests/extension_requirements.txt` say
@@ -363,6 +368,9 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
   time cap started; a fill past `timeout_ms` now returns the same `timeout` error.
 
 ### Fixed
+
+- A refusal whose `suggestions` became `path.did_you_mean` hints no longer
+  also carries a tip pointing at the retired `suggestions` key.
 
 - **Crash recovery keeps later edits.** Rolling back an interrupted move or batch overwrote notes changed since the crash, without taking their locks. It now undoes a note only when it still holds what the interrupted change left there. Others are kept and named in `warning`, and their earlier text is saved in `txn/kept/`.
 - **`edit_table` compares numbers as numbers.** `Qty > 1` matched every row and `Qty = 1` none, because cells are text. Deleting the last rows no longer removes the header.

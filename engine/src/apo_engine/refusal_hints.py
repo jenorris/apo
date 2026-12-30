@@ -70,8 +70,11 @@ def missing_note(rel: str, vault: str) -> dict[str, Any]:
     except Exception:
         found = []
     if found:
-        return {"suggestions": found[:MAX_SUGGESTIONS],
-                "tip": "did you mean one of suggestions? another vault's note is read as vault:path"}
+        # Each suggestion becomes a path.did_you_mean hint (D25); the tip only explains vault:path.
+        out: dict[str, Any] = {"suggestions": found[:MAX_SUGGESTIONS]}
+        if any(":" in s for s in out["suggestions"]):
+            out["tip"] = "another vault's note is read as vault:path"
+        return out
     return {"tip": tip}
 
 

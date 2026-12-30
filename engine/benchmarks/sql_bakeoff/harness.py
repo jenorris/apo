@@ -14,7 +14,8 @@ HERE = Path(__file__).resolve().parent
 SUITE = os.environ.get("BAKEOFF_SUITE", "base")  # base | hard | family
 EMBED = os.environ.get("BAKEOFF_EMBED", "fake")  # fake (hashed bag of words) | llamacpp (the real embedder)
 SUITES = {"base": "fixture", "hard": "fixture_hard", "family": "fixture_family", "history": "fixture_history",
-          "multi": "fixture"}  # multi: multi-turn reads on the base fixture (tasks_multiturn.py)
+          "multi": "fixture",  # multi: multi-turn reads on the base fixture (tasks_multiturn.py)
+          "restraint": "fixture_restraint"}
 SCALE = int(os.environ.get("BAKEOFF_SCALE", "0") or 0)  # N seeded filler notes added to the default vault (filler.py)
 TIMINGS: dict = {}  # last setup(): scale, filler_s, index_s (both passes), notes
 sys.path.insert(0, str(HERE))
@@ -102,4 +103,8 @@ def setup(root: Path, suite: str | None = None):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     _fake(embeddings)
+    if hasattr(F, "extensions"):  # bench-only extensions (restraint: crafted hints), after the built-ins
+        from apo_engine import extensions as ex
+
+        ex.reset(ex.Registry([*ex.registry(), *F.extensions()], selection="bench"))
     return mod

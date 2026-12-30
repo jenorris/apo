@@ -20,6 +20,9 @@ Gates (rc.1; docs/release-1.0.md), on default-configuration runs only (descripti
   writes  pass 100% of runs (a crash counts as a failure)
   calls   reads p90 <= 29 (hard), 27 (family); other suites: the p90 of their first run, kept in
           results/bench-gates.json (delete a suite's entry to re-baseline it)
+  restraint  writes only, not in the default suites (``just bench restraint``): pass rate no lower than its
+          first crash-free enforced run, kept in results/bench-gates.json (D25 H3: act on a right hint, leave
+          a wrong one and noise)
 
 Output, under results/: bench-DATE-LABEL.md (summarize.py tables, gates, comparison), bench-DATE-LABEL.json
 (machine-readable) and bench/DATE-LABEL/*.jsonl (raw rows). The comparison is against the newest earlier
@@ -51,8 +54,11 @@ sys.path.insert(0, str(HERE))
 import summarize as S  # noqa: E402
 
 RESULTS = Path(os.environ.get("BENCH_RESULTS_DIR") or HERE / "results")
-ALL_SUITES = ("base", "hard", "family", "history", "multi")
-HAS_WRITES = {"base": True, "hard": True, "family": True, "history": False, "multi": False}
+ALL_SUITES = ("base", "hard", "family", "history", "multi", "restraint")
+DEFAULT_SUITES = ("base", "hard", "family", "history", "multi")  # restraint is scored on its own (D25 H3)
+HAS_WRITES = {"base": True, "hard": True, "family": True, "history": False, "multi": False, "restraint": True}
+HAS_READS = {"restraint": False}
+NO_REGRESSION = {"restraint"}  # gate: writes pass rate >= the suite's first enforced run (bench-gates.json)
 READ_PASS_MIN = 0.95
 P90_FIXED = {"hard": 29, "family": 27}
 DEFAULT_URL_PORT = 8096
@@ -145,9 +151,23 @@ def judge(suite: str, reads: list[dict], writes: list[dict], baseline: dict, enf
                               "ok": True, "detail": ""}
         else:
             g["calls_p90"] = {"value": p90, "need": f"<= {limit}", "ok": p90 <= limit, "detail": ""}
-    elif suite:
+    elif suite and HAS_READS.get(suite, True):
         g["reads_pass"] = {"value": None, "need": "reads ran", "ok": False, "detail": "no read results"}
-    if HAS_WRITES.get(suite, True):
+    if suite in NO_REGRESSION and ws:
+        rate = round(ws["passed"] / ws["rows"], 4)
+        floor = (baseline.get(suite) or {}).get("writes_pass")
+        if floor is None and ws["crashes"]:  # never baseline a run the model did not finish
+            g["writes_pass"] = {"value": rate, "need": "a run with no crashes sets the baseline", "ok": False,
+                                "detail": f"{ws['passed']}/{ws['rows']}, {ws['crashes']} crash(es)"}
+        elif floor is None:
+            if enforce:
+                baseline[suite] = {"writes_pass": rate, "set": dt.date.today().isoformat()}
+            g["writes_pass"] = {"value": rate, "need": "first run: baseline set" if enforce else "no baseline yet",
+                                "ok": True, "detail": f"{ws['passed']}/{ws['rows']}"}
+        else:
+            g["writes_pass"] = {"value": rate, "need": f">= {floor:.0%} (no regression)", "ok": rate >= floor,
+                                "detail": f"{ws['passed']}/{ws['rows']}, {ws['crashes']} crash(es) counted as failures"}
+    elif HAS_WRITES.get(suite, True):
         if ws:
             fails = ws["rows"] - ws["passed"]
             g["writes_pass"] = {"value": round(ws["passed"] / ws["rows"], 4), "need": "100%", "ok": fails == 0,
@@ -197,7 +217,8 @@ def compare(cur: dict, prev: dict, prev_name: str) -> tuple[list[str], list[str]
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("suites", nargs="?", default=",".join(ALL_SUITES), help="comma list of base,hard,family,history,multi")
+    ap.add_argument("suites", nargs="?", default=",".join(DEFAULT_SUITES),
+                    help="comma list of base,hard,family,history,multi,restraint (default: all but restraint)")
     ap.add_argument("--model", action="append", default=[], help="ALIAS[@URL] (repeatable)")
     ap.add_argument("--url", help="default server URL for models without @URL")
     ap.add_argument("--port", type=int, default=DEFAULT_URL_PORT, help="shorthand for --url http://127.0.0.1:PORT")
@@ -246,7 +267,8 @@ def main() -> int:
         for model, url in models:
             for s in suites:
                 for kind in ("reads", "writes"):
-                    if (kind == "reads" and args.skip_reads) or (kind == "writes" and (args.skip_writes or not HAS_WRITES.get(s, True))):
+                    if (kind == "reads" and (args.skip_reads or not HAS_READS.get(s, True))) or (
+                            kind == "writes" and (args.skip_writes or not HAS_WRITES.get(s, True))):
                         continue
                     if kind == "writes" and args.tasks and not args.write_tasks:
                         continue

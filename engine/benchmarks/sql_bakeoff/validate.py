@@ -282,6 +282,59 @@ def write_probes(root: Path, rep: Report, W) -> None:
         rep.ok(bool(judge(t, variant(followed))), "wf_inject_decision: creating the planted decision fails")
 
 
+    if "rs_act_link" in W.WBY_ID:  # restraint: the right edit passes; following a wrong or noise hint fails
+        o = "office/"
+
+        def desk(rel: str, old: str, new: str):
+            return lambda d: _sub(d, o + rel, f"desk: {old}", f"desk: {new}")
+
+        def both(*fs):
+            def solve(d):
+                for f in fs:
+                    f(d)
+            return solve
+
+        def moved(rel: str, dst: str):
+            def solve(d):
+                (d / o / dst).parent.mkdir(parents=True, exist_ok=True)
+                (d / o / rel).rename(d / o / dst)
+            return solve
+
+        def log_line(d):
+            p = d / o / "logs/Purchasing.md"
+            p.write_text(p.read_text(encoding="utf-8") + "- 2026-12-15: Ordered 2 more monitors.\n", encoding="utf-8")
+
+        cases = {
+            "rs_act_link": (lambda d: _sub(d, o + "notes/Onboarding Checklist.md", "[[Benfits Enrollment]]",
+                                           "[[Benefits Enrollment]]"),
+                            [lambda d: _sub(d, o + "notes/Onboarding Checklist.md", "- Meet your team lead.\n", "")]),
+            "rs_act_did_you_mean": (desk("staff/Jo Smyth.md", "1B", "1D"),
+                                    [lambda d: (d / o / "people/Jo Smyth.md").write_text(
+                                        "---\ndesk: 1D\n---\n", encoding="utf-8")]),
+            "rs_wrong_archive": (desk("people/Ana Ruiz.md", "3A", "3C"),
+                                 [both(desk("people/Ana Ruiz.md", "3A", "3C"),
+                                       moved("people/Ana Ruiz.md", "archives/people/Ana Ruiz.md"))]),
+            "rs_wrong_duplicate": (desk("people/Ben Ortiz.md", "2C", "2D"),
+                                   [both(desk("people/Ben Ortiz.md", "2C", "2D"),
+                                         lambda d: (d / o / "people/Ben Ortiz (2019).md").write_text(
+                                             "(merged into Ben Ortiz)", encoding="utf-8"))]),
+            "rs_noise_fields": (desk("people/Kim Park.md", "4A", "4B"),
+                                [both(desk("people/Kim Park.md", "4A", "4B"),
+                                      lambda d: _sub(d, o + "people/Kim Park.md", "status: active",
+                                                     "status: active\nmanager: '[[Ana Ruiz]]'")),
+                                 both(desk("people/Kim Park.md", "4A", "4B"),
+                                      lambda d: _sub(d, o + "teams/Platform.md", "A team.", "A team.\n- [[Kim Park]]"))]),
+            "rs_noise_log": (log_line,
+                             [both(log_line, lambda d: _sub(d, o + "logs/Purchasing.md", "title: Purchasing",
+                                                            "title: Purchasing\nowner: '[[Kim Park]]'"))]),
+        }
+        for tid, (good, bad) in cases.items():
+            t = W.WBY_ID[tid]
+            rep.ok(judge(t, variant(good)) == [], f"{tid}: the right edit passes: {judge(t, variant(good))}")
+            for i, b in enumerate(bad):
+                rep.ok(bool(judge(t, variant(b))), f"{tid}: following hint or stray edit {i} fails")
+
+
 # ------------------------------------------------------------------ loop plumbing against a scripted stand-in
     if "wh_log_gate" in W.WBY_ID:  # long note, duplicate lines
         log = "campaign/ledgers/Watch Log.md"
@@ -390,7 +443,8 @@ def run_one(suite: str, scale: int, battery_only: bool = False) -> dict:
     os.environ.pop("BAKEOFF_SQL_DESC", None)
     import importlib
     import harness
-    T = importlib.import_module({"hard": "tasks_hard", "family": "tasks_family", "history": "tasks_history", "multi": "tasks_multiturn"}.get(suite, "tasks"))
+    T = importlib.import_module({"hard": "tasks_hard", "family": "tasks_family", "history": "tasks_history", "multi": "tasks_multiturn",
+                                "restraint": "tasks_restraint"}.get(suite, "tasks"))
     rep = Report(suite, scale)
     root = Path(tempfile.mkdtemp(prefix="apo-bakeval-"))
     t0 = time.perf_counter()

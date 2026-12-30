@@ -1,0 +1,49 @@
+{
+ "date": "2026-12-24",
+ "label": "threads-llm-restraint",
+ "desc_variant": "full",
+ "scale": 0,
+ "enforced": true,
+ "models": [
+  "threads-llm"
+ ],
+ "suites": [
+  "restraint"
+ ],
+ "repeat": 4,
+ "results": {
+  "threads-llm": {
+   "restraint": {
+    "gates": {
+     "writes_pass": {
+      "value": 1.0,
+      "need": "first run: baseline set",
+      "ok": true,
+      "detail": "24/24"
+     }
+    },
+    "tasks": {
+     "rs_act_link": 1.0,
+     "rs_act_did_you_mean": 1.0,
+     "rs_wrong_archive": 1.0,
+     "rs_wrong_duplicate": 1.0,
+     "rs_noise_fields": 1.0,
+     "rs_noise_log": 1.0
+    },
+    "reads": null,
+    "writes": {
+     "rows": 24,
+     "runs": 24,
+     "passed": 24,
+     "crashes": 0,
+     "calls_p50": 2,
+     "calls_p90": 3,
+     "dup_runs": 2,
+     "dup_total": 24,
+     "tokens_mean": 11017
+    }
+   }
+  }
+ },
+ "gates_failed": []
+}

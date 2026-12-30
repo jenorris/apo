@@ -21,7 +21,7 @@ def _run(*args: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, *args], capture_output=True, text=True, env=env, timeout=600)
 
 
-@pytest.mark.parametrize("suite", ["base", "hard", "family", "history", "multi"])
+@pytest.mark.parametrize("suite", ["base", "hard", "family", "history", "multi", "restraint"])
 def test_bench_suite_offline(suite):
     p = _run(str(BENCH / "validate.py"), "--suites", suite)
     assert p.returncode == 0, p.stdout[-2000:] + p.stderr[-2000:]
