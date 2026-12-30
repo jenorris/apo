@@ -369,6 +369,16 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
 
 ### Fixed
 
+- **Git sync recovers from a lost push race and from a block.** When another
+  clone pushed first, the vault went to `blocked` and stopped committing,
+  pulling and pushing until someone ran `clear_block`, even after the
+  repository was fixed by hand. Sync now fetches, rebases its commits onto the
+  branch's upstream and pushes again, and the watcher probes a blocked vault at
+  120s × 2^n (capped at an hour). Conflicts, refused pushes and auth failures
+  stay blocked, without repeating the block hook. `git_sync action=heal` probes
+  now; `sync.self_heal: false` turns this off. `index_health` and `doctor` flag
+  `git_sync_blocked`, and `git_sync_offline` after a day. Git-sync log lines
+  name their vault.
 - A refusal whose `suggestions` became `path.did_you_mean` hints no longer
   also carries a tip pointing at the retired `suggestions` key.
 

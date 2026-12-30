@@ -951,7 +951,7 @@ async def apo_admin(
         Field(
             description=(
                 "invoke: true for lint_fix, import_note, vault_clone (not dry_run), "
-                "reindex(mode=rebuild or force), git_sync(run|pull|rebase)."
+                "reindex(rebuild or force), git_sync(run|pull|rebase|heal)."
             ),
         ),
     ] = False,

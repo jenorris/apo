@@ -294,6 +294,12 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   commits engine staging files; if writes do not finish within
   `APO_SYNC_LOCK_WAIT_S` (30 s) it returns `error: "busy"` (not a block) and
   retries. `pull` is now `git fetch` then `git merge --ff-only @{u}`.
+- **Git sync rebases after a lost push race and probes blocked vaults.** Both
+  are on by default. The first start after upgrading probes any vault that is
+  already `blocked`: it commits pending notes, fetches, rebases or
+  fast-forwards, and pushes. To keep the old behaviour, set
+  `sync.self_heal: false` in the vault's git contract. `doctor` now exits 1
+  while a vault is blocked ([docs/contracts/git.md](docs/contracts/git.md#self-heal)).
 - **Vault-scoped tokens** (`apo_vaults` claim) can call `move_note` and
   `delete_note`; `src`, `dst` and `path` prefixes are checked against the token's
   vaults. 0.45 scoped clients moved notes with the `place` op, which D3 removed.

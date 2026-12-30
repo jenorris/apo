@@ -34,7 +34,7 @@ class GitExtension(Extension):
         from apo_engine.ext.git.git_sync import VaultSyncController
 
         root = binding.root  # the watcher keys apo_writes on the same unresolved root
-        ctl = VaultSyncController(root, verbose=verbose)
+        ctl = VaultSyncController(root, verbose=verbose, label=binding.name)
         with self._lock:
             self._controllers[str(root)] = ctl
         return [(watch_health.GIT_SYNC, lambda *, index_busy: ctl.tick(index_busy=index_busy))]
