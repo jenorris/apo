@@ -1,0 +1,62 @@
+{
+ "date": "2026-12-16",
+ "label": "threads-llm-stop-ab-stop-tip-sample",
+ "desc_variant": "stop",
+ "scale": 0,
+ "enforced": false,
+ "models": [
+  "threads-llm"
+ ],
+ "suites": [
+  "family"
+ ],
+ "repeat": 1,
+ "results": {
+  "threads-llm": {
+   "family": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.6667,
+      "need": ">= 95%",
+      "ok": false,
+      "detail": "2/3, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 32,
+      "need": "<= 27",
+      "ok": false,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": null,
+      "need": "writes ran",
+      "ok": false,
+      "detail": "no write results"
+     }
+    },
+    "tasks": {
+     "f_snow_cause": 1.0,
+     "f_maple": 0.0,
+     "f_pending": 1.0
+    },
+    "reads": {
+     "rows": 3,
+     "runs": 3,
+     "passed": 2,
+     "crashes": 0,
+     "calls_p50": 19,
+     "calls_p90": 32,
+     "dup_runs": 2,
+     "dup_total": 3,
+     "tokens_mean": 84319.66666666667
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": [
+  "threads-llm/family/reads_pass: 66.7% (need >= 95%)",
+  "threads-llm/family/calls_p90: 32 (need <= 27)",
+  "threads-llm/family/writes_pass: n/a (need writes ran)"
+ ]
+}

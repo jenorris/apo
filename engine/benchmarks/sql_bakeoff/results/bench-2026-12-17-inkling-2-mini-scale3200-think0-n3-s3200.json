@@ -1,0 +1,60 @@
+{
+ "date": "2026-12-17",
+ "label": "inkling-2-mini-scale3200-think0-n3-s3200",
+ "desc_variant": "full",
+ "scale": 3200,
+ "enforced": false,
+ "models": [
+  "inkling-2-mini"
+ ],
+ "suites": [
+  "hard"
+ ],
+ "repeat": 3,
+ "results": {
+  "inkling-2-mini": {
+   "hard": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.8333,
+      "need": ">= 95%",
+      "ok": false,
+      "detail": "5/6, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 5,
+      "need": "<= 29",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": null,
+      "need": "writes ran",
+      "ok": false,
+      "detail": "no write results"
+     }
+    },
+    "tasks": {
+     "h1_stone_count": 0.6667,
+     "h_abstain_session": 1.0
+    },
+    "reads": {
+     "rows": 6,
+     "runs": 6,
+     "passed": 5,
+     "crashes": 0,
+     "calls_p50": 3,
+     "calls_p90": 5,
+     "dup_runs": 0,
+     "dup_total": 6,
+     "tokens_mean": 17426.166666666668
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": [
+  "inkling-2-mini/hard/reads_pass: 83.3% (need >= 95%)",
+  "inkling-2-mini/hard/writes_pass: n/a (need writes ran)"
+ ]
+}

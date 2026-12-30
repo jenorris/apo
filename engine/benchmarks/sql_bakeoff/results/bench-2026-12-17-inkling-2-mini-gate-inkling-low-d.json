@@ -1,0 +1,88 @@
+{
+ "date": "2026-12-17",
+ "label": "inkling-2-mini-gate-inkling-low-d",
+ "desc_variant": "full",
+ "scale": 0,
+ "enforced": true,
+ "models": [
+  "inkling-2-mini"
+ ],
+ "suites": [
+  "history",
+  "multi"
+ ],
+ "repeat": 4,
+ "results": {
+  "inkling-2-mini": {
+   "history": {
+    "gates": {
+     "reads_pass": {
+      "value": 1.0,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "20/20, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 6,
+      "need": "<= 9",
+      "ok": true,
+      "detail": ""
+     }
+    },
+    "tasks": {
+     "h_two_authors": 1.0,
+     "h_aria_before": 1.0,
+     "h_itinerary": 1.0,
+     "h_cause_all": 1.0,
+     "h_cause_reverse": 1.0
+    },
+    "reads": {
+     "rows": 20,
+     "runs": 20,
+     "passed": 20,
+     "crashes": 0,
+     "calls_p50": 2,
+     "calls_p90": 6,
+     "dup_runs": 0,
+     "dup_total": 20,
+     "tokens_mean": 11025.75
+    },
+    "writes": null
+   },
+   "multi": {
+    "gates": {
+     "reads_pass": {
+      "value": 1.0,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "12/12, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 7,
+      "need": "<= 9",
+      "ok": true,
+      "detail": ""
+     }
+    },
+    "tasks": {
+     "m_lantern_level": 1.0,
+     "m_route_days": 1.0,
+     "m_spy_place": 1.0
+    },
+    "reads": {
+     "rows": 12,
+     "runs": 12,
+     "passed": 12,
+     "crashes": 0,
+     "calls_p50": 5,
+     "calls_p90": 7,
+     "dup_runs": 0,
+     "dup_total": 12,
+     "tokens_mean": 20381.5
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": []
+}

@@ -1,0 +1,52 @@
+{
+ "date": "2026-12-16",
+ "label": "threads-llm-gate-final-multi",
+ "desc_variant": "full",
+ "scale": 0,
+ "enforced": true,
+ "models": [
+  "threads-llm"
+ ],
+ "suites": [
+  "multi"
+ ],
+ "repeat": 4,
+ "results": {
+  "threads-llm": {
+   "multi": {
+    "gates": {
+     "reads_pass": {
+      "value": 1.0,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "12/12, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 11,
+      "need": "first run: baseline set",
+      "ok": true,
+      "detail": ""
+     }
+    },
+    "tasks": {
+     "m_spy_place": 1.0,
+     "m_lantern_level": 1.0,
+     "m_route_days": 1.0
+    },
+    "reads": {
+     "rows": 12,
+     "runs": 12,
+     "passed": 12,
+     "crashes": 0,
+     "calls_p50": 7,
+     "calls_p90": 11,
+     "dup_runs": 5,
+     "dup_total": 12,
+     "tokens_mean": 26142.833333333332
+    },
+    "writes": null
+   }
+  }
+ },
+ "gates_failed": []
+}
