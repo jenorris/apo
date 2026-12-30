@@ -4,6 +4,37 @@ All notable changes to Apo (`jenorris/apo`) are documented here. Semver tags sta
 
 ## [Unreleased]
 
+## [0.45.3] — 2026-12-30
+
+Git sync recovers by itself. The first start after upgrading probes any vault
+that is already `blocked`: it commits pending notes, fetches, rebases or
+fast-forwards, and pushes. Set `sync.self_heal: false` in a vault's git contract
+to keep the old behaviour. Restart the watcher and the MCP server together:
+the note-lock files changed. No reindex.
+
+### Fixed
+
+- **Git sync recovers from a lost push race and from a block.** When another
+  clone pushed first, the vault went to `blocked` and stopped committing,
+  pulling and pushing until someone ran `clear_block`, even after the
+  repository was fixed by hand. Sync now fetches, rebases its commits onto the
+  branch's upstream and pushes again, and the watcher probes a blocked vault at
+  120s × 2^n (capped at an hour). Conflicts, refused pushes and auth failures
+  stay blocked, without repeating the block hook.
+- **Git sync waits for note writes before it commits or rebases.** Commit,
+  rebase and self-heal hold every note lock, so a rebase cannot drop a note an
+  agent is saving. After `APO_SYNC_LOCK_WAIT_S` (30 s) sync reports `busy` and
+  retries. There are 64 lock files instead of 256, to stay under launchd's
+  open-file limit.
+
+### Added
+
+- `git_sync action=heal` probes a blocked vault now (needs `confirm`).
+- `index_health` and `doctor` flag `git_sync_blocked`, and `git_sync_offline`
+  after 24 hours offline. `doctor` exits 1 on either.
+- `git_sync action=status` reports `blocked` and `self_heal`; git-sync log lines
+  name their vault.
+
 ## [0.45.2] — 2026-12-21
 
 Forward compatibility with 1.0, plus multi-vault links. Callers can now use the
