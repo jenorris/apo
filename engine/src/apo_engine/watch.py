@@ -541,7 +541,7 @@ def _watch_one(
     debouncer = PathDebouncer(debounce_s)
     index_retry = IndexRetry(debouncer, label=label)
     event_queue: queue.Queue[str] = queue.Queue()
-    sync_ctl = git_sync.VaultSyncController(root, verbose=verbose)
+    sync_ctl = git_sync.VaultSyncController(root, verbose=verbose, label=label)
     hook_health = watch_health.HookHealthTracker(root)
     hooks = watch_hooks.WatchHooks(hook_health, verbose=verbose)
 

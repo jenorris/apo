@@ -1466,6 +1466,10 @@ def index_health() -> dict[str, Any]:
     if duplicate_chunks > 0:
         flags.append("duplicate_chunks")
     flags.extend(watch_health.hook_health_flags(hooks))
+    # A blocked git sync looks healthy above: its hook keeps ticking.
+    from . import git_heal
+
+    flags.extend(git_heal.health_flags(vaults.notes_root()))
 
     return {
         "index": str(idx_path),

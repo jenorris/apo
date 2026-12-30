@@ -683,7 +683,7 @@ class GitSyncOfflineTest(_VaultRepoCase):
         self.assertEqual(st["state"], "blocked")
         self.assertEqual(st["error"], err)
 
-    def test_non_ff_divergence_still_blocks(self):
+    def test_push_race_with_conflict_still_blocks(self):
         clone = self.tmp / "other"
         _git(self.tmp, "clone", str(self.bare), str(clone))
         _git(clone, "config", "user.email", "test@example.com")
@@ -695,7 +695,7 @@ class GitSyncOfflineTest(_VaultRepoCase):
         (self.vault / "note.md").write_text("# local\n", encoding="utf-8")
         out = git_sync.commit_and_push(self.vault)
         self.assertFalse(out["ok"], msg=out)
-        self.assertEqual(out["error"], "push_failed")
+        self.assertEqual(out["error"], "rebase_conflict")
         self.assertEqual(git_sync.read_status(self.vault)["state"], "blocked")
 
     def test_network_timeout_goes_offline(self):
