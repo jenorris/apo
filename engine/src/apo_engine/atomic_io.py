@@ -106,7 +106,11 @@ def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> N
 # one file on a case/normalization-insensitive filesystem share a lock. Two
 # different notes can share a stripe. That costs a little concurrency and never
 # correctness.
-_LOCK_STRIPES = 256
+#
+# ``all_notes_lock`` (every git-sync step) and a large ``edit_notes`` batch hold
+# one descriptor per stripe, so the count must stay far below the default soft
+# limit of 256 open files that launchd and many shells give a process.
+_LOCK_STRIPES = 64
 _held = threading.local()
 
 
@@ -118,6 +122,14 @@ def _stripe_for(path: Path) -> int:
 
 class NoteLockTimeout(TimeoutError):
     """A bounded wait for note locks ran out; nothing was locked or written."""
+
+
+class NoteLockUnavailable(NoteLockTimeout):
+    """A lock file could not be opened (too many open files, unwritable runtime dir).
+
+    Nothing was locked or written. A subclass of :class:`NoteLockTimeout`, so callers
+    that skip or retry on a busy note (git sync, bulk fixes) treat it the same way.
+    """
 
 
 def _env_seconds(name: str, default: float) -> float:
@@ -183,12 +195,15 @@ def _stripes_lock(stripes: list[int], *, timeout: float | None) -> Iterator[None
                 held[stripe] += 1
                 opened.append((stripe, -1))
                 continue
-            lock_dir.mkdir(parents=True, exist_ok=True)
-            fd = os.open(
-                lock_dir / f"{stripe:02x}.lock",
-                os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0),
-                0o600,
-            )
+            try:
+                lock_dir.mkdir(parents=True, exist_ok=True)
+                fd = os.open(
+                    lock_dir / f"{stripe:02x}.lock",
+                    os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0),
+                    0o600,
+                )
+            except OSError as e:
+                raise NoteLockUnavailable(f"cannot open a note lock in {lock_dir}: {e}") from e
             try:
                 if deadline is None:
                     fcntl.flock(fd, fcntl.LOCK_EX)

@@ -10,11 +10,13 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from apo_engine import core, okf as apo_okf, vaults
+from apo_engine import core, refusal_hints, vaults
+from apo_engine import concepts
+from apo_engine import extensions as apo_extensions
 from apo_engine.agent_args import resolve_body_text
 from apo_engine import atomic_io
 from apo_engine.atomic_io import note_write_lock
-from apo_engine.history_stamp import stamp_after_write
+from apo_engine.note_history import stamp_after_write
 from apo_engine.chunk_anchor import materialize_ops_chunk_hashes, resolve_chunk_anchor
 from apo_engine.json_patch import apply_json_patch
 from apo_engine.markdown_patch import (
@@ -150,8 +152,8 @@ def _blind_overwrite_refusal(
         path=path,
         error="overwrite_unconfirmed",
         message=(
-            "the note exists: pass expected_modified (below, or from read_note), overwrite=true to "
-            "replace it on purpose, or use patch_note/append_note for part of it"
+            "the note exists: to replace it whole, pass if_match=<etag from read_note>; to change part "
+            "of it, use edit_note (apo-local write: --expected-modified or --overwrite)"
         ),
         actual_modified=_mtime(full),
     )
@@ -254,10 +256,9 @@ def write_note(
     except OpsError as e:
         return _err(path=path, error=e.code, message=e.message)
 
-    if is_mmd_note(path) or (is_markdown_note(path) and "```mermaid" in content):
-        from apo_engine.mermaid_validate import should_block_write
-
-        block, mflaws = should_block_write(content, path)
+    mermaid = apo_extensions.service("mermaid")
+    if mermaid is not None and (is_mmd_note(path) or (is_markdown_note(path) and "```mermaid" in content)):
+        block, mflaws = mermaid.should_block_write(content, path)
         if block:
             return _err(
                 path=path,
@@ -350,12 +351,12 @@ def write_note(
 
         okf_meta: dict[str, Any] = {}
         if is_markdown_note(path):
-            from .note_lint import apply_invalid_yaml_fix
+            from .frontmatter_repair import apply_invalid_yaml_fix
 
             # Quote ': ' values before OKF parses the fence, as the no-contract path does.
             content = apply_invalid_yaml_fix(content)
         try:
-            okf = apo_okf.process_concept(vault_root=root, rel_path=path, content=content)
+            okf = concepts.process_concept(vault_root=root, rel_path=path, content=content)
             okf_meta = okf.as_response_fields()
             if not okf.ok:
                 return _err(
@@ -435,7 +436,7 @@ def append_note(
     vault: str = "",
     ref: str = "",
 ) -> dict[str, Any]:
-    bad = _reject_if_ref(ref, tool="append_note")
+    bad = _reject_if_ref(ref, tool="append")
     if bad:
         return bad
     body, alias_key, body_err = resolve_body_text(
@@ -484,7 +485,7 @@ def append_note(
     elif not path:
         return _err(
             error="bad_request",
-            message="append_note requires path= or chunk_hash=",
+            message="append requires path= or chunk_hash=",
         )
 
     try:
@@ -505,23 +506,23 @@ def append_note(
             path=path,
             error="unsupported_format",
             message=(
-                "append_note is Markdown-only; YAML catalog notes use "
-                "write_note / patch_note(set_field|delete_field)"
+                "append is Markdown-only; change a YAML catalog note's fields with "
+                "edit_note(frontmatter_patch=), or replace it with write_note"
             ),
         )
     if is_mmd_note(path):
         return _err(
             path=path,
             error="unsupported_format",
-            message="append_note is Markdown-only; .mmd diagrams use write_note / patch_note(replace_text)",
+            message="append is Markdown-only; change a .mmd diagram with edit_note(edits=[{old,new}]) or write_note",
         )
     if is_json_catalog(path):
         return _err(
             path=path,
             error="unsupported_format",
             message=(
-                "append_note is Markdown-only; JSON catalogs use "
-                "write_note / patch_note(set_field|delete_field)"
+                "append is Markdown-only; change a JSON catalog's fields with "
+                "edit_note(frontmatter_patch=), or replace it with write_note"
             ),
         )
 
@@ -588,7 +589,9 @@ def append_note(
                     anchor_label = words_match
                     detail = f"{detail} (heading {resolved_heading!r} matched {words_match!r} by its words)"
             else:
-                merged, detail = apply_append(lines, text, heading=None, position="end")
+                if position == "start":
+                    anchor_label = "document start"
+                merged, detail = apply_append(lines, text, heading=None, position=position)
         except PatchError as e:
             return _err(path=path, error=e.code, message=e.message, suggestions=e.suggestions)
 
@@ -645,7 +648,7 @@ def append_note(
             out = _attach_tip(out, tip)
         if alias_key:
             out = _attach_tip(
-                out, f"append_note: used {alias_key}= alias; prefer text="
+                out, f"append: used {alias_key}= alias; prefer text="
             )
         return out
 
@@ -881,9 +884,11 @@ def _apply_replace_table(
 
     merge = op.get("merge") or merge_default_of(rule) or "replace"
     if merge == "replace":
-        table.headers[:] = headers_in
-        table.rows[:] = tm.dicts_to_rows(headers_in, records)
-        table.alignments[:] = []
+        # No rows name no columns: the table keeps its header and becomes empty.
+        if headers_in and headers_in != table.headers:
+            table.headers[:] = headers_in
+            table.alignments[:] = []
+        table.rows[:] = tm.dicts_to_rows(table.headers, records)
         return
 
     allow_new = op.get("allow_new_columns")
@@ -1130,7 +1135,7 @@ def patch_note(
     vault: str = "",
     ref: str = "",
 ) -> dict[str, Any]:
-    bad = _reject_if_ref(ref, tool="patch_note")
+    bad = _reject_if_ref(ref, tool="patch")
     if bad:
         return bad
 
@@ -1157,7 +1162,8 @@ def patch_note(
 
     with note_write_lock(full):
         if not full.exists():
-            return _err(path=path, error="not_found", message="note not found")
+            return _err(path=path, error="not_found", message="note not found",
+                        **refusal_hints.missing_note(path, b.name))
 
         content = full.read_text(encoding="utf-8")
         try:
@@ -1207,8 +1213,8 @@ def patch_note(
 
         if not catalog:
             from .list_items import ListItemError
-            from .note_lint import apply_invalid_yaml_fix
-            from .type_profiles import prepare_ops
+            from .frontmatter_repair import apply_invalid_yaml_fix
+            from .concepts import prepare_ops
 
             # Frontmatter that only fails because a plain value holds ': ' is quoted
             # first, so field ops on such a note work (the write-time fix comes too late).
@@ -1285,7 +1291,7 @@ def patch_note(
                 return io_err
             ops_guard._enqueue_index(b, full)
         else:
-            okf = apo_okf.process_concept(
+            okf = concepts.process_concept(
                 vault_root=root,
                 rel_path=path,
                 content=result.content,
@@ -1385,7 +1391,7 @@ def _place_removed(**kw: Any) -> dict[str, Any]:
     return _err(
         error="place_removed",
         message=(
-            "patch_note has no place op: move_note(src, dst) moves a note within its vault; "
+            "there is no place op: move_note(src, dst) moves a note within its vault; "
             "apo_admin invoke import_note copies one in from the host or another vault"
         ),
         **kw,
@@ -1468,9 +1474,8 @@ def patch_entry(
     return _err(
         error="bad_request",
         message=(
-            "provide path+ops for one note (MCP patch_note); "
-            "items=[{path, ops, expected_modified?}] batch mode is "
-            "not exposed via MCP — use apo-local patch --items @file.json instead"
+            "provide path+ops for one note, or items=[{path, ops, expected_modified?}] "
+            "for a batch (apo-local patch --items @file.json; on MCP, edit_notes)"
         ),
     )
 

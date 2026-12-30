@@ -8,12 +8,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+from apo_engine import extensions as apo_extensions
 from apo_engine import (
     config,
     core,
     deferred as index_deferred,
-    git_catalog,
-    git_sync,
     vaults,
 )
 from apo_engine.ops_common import _binding, _err, _sqlite_index_err, OpsError
@@ -341,13 +340,14 @@ def git_sync_op(
     message: str = "",
     vault: str = "",
 ) -> dict[str, Any]:
-    """Git contract sync: status | run | pull | rebase | clear_block.
+    """Git contract sync: status | run | pull | rebase | clear_block | heal.
 
     ``run`` commits all dirty paths except ``never_commit`` / gitignore, then pushes.
     Auto path uses path-aware template message; pass ``message`` to override subject
     (tool-triggered). A Paths body trailer is always attached. ``rebase`` recovers
     from a diverged remote (fetch + rebase local commits, push if configured) when
-    ``pull`` (ff-only) has blocked.
+    ``pull`` (ff-only) has blocked. ``heal`` runs the watcher's self-heal probe
+    now: commit pending writes, fetch, fast-forward or rebase, push, unblock.
     """
     try:
         b = _binding(vault, write=True)
@@ -356,13 +356,16 @@ def git_sync_op(
         return _err(error=e.code, message=e.message)
 
     act = (action or "status").strip().lower()
-    if act not in ("status", "run", "pull", "rebase", "clear_block"):
+    if act not in ("status", "run", "pull", "rebase", "clear_block", "heal"):
         return _err(
             error="bad_request",
-            message="action must be status|run|pull|rebase|clear_block",
+            message="action must be status|run|pull|rebase|clear_block|heal",
             vault=b.name,
         )
-    out = git_sync.run_action(
+    git = apo_extensions.service("git")
+    if git is None:
+        return apo_extensions.disabled("admin", "git_sync")
+    out = git.run_action(
         root,
         act,  # type: ignore[arg-type]
         message=(message or "").strip() or None,
@@ -379,9 +382,12 @@ def list_refs_op(*, vault: str = "", kind: str = "heads") -> dict[str, Any]:
     except OpsError as e:
         return _err(error=e.code, message=e.message)
     k = (kind or "heads").strip().lower()
+    git = apo_extensions.service("git")
+    if git is None:
+        return apo_extensions.disabled("admin", "list_refs")
     try:
-        refs = git_catalog.list_refs(root, kind=k)
-    except git_catalog.GitCatalogError as e:
+        refs = git.list_refs(root, kind=k)
+    except git.GitCatalogError as e:
         return _err(error=e.code, message=e.message, vault=b.name, root=str(root))
     return {
         "ok": True,

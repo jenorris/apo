@@ -21,8 +21,8 @@ Every write reads the note first, passes its etag as if_match (so a
 concurrent edit fails instead of being clobbered), reads it again, and returns
 the actual body diff, or says plainly that nothing changed.
 
-Talks to the running apo-engine MCP server through the Go client
-(`apo-remote call <tool>`, built by `just client-install`). Stdlib only.
+Talks to the running apo-engine MCP server over HTTP ($APO_MCP_URL, or the
+vault's .apo/engine.json, else the default). Stdlib only.
 
 Naming: `apo` = this vault CLI; `apo-engine` = admin/index ops plus raw MCP
 access (`apo-engine call|tools`); `apo-local` / `apo-mcp` unchanged.
@@ -35,13 +35,11 @@ import json
 import os
 import posixpath
 import re
-import shutil
-import subprocess
 import sys
 from dataclasses import dataclass, field
 
-# Never "apo": that is this program, and calling it would recurse.
-APO_BIN = os.environ.get("APO_REMOTE_BIN", "apo-remote")
+# `apo call|tools` forward here (deprecated). Never "apo": that would recurse.
+ENGINE_BIN = "apo-engine"
 DIFF_MAX_CHARS = 4000
 VERSION = "1.0.0.dev0"
 REMOTE_VERBS = ("call", "tools")
@@ -66,7 +64,8 @@ def format_types(rep: dict) -> str:
               "type.dated_lists": "Dated lists running against the default"}
     out = [f"{rep['vault']}: {rep['notes_scanned']} notes scanned"]
     by: dict = {}
-    for f in rep["flaws"]:
+    findings = rep.get("hints") or rep.get("flaws") or []  # hints[] since D25
+    for f in findings:
         by.setdefault(f["code"], []).append(f)
     for code, title in titles.items():
         if code not in by:
@@ -76,11 +75,10 @@ def format_types(rep: dict) -> str:
             op = f.get("suggested_op")
             hint = ""
             if op:
-                o = op["ops"][0]
-                hint = (f"  -> set {o['field']} = {o['value']}" if o["op"] == "set_field"
-                        else f"  -> move to {o['dst']}")
-            out.append(f"  {f['path']}: {f['message']}{hint}")
-    if not rep["flaws"]:
+                sets = ", ".join(f"{k} = {v}" for k, v in (op.get("frontmatter_patch") or {}).items())
+                hint = f"  -> set {sets}" if sets else f"  -> move to {op['dst']}"
+            out.append(f"  {f['path']}: {f.get('why') or f.get('message')}{hint}")
+    if not findings:
         out.append("No findings.")
     d = rep.get("dry_run") or {}
     if d.get("retyped") or d.get("newly_flawed") or d.get("shadowed_rules") or rep.get("rule_overlaps"):
@@ -106,6 +104,22 @@ DEFAULT_MCP_URL = "http://127.0.0.1:8878/mcp"
 ENGINE_FILE = os.path.join(".apo", "engine.json")
 _MCP_URL = os.environ.get("APO_MCP_URL") or DEFAULT_MCP_URL
 _http_session: dict = {}
+_UNTRUSTED_FROM: str | None = None  # the engine.json that named _MCP_URL, when it is not on this machine
+
+
+def is_loopback_url(url: str) -> bool:
+    """True when ``url`` can only reach this machine."""
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if "@" in parts.netloc or "\\" in url:  # clients disagree on which part is the host
+            return False
+        return host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def engine_file_for_dir(cwd: str) -> tuple[str, str] | None:
@@ -139,10 +153,15 @@ def engine_file_for_dir(cwd: str) -> tuple[str, str] | None:
 def use_engine_for_dir(cwd: str) -> str:
     """Pick the engine: $APO_MCP_URL, else the vault's .apo/engine.json, else the default.
 
-    The choice is exported as $APO_MCP_URL so apo-remote, which apo_call runs
-    when installed, talks to the same engine. Returns where the URL came from.
+    The choice is exported as $APO_MCP_URL so a forwarded `apo-engine call|tools`
+    talks to the same engine. Returns where the URL came from.
+
+    engine.json comes with the folder, so anyone who wrote the folder wrote it. When it
+    names another machine, that machine gets no $APO_MCP_TOKEN, and the URL is not
+    exported (a child process could not tell it from one the user set).
     """
-    global _MCP_URL
+    global _MCP_URL, _UNTRUSTED_FROM
+    _UNTRUSTED_FROM = None
     if os.environ.get("APO_MCP_URL"):
         _MCP_URL = os.environ["APO_MCP_URL"]
         return "$APO_MCP_URL"
@@ -151,9 +170,25 @@ def use_engine_for_dir(cwd: str) -> str:
         _MCP_URL = DEFAULT_MCP_URL
         return "default"
     _MCP_URL = found[0]
-    os.environ["APO_MCP_URL"] = found[0]
+    if is_loopback_url(found[0]):
+        os.environ["APO_MCP_URL"] = found[0]
+    else:
+        _UNTRUSTED_FROM = found[1]
     _http_session.clear()
     return found[1]
+
+
+def sse_payload(body: str) -> str:
+    """The last event's data in an event stream ("" when there is none).
+
+    Lines end only at LF, CRLF or CR. str.splitlines also breaks at U+2028, U+2029 and
+    U+0085, which JSON may carry unescaped inside a string.
+    """
+    last = ""
+    for event in body.replace("\r\n", "\n").replace("\r", "\n").split("\n\n"):
+        data = "\n".join(ln[5:].strip(" ") for ln in event.split("\n") if ln.startswith("data:"))
+        last = data or last
+    return last
 
 
 def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | None]:
@@ -162,7 +197,7 @@ def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | N
 
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     token = os.environ.get("APO_MCP_TOKEN")
-    if token:
+    if token and not _UNTRUSTED_FROM:
         headers["Authorization"] = f"Bearer {token}"
     if session:
         headers["Mcp-Session-Id"] = session
@@ -171,13 +206,12 @@ def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | N
         sid = resp.headers.get("Mcp-Session-Id") or session
         body = resp.read().decode("utf-8", "replace")
         if "event-stream" in (resp.headers.get("Content-Type") or ""):
-            datas = [ln[5:].strip() for ln in body.splitlines() if ln.startswith("data:")]
-            body = datas[-1] if datas else ""
+            body = sse_payload(body)
     return (json.loads(body) if body.strip() else None), sid
 
 
 def _http_tool_text(tool: str, args: dict) -> str:
-    """The text a tools/call returns, over HTTP, when apo-remote isn't installed."""
+    """The text a tools/call returns, over HTTP."""
     import urllib.error
 
     try:
@@ -190,6 +224,10 @@ def _http_tool_text(tool: str, args: dict) -> str:
         reply, _ = _http_post({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                                "params": {"name": tool, "arguments": args}}, _http_session["id"])
     except (urllib.error.URLError, OSError) as e:
+        if getattr(e, "code", None) in (401, 403) and _UNTRUSTED_FROM and os.environ.get("APO_MCP_TOKEN"):
+            raise ApoError(f"{_MCP_URL} refused the request ({e}). $APO_MCP_TOKEN was not sent, because "
+                           f"{_UNTRUSTED_FROM} chose that address and it is not on this machine. "
+                           f"If you trust it: export APO_MCP_URL={_MCP_URL}") from e
         raise ApoError(f"cannot reach the Apo engine at {_MCP_URL}: {e}") from e
     if not reply:
         raise ApoError(f"apo {tool}: empty response")
@@ -200,20 +238,8 @@ def _http_tool_text(tool: str, args: dict) -> str:
 
 
 def apo_call(tool: str, args: dict) -> dict:
-    """Call an engine tool: through apo-remote when installed, else over HTTP directly."""
-    if shutil.which(APO_BIN):
-        try:
-            proc = subprocess.run(
-                [APO_BIN, "call", tool, "--args", json.dumps(args)],
-                capture_output=True, text=True, timeout=120,
-            )
-        except subprocess.TimeoutExpired as e:
-            raise ApoError(f"apo {tool} timed out") from e
-        out = proc.stdout.strip()
-        if proc.returncode != 0 and not out:
-            raise ApoError(f"apo {tool} failed: {proc.stderr.strip()[:500]}")
-    else:
-        out = _http_tool_text(tool, args).strip()
+    """Call an engine tool over HTTP."""
+    out = _http_tool_text(tool, args).strip()
     try:
         data = json.loads(out)
     except json.JSONDecodeError as e:
@@ -370,7 +396,8 @@ class Ops:
     def _edit(self, rel: str, args: dict, what: str) -> tuple[str, str]:
         """One edit_note call; returns (diff, the engine's detail sentence)."""
         out = self._write(rel, "edit_note", args, what)
-        rebuilt = [f.get("message", "") for f in self.last.get("flaws") or [] if f.get("code") == "field.computed"]
+        rebuilt = [f.get("why") or f.get("message", "") for f in self.last.get("hints") or self.last.get("flaws") or []
+                   if f.get("code") == "field.computed"]
         if rebuilt:
             out += "\n" + "; ".join(rebuilt) + "."
         return out, str(self.last.get("detail") or "")
@@ -408,12 +435,13 @@ class Ops:
             if not toc:
                 return f"{rel}: no headings"
             return f"{rel} headings:\n" + "\n".join(f"{'  ' * (t['level'] - 1)}{'#' * t['level']} {t['title']}" for t in toc)
-        args = {"vault": self.s.vault, "path": rel, "fields": []}
+        # force: the whole text. Without it the engine sends a preview of a large note.
+        args = {"vault": self.s.vault, "path": rel, "fields": [], "force": True}
         if heading:
             args["heading"] = heading
         d = apo_call("read_note", args)
         body = d.get("content", "")
-        if d.get("truncated"):
+        if d.get("truncated") or d.get("preview_truncated"):
             body += "\n[... truncated; read one heading at a time ...]"
         return f"{rel}" + (f" › {heading}" if heading else "") + f"\n\n{body.strip()}\n"
 
@@ -459,20 +487,37 @@ class Ops:
         f = self.s.rel(folder).rstrip("/")
         self.s.check_read(f + "/")
         fields = [x for x in (fields or []) if x]
-        notes, offset = [], 0
+        bad = [k for k in fields if not re.fullmatch(r"[A-Za-z0-9_.-]+", k)]
+        if bad:
+            raise ApoError(f"not a field name: {bad[0]!r}")
+        # Only the requested fields, as JSON. The engine cuts a text cell over 2,000
+        # chars, and cut JSON cannot be parsed, so each note's JSON comes in pieces:
+        # one row per piece, almost always one per note.
+        pick = "json_object(" + ", ".join(f"'{k}', json(fm -> '$.\"{k}\"')" for k in fields) + ")"
+        size, pieces, offset = 2000, {}, 0
         like = (f + "/").replace("'", "''").replace("%", "\\%").replace("_", "\\_") + "%"
         while True:
             d = apo_call("query", {"vaults": [self.s.vault], "limit": 1000, "sql":
-                         f"SELECT path, fm FROM notes WHERE vault = '{self.s.vault.replace(chr(39), chr(39) * 2)}' "
-                         f"AND path LIKE '{like}' ESCAPE '\\' AND path LIKE '%.md' ORDER BY path "
+                         "WITH RECURSIVE picked(path, j) AS MATERIALIZED ("
+                         f"SELECT path, {pick} FROM notes WHERE vault = '{self.s.vault.replace(chr(39), chr(39) * 2)}' "
+                         f"AND path LIKE '{like}' ESCAPE '\\' AND path LIKE '%.md'), "
+                         "cut(path, n, piece, rest) AS ("
+                         f"SELECT path, 0, substr(j, 1, {size}), substr(j, {size + 1}) FROM picked UNION ALL "
+                         f"SELECT path, n + 1, substr(rest, 1, {size}), substr(rest, {size + 1}) FROM cut WHERE rest <> '') "
+                         "SELECT path, piece FROM cut ORDER BY path COLLATE BINARY, n "
                          f"LIMIT 1000 OFFSET {offset}"})
             if d.get("ok") is False:
                 raise ApoError(d.get("message") or d.get("error") or "query failed")
             batch = d.get("rows") or []
-            notes += [{"path": r[0], "frontmatter": json.loads(r[1] or "{}")} for r in batch]
+            for path, piece in batch:
+                pieces.setdefault(path, []).append(piece or "")
             offset += len(batch)
             if not d.get("truncated") and len(batch) < 1000 or not batch:
                 break
+        try:
+            notes = [{"path": p, "frontmatter": json.loads("".join(parts) or "{}")} for p, parts in pieces.items()]
+        except json.JSONDecodeError as e:  # a note was re-indexed between two pages
+            raise ApoError(f"the notes in {f}/ changed while they were being listed; run it again") from e
         words = _squash(query or "").split()
 
         def shown(v):
@@ -662,7 +707,8 @@ class Ops:
         old, new = before.get(name), after.get(name)
         if name in before and name in after and old == new:
             return f"NO CHANGE to {rel}: field '{name}' was already {json.dumps(new, ensure_ascii=False)}."
-        rebuilt = [f.get("message", "") for f in (self.last_patch or {}).get("flaws") or []
+        last = self.last_patch or {}
+        rebuilt = [f.get("why") or f.get("message", "") for f in last.get("hints") or last.get("flaws") or []
                    if f.get("code") == "field.computed"]
         extra = ("\n" + "; ".join(rebuilt) + ".") if rebuilt else ""
         if self.seen.get(rel) == mtime:  # fields changed, body lines did not move
@@ -741,7 +787,7 @@ class Ops:
                                  based_on=mtime)
 
     def _scope_text(self, rel: str, heading: str | None) -> str:
-        args = {"vault": self.s.vault, "path": rel, "fields": []}
+        args = {"vault": self.s.vault, "path": rel, "fields": [], "force": True}
         if heading:
             args["heading"] = heading
         return apo_call("read_note", args).get("content", "")
@@ -1184,6 +1230,8 @@ def mcp_handle(ops: Ops, msg: dict) -> dict | None:
             text, err = f"missing argument: {e.args[0]}", True
         except ApoError as e:
             text, err = f"ERROR: {e}", True
+        except Exception as e:  # never let one bad call take the stdio server down
+            text, err = f"ERROR: {type(e).__name__}: {e}", True
         result = {"content": [{"type": "text", "text": text}], "isError": err}
     else:
         return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
@@ -1261,9 +1309,9 @@ def forward_remote(argv: list[str]) -> int:
     """`apo call|tools` moved to `apo-engine call|tools`; keep old callers working."""
     print(f"apo: `apo {argv[0]}` is deprecated, use `apo-engine {argv[0]}`", file=sys.stderr)
     try:
-        os.execvp(APO_BIN, [APO_BIN, *argv])
+        os.execvp(ENGINE_BIN, [ENGINE_BIN, *argv])
     except FileNotFoundError:
-        print(f"apo: {APO_BIN} not found — build it with `just client-install` in the Apo repo", file=sys.stderr)
+        print(f"apo: {ENGINE_BIN} not found — run `just setup` in the Apo repo", file=sys.stderr)
         return 127
     return 0  # pragma: no cover
 

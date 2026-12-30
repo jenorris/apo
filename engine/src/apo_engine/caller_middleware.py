@@ -20,7 +20,7 @@ from typing import Any
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
-from apo_engine.history_stamp import stamp_context
+from apo_engine.note_history import stamp_context
 
 
 def caller_from_token(token: Any) -> str | None:

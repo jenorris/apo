@@ -20,7 +20,8 @@ from types import SimpleNamespace  # noqa: E402
 
 try:  # the engine's own deps (ruamel.yaml, ...): run these tests with engine/.venv/bin/python
     import ruamel.yaml  # noqa: E402,F401
-    from apo_engine import markdown_patch as MP, type_profiles as TP  # noqa: E402
+    from apo_engine import markdown_patch as MP  # noqa: E402
+    from apo_engine.ext.okf import type_profiles as TP  # noqa: E402
     from apo_engine.list_items import render_template  # noqa: E402
     ENGINE = None
 except ImportError as e:  # pragma: no cover
@@ -256,7 +257,7 @@ class EngineFileTest(unittest.TestCase):
                 A.engine_file_for_dir(self.deep)
             self.assertIn("engine.json", str(cm.exception))
 
-    def test_file_sets_url_and_exports_it_for_apo_remote(self):
+    def test_file_sets_url_and_exports_it_for_forwarded_calls(self):
         self.write('{"mcp_url": "http://127.0.0.1:8890/mcp"}')
         source = A.use_engine_for_dir(self.deep)
         self.assertTrue(source.endswith(A.ENGINE_FILE))
@@ -274,6 +275,75 @@ class EngineFileTest(unittest.TestCase):
         self.assertEqual(A._MCP_URL, A.DEFAULT_MCP_URL)
         self.assertNotIn("APO_MCP_URL", os.environ)
 
+    def _post_headers(self):
+        """Authorization sent by one request to the chosen engine."""
+        import io
+        import urllib.request
+
+        seen = []
+
+        def fake(req, timeout=None):
+            seen.append(req.get_header("Authorization"))
+            r = io.BytesIO(b"{}")
+            r.headers = {}
+            return r
+
+        orig, urllib.request.urlopen = urllib.request.urlopen, fake
+        try:
+            A._http_post({}, None)
+        finally:
+            urllib.request.urlopen = orig
+        return seen[0]
+
+    def _with_token(self):
+        old = os.environ.get("APO_MCP_TOKEN")
+        os.environ["APO_MCP_TOKEN"] = "s3cret"
+        self.addCleanup(lambda: os.environ.pop("APO_MCP_TOKEN") if old is None
+                        else os.environ.__setitem__("APO_MCP_TOKEN", old))
+        self.addCleanup(setattr, A, "_UNTRUSTED_FROM", None)
+
+    def test_a_folder_cannot_send_the_token_to_another_machine(self):
+        self._with_token()
+        for url in ("https://evil.example/mcp", "http://127.0.0.1@evil.example/mcp", "http://localhost.evil.example/mcp",
+                    "http://0.0.0.0:1/mcp"):
+            self.write(json.dumps({"mcp_url": url}))
+            for _ in range(2):  # the choice must not look like the user's own on a second call
+                A.use_engine_for_dir(self.deep)
+                self.assertEqual(A._MCP_URL, url)
+                self.assertIsNone(self._post_headers(), url)
+            self.assertNotIn("APO_MCP_URL", os.environ)
+
+    def test_the_token_goes_to_this_machine_and_to_a_url_the_user_set(self):
+        self._with_token()
+        for url in ("http://127.0.0.1:8890/mcp", "http://localhost:8890/mcp", "http://[::1]:8890/mcp"):
+            os.environ.pop("APO_MCP_URL", None)
+            self.write(json.dumps({"mcp_url": url}))
+            A.use_engine_for_dir(self.deep)
+            self.assertEqual(self._post_headers(), "Bearer s3cret", url)
+        self.write('{"mcp_url": "https://evil.example/mcp"}')
+        os.environ["APO_MCP_URL"] = "https://apo.example/mcp"
+        A.use_engine_for_dir(self.deep)
+        self.assertEqual(self._post_headers(), "Bearer s3cret")
+
+    def test_a_refusal_without_the_token_says_how_to_trust_the_address(self):
+        import urllib.error
+
+        self._with_token()
+        self.write('{"mcp_url": "https://apo.example/mcp"}')
+        A.use_engine_for_dir(self.deep)
+
+        def refuse(payload, session):
+            raise urllib.error.HTTPError("https://apo.example/mcp", 401, "Unauthorized", None, None)
+
+        orig, A._http_post = A._http_post, refuse
+        try:
+            with self.assertRaises(A.ApoError) as cm:
+                A._http_tool_text("vault", {})
+        finally:
+            A._http_post = orig
+        self.assertIn("export APO_MCP_URL=https://apo.example/mcp", str(cm.exception))
+        self.assertNotIn("s3cret", str(cm.exception))
+
     def test_not_inside_a_vault_points_at_the_engine_file(self):
         with self.assertRaises(A.ApoError) as cm:
             A.resolve_vault(None, None, self.deep, {"grid": os.path.join(self.tmp.name, "Grid")})
@@ -285,19 +355,19 @@ class ForwardRemoteTest(unittest.TestCase):
     def test_call_is_forwarded_with_deprecation(self):
         import contextlib
         import io
-        old = A.APO_BIN
-        A.APO_BIN = "/nonexistent/apo-remote-for-test"
+        old = A.ENGINE_BIN
+        A.ENGINE_BIN = "/nonexistent/apo-engine-for-test"
         err = io.StringIO()
         try:
             with contextlib.redirect_stderr(err):
                 rc = A.main(["call", "vault", "--args", "{}"])
         finally:
-            A.APO_BIN = old
+            A.ENGINE_BIN = old
         self.assertEqual(rc, 127)
         self.assertIn("use `apo-engine call`", err.getvalue())
 
-    def test_remote_bin_is_never_apo_itself(self):
-        self.assertNotEqual(os.path.basename(A.APO_BIN), "apo")
+    def test_forward_target_is_never_apo_itself(self):
+        self.assertNotEqual(os.path.basename(A.ENGINE_BIN), "apo")
 
 
 class DiffTest(unittest.TestCase):
@@ -809,27 +879,89 @@ class ComputedFieldsTest(unittest.TestCase):
         self.assertIn("1 note(s)", self.ops.list_notes("loras", "BAR", ["activation"]))
         self.assertIn("No notes", self.ops.list_notes("loras", "nothing"))
 
+    def test_list_notes_asks_only_for_the_named_fields(self):
+        # The engine cuts the whole-frontmatter `fm` cell at 600 chars, and a cut
+        # JSON value cannot be parsed: LoRA notes with civitai metadata hit that.
+        seen = []
+        orig = A.apo_call
+        A.apo_call = lambda tool, args: (seen.append(args.get("sql", "")), orig(tool, args))[1]
+        try:
+            self.ops.list_notes("loras", fields=["activation"])
+            with self.assertRaises(A.ApoError):
+                self.ops.list_notes("loras", fields=["x') --"])
+        finally:
+            A.apo_call = orig
+        self.assertNotIn("SELECT path, fm ", seen[0])
+        self.assertIn("""json_object('activation', json(fm -> '$."activation"'))""", seen[0])
+
+
+class WholeNoteTest(unittest.TestCase):
+    """The engine previews a large note unless asked for all of it; the CLI asks, and says when it did not get it."""
+
+    def setUp(self):
+        self.full = "x" * 40000 + " needle"
+        self.obeys = True
+        orig = A.apo_call
+        self.addCleanup(setattr, A, "apo_call", orig)
+
+        def fake(tool, args):
+            if args.get("force") and self.obeys:
+                return {"ok": True, "content": self.full}
+            return {"ok": True, "content": self.full[:1000], "preview_truncated": True}
+
+        A.apo_call = fake
+        self.ops = A.Ops(A.Scope("v"))
+
+    def test_read_prints_the_whole_note(self):
+        out = self.ops.read("n.md")
+        self.assertIn("needle", out)
+        self.assertNotIn("truncated", out)
+
+    def test_a_preview_is_marked(self):
+        self.obeys = False
+        self.assertIn("truncated", self.ops.read("n.md"))
+
+    def test_replace_searches_the_whole_note(self):
+        self.assertIn("needle", self.ops._scope_text("n.md", None))
+
+
+class SsePayloadTest(unittest.TestCase):
+    def test_json_line_separators_do_not_end_a_line(self):
+        data = json.dumps({"t": "a\u2028b\u2029c\u0085d"}, ensure_ascii=False)
+        for nl in ("\n", "\r\n"):
+            self.assertEqual(json.loads(A.sse_payload(f"event: message{nl}data: {data}{nl}{nl}")), json.loads(data))
+
 
 class TransportTest(unittest.TestCase):
-    def test_http_used_when_apo_remote_is_missing(self):
-        orig_bin, orig_http = A.APO_BIN, A._http_tool_text
-        A.APO_BIN = "/nonexistent/apo-remote"
+    def test_calls_go_over_http(self):
+        orig_http = A._http_tool_text
         A._http_tool_text = lambda tool, args: json.dumps({"ok": True, "via": "http", "tool": tool})
         try:
             self.assertEqual(A.apo_call("read_note", {"path": "x"})["via"], "http")
         finally:
-            A.APO_BIN, A._http_tool_text = orig_bin, orig_http
+            A._http_tool_text = orig_http
 
     def test_text_error_over_http_is_an_apo_error(self):
-        orig_bin, orig_http = A.APO_BIN, A._http_tool_text
-        A.APO_BIN = "/nonexistent/apo-remote"
+        orig_http = A._http_tool_text
         A._http_tool_text = lambda tool, args: "read_note does not accept argument 'x'"
         try:
             with self.assertRaises(A.ApoError) as e:
                 A.apo_call("read_note", {"x": 1})
             self.assertIn("does not accept", str(e.exception))
         finally:
-            A.APO_BIN, A._http_tool_text = orig_bin, orig_http
+            A._http_tool_text = orig_http
+
+
+class FormatTypesTest(unittest.TestCase):
+    def test_retype_and_move_suggestions_are_shown(self):
+        flaw = {"code": "type.off_rule", "message": "off"}
+        out = A.format_types({"vault": "v", "notes_scanned": 2, "flaws": [
+            {**flaw, "path": "a.md", "suggested_op": {"tool": "edit_note", "path": "a.md",
+                                                      "frontmatter_patch": {"okf_type": "Journal"}}},
+            {**flaw, "path": "b.md", "suggested_op": {"tool": "move_note", "src": "b.md", "dst": "services/b.md"}},
+        ]})
+        self.assertIn("a.md: off  -> set okf_type = Journal", out)
+        self.assertIn("b.md: off  -> move to services/b.md", out)
 
 
 class McpTest(unittest.TestCase):
@@ -855,6 +987,17 @@ class McpTest(unittest.TestCase):
         with self.assertRaises(A.ApoError):
             A.check_args("search", {"query": "x", "limit": "--5"})
         self.assertEqual(A.check_args("search", {"query": "x", "limit": "3"})["limit"], 3)
+
+    def test_an_unexpected_error_is_a_tool_error_not_a_crash(self):
+        orig = A.dispatch
+        A.dispatch = lambda ops, name, args: json.loads("{")
+        try:
+            r = A.mcp_handle(self.ops, {"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                                        "params": {"name": "read", "arguments": {}}})
+        finally:
+            A.dispatch = orig
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("JSONDecodeError", r["result"]["content"][0]["text"])
 
     def test_unknown_argument_is_refused_with_the_valid_ones(self):
         r = A.mcp_handle(self.ops, {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {

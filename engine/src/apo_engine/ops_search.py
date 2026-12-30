@@ -12,7 +12,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from apo_engine import config, core, git_catalog, search_contract, search_recency, vaults
+from apo_engine import config, core, search_contract, search_recency, vaults
+from apo_engine import extensions as apo_extensions
 from apo_engine.agent_args import project_frontmatter, resolve_top_k, resolve_where
 from apo_engine.mcp_backend import shape_search_hits
 from apo_engine.path_ref import (
@@ -134,8 +135,6 @@ def _search_one_vault(
     exclude: list[str] | None,
     hybrid: bool,
     stamp_vault: bool,
-    expand: bool = False,
-    intent: str = "",
     explain: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str], bool, list[str] | None]:
     """Run hybrid search in one vault. Returns (rows, warnings, reranked, default_exclude)."""
@@ -148,26 +147,15 @@ def _search_one_vault(
         query=query,
     )
     with vaults.bind(b):
-        if expand:
-            hits = core.search_expanded(
-                query,
-                intent=intent,
-                k=k,
-                folder=folder_clean,
-                snippet_chars=snippet_chars,
-                exclude=effective_exclude,
-                explain=explain,
-            )
-        else:
-            hits = core.search(
-                query,
-                k=k,
-                folder=folder_clean,
-                snippet_chars=snippet_chars,
-                exclude=effective_exclude,
-                hybrid=hybrid,
-                explain=explain,
-            )
+        hits = core.search(
+            query,
+            k=k,
+            folder=folder_clean,
+            snippet_chars=snippet_chars,
+            exclude=effective_exclude,
+            hybrid=hybrid,
+            explain=explain,
+        )
         layout = vaults.read_usage_layout(root)
         results = shape_search_hits(hits, layout=layout, explain=explain)
         rr = core.last_search_rerank()
@@ -278,9 +266,12 @@ def _search_at_ref(
         folder_clean=folder_clean,
         query=query,
     )
+    git = apo_extensions.service("git")
+    if git is None:
+        return apo_extensions.disabled("param", "ref")
     try:
         with vaults.bind(b):
-            resolved = git_catalog.ensure_catalog(root, ref)
+            resolved = git.ensure_catalog(root, ref)
             page, total = core.search_at_ref(
                 query,
                 resolved.tree_oid,
@@ -290,7 +281,7 @@ def _search_at_ref(
                 offset=offset,
                 snippet_chars=snippet_chars,
             )
-    except git_catalog.GitCatalogError as e:
+    except git.GitCatalogError as e:
         return _err(error=e.code, message=e.message)
     except Exception as e:
         return _err(error="git_error", message=str(e)[:400])
@@ -384,16 +375,9 @@ def search(
     limit: int | None = None,
     offset: int = 0,
     ref: str = "",
-    expand: bool = False,
-    intent: str = "",
     explain: bool = False,
 ) -> dict[str, Any]:
     ref_s = (ref or "").strip()
-    if ref_s and expand:
-        return _err(
-            error="bad_request",
-            message="search_notes ref= does not support expand= (git-tip search is FTS-only already)",
-        )
     if ref_s and vaults:
         return _err(
             error="bad_request",
@@ -421,9 +405,13 @@ def search(
         return _err(error="bad_request", message=err)
     if offset < 0:
         return _err(error="bad_request", message="offset must be >= 0")
-    # Over-fetch one past the page so has_more is exact without an extra count query;
-    # without a date in the query, k more so a newer dated section can move up.
-    fetch_k = k + offset + 1 + (0 if search_recency.query_names_date(query) else k)
+    # Over-fetch one past the page so has_more is exact without an extra count query.
+    # Without a date in the query, dated sections are reordered inside windows of two
+    # pages counted from the first hit: every page sees the same windows, so fetch to the
+    # end of the one the page ends in.
+    fetch_k, window = k + offset + 1, max(1, 2 * k)
+    if not search_recency.query_names_date(query):
+        fetch_k = ((offset + k) // window + 1) * window
     if folder.strip() and folders:
         return _err(
             error="bad_request",
@@ -468,8 +456,6 @@ def search(
                 exclude=exclude,
                 hybrid=hybrid,
                 stamp_vault=fanout_vaults or fanout_folders,
-                expand=expand,
-                intent=intent,
                 explain=explain,
             )
         except SystemExit as e:
@@ -514,7 +500,7 @@ def search(
     if total_attempts > 1:
         all_rows.sort(key=lambda r: float(r.get("score") or 0.0), reverse=True)
 
-    all_rows = search_recency.newest_dated_first(all_rows, query)
+    all_rows = search_recency.newest_dated_first(all_rows, query, window=window)
     # Page the fused/ranked rows: offset window + exact has_more from the over-fetch.
     has_more = len(all_rows) > offset + k
     all_rows = all_rows[offset : offset + k]
@@ -594,9 +580,12 @@ def filter_notes(
             return _err(error="bad_path", message=str(e))
 
     if ref_s:
+        git = apo_extensions.service("git")
+        if git is None:
+            return apo_extensions.disabled("param", "ref")
         try:
             with vaults.bind(b):
-                resolved = git_catalog.ensure_catalog(root, ref_s)
+                resolved = git.ensure_catalog(root, ref_s)
                 total, matches = core.filter_notes_at_ref(
                     where_obj,
                     resolved.tree_oid,
@@ -606,7 +595,7 @@ def filter_notes(
                     sort=sort,
                     order=order,
                 )
-        except git_catalog.GitCatalogError as e:
+        except git.GitCatalogError as e:
             return _err(error=e.code, message=e.message)
         except ValueError as e:
             return _err(error="bad_request", message=str(e))

@@ -243,11 +243,12 @@ def _markdown_chunk_rows(text: str, rel: str) -> list[tuple]:
                 )
             )
             ord_counter += 1
-    # Fenced ```mermaid blocks — parallel chunks (table analog).
-    from . import mermaid_markdown as mm
-    from . import mermaid_index as mi
+    # Fenced ```mermaid blocks — parallel chunks (table analog), when the
+    # Mermaid extension is loaded. Without it the fence is plain section text.
+    from . import extensions as apo_extensions
 
-    fences = mm.find_mermaid_fences(body_lines)
+    mermaid = apo_extensions.service("mermaid")
+    fences = mermaid.find_mermaid_fences(body_lines) if mermaid is not None else []
     for fence in fences:
         abs_start = body_line + fence.start_line + 1  # first content line (1-based)
         parent_breadcrumb = ""
@@ -263,7 +264,7 @@ def _markdown_chunk_rows(text: str, rel: str) -> list[tuple]:
             # "Title > Title > ..." (36% of work-vault table rows did this).
             parent_crumbs = parent_crumbs[1:]
         crumbs = [note_title] + parent_crumbs
-        mermaid_rows, ord_counter = mi.chunk_mermaid_rows(
+        mermaid_rows, ord_counter = mermaid.chunk_mermaid_rows(
             fence.text,
             rel,
             breadcrumb=crumbs,
@@ -279,9 +280,15 @@ def _markdown_chunk_rows(text: str, rel: str) -> list[tuple]:
 
 
 def _mmd_chunk_rows(text: str, rel: str, mtime: float | None = None) -> list[tuple]:
-    """Index rows for a standalone ``.mmd`` diagram file."""
-    from . import mermaid_index as mi
+    """Index rows for a standalone ``.mmd`` diagram file.
 
+    Without the Mermaid extension the file is indexed as plain text (no node rows).
+    """
+    from . import extensions as apo_extensions
+
+    mi = apo_extensions.service("mermaid")
+    if mi is None:
+        return _markdown_chunk_rows(text, rel)
     id_prefix = f"mmd:{rel}"
     model = config.MODEL_NAME
     fm = mi.merge_frontmatter_for_mmd(text, rel, mtime=mtime)

@@ -12,14 +12,12 @@ from datetime import datetime, time as dt_time, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from apo_engine import extensions as apo_extensions
 from apo_engine import (
     config,
     core,
-    git_catalog,
-    git_contract,
     link_index,
     links,
-    note_lint,
     search_contract,
     vaults,
 )
@@ -42,7 +40,7 @@ from apo_engine.ops_common import (
     _stamp_qualified,
     OpsError,
 )
-from apo_engine import note_preview
+from apo_engine import note_preview, refusal_hints
 from apo_engine.ops_guard import _record_path_touch
 
 
@@ -406,14 +404,16 @@ def _attach_structured_table(
         if chunk_kind != "mermaid_node":
             out_sec["format_warning"] = "format=node only valid on a mermaid_node chunk_hash"
             return
-        from . import mermaid_parse as mp
+        mp = apo_extensions.service("mermaid")
+        if mp is None:
+            out_sec["format_warning"] = "format=node needs the mermaid extension, which is not loaded"
+            return
 
         body, _body_line = core._body_start_line(file_text)
         if rel.endswith(".mmd"):
             src = file_text
         else:
-            from . import mermaid_markdown as mm
-
+            mm = mp
             diagram_id = str(chunk.get("table_id") or "")
             block_index = 0
             if "#mermaid-" in diagram_id:
@@ -435,9 +435,7 @@ def _attach_structured_table(
         if node is None:
             out_sec["format_warning"] = f"node {node_id!r} not found in diagram"
             return
-        from . import mermaid_index as mi
-
-        _label_by_id, in_map, out_map = mi.node_relations(diagram)
+        _label_by_id, in_map, out_map = mp.node_relations(diagram)
         out_sec["format"] = "node"
         out_sec["node"] = {
             "id": node.node_id,
@@ -588,7 +586,8 @@ def read_note(
     except ValueError as e:
         return _err(path=path_s, error="bad_path", message=str(e))
     if not full.exists():
-        return _err(path=path_s, error="not_found", message=f"note not found: {path_s}")
+        return _err(path=path_s, error="not_found", message=f"note not found: {path_s}",
+                    **refusal_hints.missing_note(path_s, b.name))
 
     text = full.read_text(encoding="utf-8")
     file_bytes = full.stat().st_size
@@ -688,12 +687,11 @@ def read_note(
                     f"note is {file_bytes} bytes: showing the intro and the {end} {preview.shown} of "
                     f"{preview.total} sections ({preview.titles[0]} … {preview.titles[-1]}). "
                     "mode=toc for the outline, heading= or chunk_hash= for a section, force=true for "
-                    "the whole body (needed before write_note replaces it). append_note needs no read."
+                    "the whole body (needed before write_note replaces it)."
                 )
                 partial = True
-    hint = _history_hint(root, path_s, vault=b.name)
-    if hint:
-        out[rk.TIP] = f"{out[rk.TIP]} | {hint}" if out.get(rk.TIP) else hint
+    # The "past changes are recorded" hint comes from the history extension's
+    # hints() hook at the reply boundary (D25), not from here.
 
     if partial:
         # A truncated read (whole-note or section preview) proves nothing about the
@@ -718,18 +716,15 @@ def read_note(
             _vault_roots = {n: bb.resolved().root for n, bb in _bindings.items()}
         except Exception:
             _vault_roots = None
-        _, lint_flaws = note_lint.lint_note(
-            text,
-            path=path_s,
-            vault_root=root,
-            vault=b.name,
-            include_links=True,
-            include_usage=True,
-            include_format=True,
-            vault_roots=_vault_roots,
-            auto_fix=False,
+        lint_flaws = apo_extensions.read_flaws(
+            text, path=path_s, vault_root=root, vault=b.name, vault_roots=_vault_roots
         )
-        out = _attach_flaws(out, lint_flaws)
+        if lint_flaws is None:
+            out["warning"] = "; ".join(
+                w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
+            )
+        else:
+            out = _attach_flaws(out, lint_flaws)
     return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
 
 
@@ -759,11 +754,15 @@ def _read_note_at_ref(
     except ValueError as e:
         return _err(path=path_s, error="bad_path", message=str(e))
 
+    git = apo_extensions.service("git")
+    if git is None:
+        return apo_extensions.disabled("param", "ref")
     try:
-        resolved = git_catalog.resolve_tree(root, ref)
-        text = git_catalog.read_blob(root, resolved.commit_oid, path_s)
-    except git_catalog.GitCatalogError as e:
-        return _err(path=path_s, error=e.code, message=e.message)
+        resolved = git.resolve_tree(root, ref)
+        text = git.read_blob(root, resolved.commit_oid, path_s)
+    except git.GitCatalogError as e:
+        hint = refusal_hints.no_ref(path_s) if e.code == "not_found" else {}
+        return _err(path=path_s, error=e.code, message=e.message, **hint)
 
     file_bytes = len(text.encode("utf-8"))
     if mode == "toc" and heading is None:
@@ -862,18 +861,15 @@ def _read_note_at_ref(
             _vault_roots = {n: bb.resolved().root for n, bb in _bindings.items()}
         except Exception:
             _vault_roots = None
-        _, lint_flaws = note_lint.lint_note(
-            text,
-            path=path_s,
-            vault_root=root,
-            vault=b.name,
-            include_links=True,
-            include_usage=True,
-            include_format=True,
-            vault_roots=_vault_roots,
-            auto_fix=False,
+        lint_flaws = apo_extensions.read_flaws(
+            text, path=path_s, vault_root=root, vault=b.name, vault_roots=_vault_roots
         )
-        out = _attach_flaws(out, lint_flaws)
+        if lint_flaws is None:
+            out["warning"] = "; ".join(
+                w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
+            )
+        else:
+            out = _attach_flaws(out, lint_flaws)
     return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
 
 
@@ -1344,38 +1340,6 @@ def _parse_history_bound(
         )
 
 
-def _history_hint(root: Path, rel: str, *, vault: str = "") -> str | None:
-    """One line when the note has a history sidecar, so an agent can find past values.
-
-    B2 (docs/plans/1.0-history-sidecar.md §5): with the core toolset, agents that read a
-    current-state note did not look for ``history`` (it sits behind ``more_tools``).
-    The reply carries the hint; tool schemas stay unchanged.
-    """
-    from . import history_sidecar as hs
-
-    if not rel.lower().endswith(".md"):
-        return None
-    side = root / hs.sidecar_for(rel)
-    if not side.is_file():
-        return None
-    try:
-        n = len(hs.load(side.read_text(encoding="utf-8"), document=rel)["milestones"])
-    except (OSError, ValueError):  # SidecarError, bad UTF-8 and YAML limits are ValueErrors
-        return None
-    if not n:
-        return None
-    target = rel
-    if vault:
-        try:
-            from . import vaults
-
-            if vault != vaults.load_bindings()[0]:
-                target = f"{vault}:{rel}"
-        except Exception:  # noqa: BLE001 - the hint is best effort
-            pass
-    return f"{n} past change(s) to this note are recorded: history(path=\"{target}\") returns them with earlier values"
-
-
 def _parse_when(raw: Any) -> datetime | None:
     try:
         d = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
@@ -1411,9 +1375,10 @@ def _sidecar_milestones(root: Path, rel: str, limit: int) -> dict[str, Any]:
     Empty dict when the note has no sidecar; ``milestones_error`` when it does not parse.
     docs/contracts/history-sidecar.md.
     """
-    from apo_engine import history_sidecar as _hs
+    from apo_engine import note_history
 
-    if not _hs.has_sidecar(rel):
+    _hs = note_history.service()
+    if _hs is None or not _hs.has_sidecar(rel):
         return {}
     side = root / _hs.sidecar_for(rel)
     if not side.is_file():
@@ -1459,7 +1424,7 @@ def history(
     if (path or "").strip() and browse:
         return _err(
             error="bad_request",
-            message=(f"history(path=) returns one note's git log and takes no {', '.join(browse)}; "
+            message=(f"history with a path returns one note's git log and takes no {', '.join(browse)}; "
                      "drop them, or browse without path"),
         )
 
@@ -1483,19 +1448,21 @@ def history(
             full = _safe_resolve(root, rel_path)
         except ValueError as e:
             return _err(path=rel_path, error="bad_path", message=str(e))
-        from apo_engine import history_sidecar as _hs
+        from apo_engine import note_history
 
-        if _hs.is_sidecar(rel_path):
+        _hs = note_history.service()
+        if _hs is not None and _hs.is_sidecar(rel_path):
             note = _hs.note_for(rel_path)
             return _err(path=rel_path, error="bad_request", suggestions=[note],
-                        message=f"{rel_path} is a history sidecar; pass the note: history(path={note!r})")
+                        message=f"{rel_path} is a history sidecar; pass the note: {note!r}")
         if not full.exists():
             return _err(path=rel_path, error="not_found", message=f"note not found: {rel_path}")
         milestones = _sidecar_milestones(root, rel_path, limit)
 
-        if git_contract.git_contract_active(root):
+        git = apo_extensions.service("git")
+        if git is not None and git.git_contract_active(root):
             try:
-                commits = git_contract.git_file_log(root, rel_path, limit=100)
+                commits = git.git_file_log(root, rel_path, limit=100)
                 if milestones.get("milestones"):
                     _link_commits(milestones["milestones"], commits)
                 commits = commits[: max(1, min(int(limit or 10), 100))]

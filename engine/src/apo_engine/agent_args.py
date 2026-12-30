@@ -182,8 +182,8 @@ def shape_note_read(
         if heading:
             raise PatchError(
                 "unsupported_format",
-                "YAML notes have no headings; omit heading= and use frontmatter, "
-                "or patch_note set_field / write_note",
+                "YAML notes have no headings; omit heading= to read the whole note, "
+                "and change its fields with edit_note(frontmatter_patch=)",
             )
         scoped = start_line is not None or end_line is not None
         if raw_content or scoped:

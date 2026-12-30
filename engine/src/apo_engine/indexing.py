@@ -45,6 +45,7 @@ from .link_index import (
     _note_links,
     backfill_links,
     links_backfill_needed,
+    links_state,
     resolve_links,
 )
 
@@ -110,6 +111,7 @@ def _index_vault_impl(
     if not rebuild and links_backfill_needed(db):
         backfill_links(verbose=verbose)
         db = index_db.writer_connect()
+    state = links_state() if rebuild else ""
     known_vaults = _known_vault_ids()
     link_sources: list[str] = []
     removed_paths: list[str] = []
@@ -286,7 +288,7 @@ def _index_vault_impl(
     _flush(db)
     if rebuild:
         resolve_links(db)
-        _mark_links_current(db)
+        _mark_links_current(db, state)
     elif link_sources or removed_paths:
         resolve_links(db, sources=link_sources, paths=link_sources + removed_paths)
     if stamped or dropped or work_done or mtime_refreshed or rebuild:

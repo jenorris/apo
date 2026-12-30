@@ -34,7 +34,6 @@ from pydantic import TypeAdapter, ValidationError
 
 from . import __version__
 from . import ops as apo_ops
-from . import tool_metrics
 from . import vaults
 from .patch_ops import PatchNoteOp, PatchNotesItem, TablePatchOp
 from .validation_hints import format_tool_validation_error
@@ -285,7 +284,9 @@ def _record_cli_metrics(cmd: str, args: argparse.Namespace, result: dict[str, An
         vault_id = binding.name if binding else key
         collection = binding.collection if binding else ""
         ok = bool(result.get("ok"))
-        tool_metrics.record_call(
+        from . import extensions as apo_extensions
+
+        apo_extensions.emit("tool_call", dict(
             collection=collection,
             tool=cmd.replace("-", "_"),
             ok=ok,
@@ -294,7 +295,7 @@ def _record_cli_metrics(cmd: str, args: argparse.Namespace, result: dict[str, An
             vault_id=vault_id,
             vault_root=vault_root,
             surface="cli",
-        )
+        ))
     except Exception:
         pass
 
@@ -303,7 +304,10 @@ def _emit(cmd: str, result: dict[str, Any], args: argparse.Namespace) -> int:
     if getattr(args, "text", False) or getattr(args, "oneline", False):
         _render(cmd, result, args)
     else:
-        _print_json(result)
+        from apo_engine import hints
+
+        # JSON is the wire form: tip/flaws/suggestions become hints[] (D25), as over MCP.
+        _print_json(hints.finalize(dict(result), tool=cmd.replace("-", "_"), capped=cmd != "lint"))
     _record_cli_metrics(cmd, args, result)
     return _exit_code(result)
 
@@ -358,8 +362,6 @@ def _cmd_search(args: argparse.Namespace) -> int:
         limit=args.limit,
         offset=args.offset,
         ref=args.ref,
-        expand=args.expand,
-        intent=args.intent,
         explain=args.explain,
     )
     return _emit("search", result, args)
@@ -423,7 +425,7 @@ def _cmd_patch(args: argparse.Namespace) -> int:
         raw_items = _load_json_arg(args.items)
         if not isinstance(raw_items, list):
             raise SystemExit("error: --items must be a JSON array of {path, ops, expected_modified?} objects")
-        validated_items = _validate(_PATCH_ITEMS_ADAPTER, raw_items, tool_name="patch_note")
+        validated_items = _validate(_PATCH_ITEMS_ADAPTER, raw_items, tool_name="patch")
         # patch_notes() (unlike patch_note()) expects plain dicts, not model
         # instances — round-trip through model_dump so validation still runs
         # first without changing the ops-layer contract.
@@ -442,7 +444,7 @@ def _cmd_patch(args: argparse.Namespace) -> int:
     raw_ops = _load_json_arg(args.ops)
     if not isinstance(raw_ops, list):
         raise SystemExit("error: ops-json must be a JSON array of op objects")
-    ops = _validate(_PATCH_OPS_ADAPTER, raw_ops, tool_name="patch_note")
+    ops = _validate(_PATCH_OPS_ADAPTER, raw_ops, tool_name="patch")
     before = "" if args.no_diff else _raw_text(args.path, args.vault)
     result = apo_ops.patch_entry(
         path=args.path,
@@ -464,7 +466,7 @@ def _cmd_patch_table(args: argparse.Namespace) -> int:
     raw_ops = _load_json_arg(args.ops)
     if not isinstance(raw_ops, list):
         raise SystemExit("error: ops-json must be a JSON array of op objects")
-    ops = _validate(_TABLE_OPS_ADAPTER, raw_ops, tool_name="patch_table")
+    ops = _validate(_TABLE_OPS_ADAPTER, raw_ops, tool_name="patch-table")
     before = "" if args.no_diff else _raw_text(args.path, args.vault)
     result = apo_ops.patch_note(
         args.path,
@@ -517,7 +519,7 @@ def _cmd_filter(args: argparse.Namespace) -> int:
         where = _parse_kv_where(args.kv)
     else:
         where = None
-    where = _validate(_WHERE_ADAPTER, where, tool_name="filter_notes")
+    where = _validate(_WHERE_ADAPTER, where, tool_name="filter")
     result = apo_ops.filter_notes(
         where,
         folder=args.folder,
@@ -615,8 +617,6 @@ def main(argv: list[str] | None = None) -> int:
         help="keyword-only (BM25) — skip vector fusion and query embed",
     )
     ps.add_argument("--ref", default="", help="FTS-only search at a git tip (no embeddings)")
-    ps.add_argument("--expand", action="store_true", help="RRF-fuse lex+vec sub-queries")
-    ps.add_argument("--intent", default="", help="disambiguation context for --expand")
     ps.add_argument("--explain", action="store_true", help="per-hit fusion breakdown")
     ps.set_defaults(func=_cmd_search)
 
@@ -649,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
     pa.add_argument("--no-diff", action="store_true", help="skip the before/after read used to print a diff")
     pa.set_defaults(func=_cmd_append)
 
-    pp = sub.add_parser("patch", parents=[common], help="mutate frontmatter/sections (patch_note ops)")
+    pp = sub.add_parser("patch", parents=[common], help="mutate frontmatter/sections (ops: docs/patch-note-ops.md)")
     pp.add_argument("path", nargs="?", default="", help="omit when using --items")
     pp.add_argument("ops", nargs="?", default=None, help="JSON array of ops ('-' for stdin, '@file' for a file); omit when using --items")
     pp.add_argument(

@@ -63,9 +63,21 @@ def admit_newest_capped(hits: list, texts: list, overflow: list, overflow_texts:
             other[:] = [i + 1 if i >= at else i for i in other]
 
 
-def newest_dated_first(rows: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
+def newest_dated_first(rows: list[dict[str, Any]], query: str, *, window: int = 0) -> list[dict[str, Any]]:
+    """``rows`` with each note's close-scoring dated hits newest first.
+
+    ``window``: reorder only inside consecutive runs of that many rows (0: all of them).
+    A caller that pages must pass one that does not depend on the page, or a hit can move
+    across a page edge and show twice or never.
+    """
     if query_names_date(query) or len(rows) < 2:
         return rows
+    if window > 0:
+        return [r for i in range(0, len(rows), window) for r in _newest_first(rows[i:i + window])]
+    return _newest_first(rows)
+
+
+def _newest_first(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     groups: dict[str, list[int]] = {}
     for i, r in enumerate(rows):
         if _section_date(r):

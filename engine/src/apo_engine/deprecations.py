@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import os
 import sqlite3
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -57,9 +58,14 @@ def mark(out: dict[str, Any], code: str, *, tool: str = "", surface: str = "") -
 
 
 def _db():
-    from apo_engine.tool_metrics import _connect, metrics_db_path
-
-    conn = _connect(metrics_db_path(None))
+    # Same file as the telemetry extension's metrics (~/.apo/metrics.sqlite) but
+    # core: the 1.0 soak counts deprecations whether or not telemetry is loaded.
+    raw = os.environ.get("APO_DEFERRED_DIR", "").strip()
+    path = (Path(raw).expanduser() if raw else Path.home() / ".apo") / "metrics.sqlite"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), timeout=5.0, isolation_level=None)
+    conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("PRAGMA journal_mode = WAL")
     conn.execute(
         "CREATE TABLE IF NOT EXISTS deprecations (ts TEXT NOT NULL, code TEXT NOT NULL, tool TEXT, surface TEXT)"
     )

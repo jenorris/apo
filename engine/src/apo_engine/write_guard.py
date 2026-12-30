@@ -433,8 +433,8 @@ def _stale(
         ),
         "body": "body changed since the precondition; re-read before writing",
         "section": "section/chunk changed since the precondition; re-read before writing",
-        "whole_file": "file modified since expected_modified; re-read before writing",
-    }.get(reason, "file modified since expected_modified; re-read before writing")
+        "whole_file": "file modified since your last read; re-read before writing",
+    }.get(reason, "file modified since your last read; re-read before writing")
     out: dict[str, Any] = {
         "ok": False,
         "path": path,

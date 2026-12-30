@@ -10,7 +10,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from apo_engine import archival_contract, deferred as index_deferred, note_lint, vaults
+from apo_engine import deferred as index_deferred, vaults
+from apo_engine import extensions as apo_extensions
 from apo_engine.write_guard import (
     check_write_precondition,
     PathTouch,
@@ -39,7 +40,7 @@ def _check_mtime(full: Path, expected: float | None, path: str) -> dict[str, Any
         return _err(
             path=path,
             error="stale_write",
-            message="file modified since expected_modified; re-read before writing",
+            message="file modified since your last read; re-read before writing",
             expected_modified=float(expected),
             actual_modified=actual,
             stale_region="whole_file",
@@ -144,7 +145,7 @@ def _reject_if_ref(ref: str, *, tool: str = "write") -> dict[str, Any] | None:
         error="bad_request",
         message=(
             f"{tool} does not support ref= — git catalog views are read-only; "
-            "mutate the working tree (or a jj workspace) then filter/read with ref= after export"
+            "mutate the working tree (or a jj workspace) then search/read with ref= after export"
         ),
     )
 
@@ -280,46 +281,12 @@ def _prepare_write_content(
 
     ``format_only`` skips OKF flaw mapping (append_note path).
     """
-    flaws: list[dict[str, Any]] = []
-    if okf_result is not None and not format_only:
-        flaws.extend(
-            note_lint.flaws_from_okf(okf_result, path=path, vault=vault)
-        )
-        if getattr(okf_result, "okf_type", None) and vault:
-            from apo_engine import okf as _okf
-
-            try:
-                contract = _okf.get_contract(_binding(vault).resolved().root)
-            except Exception:  # noqa: BLE001 - no contract or binding: nothing to compare against
-                contract = None
-            from apo_engine.type_registry import flaw_unregistered_type
-
-            if (unreg := flaw_unregistered_type(okf_result.okf_type, contract, path=path, vault=vault)):
-                flaws.append(unreg)
-    text, fmt_flaws = note_lint.apply_auto_fixes(
-        content, path=path, vault=vault, enabled=True
+    # Extensions in hook order: lint maps OKF soft violations to flaws[] and
+    # auto-fixes formatting; OKF adds the unregistered-type flaw and rebuilds
+    # computed fields.
+    return apo_extensions.write_prepare(
+        content, path=path, vault=vault, okf_result=okf_result, format_only=format_only
     )
-    flaws.extend(fmt_flaws)
-    if path.lower().endswith(".md"):
-        # Computed fields (OKF type_profiles) are rebuilt on every write.
-        from . import type_profiles
-
-        try:
-            root = _binding(vault).resolved().root if vault else None
-        except Exception:  # noqa: BLE001 - no binding: nothing to compute against
-            root = None
-        text, changed = type_profiles.apply_computed(root, text, path)
-        skipped = [c[len(type_profiles.SKIPPED_PREFIX):] for c in changed if c.startswith(type_profiles.SKIPPED_PREFIX)]
-        rebuilt = [c for c in changed if not c.startswith(type_profiles.SKIPPED_PREFIX)]
-        if rebuilt:
-            flaws.append({"code": "field.computed", "severity": "info", "path": path, "vault": vault or None,
-                          "status": "fixed", "remediation": "auto",
-                          "message": "rebuilt computed: " + "; ".join(rebuilt)})
-        if skipped:
-            flaws.append({"code": "field.computed_skipped", "severity": "warn", "path": path,
-                          "vault": vault or None, "remediation": "human",
-                          "message": "computed mirror " + "; ".join(skipped)})
-    return text, flaws
 
 
 def _attach_archival_write_flaws(
@@ -337,10 +304,8 @@ def _attach_archival_write_flaws(
         root = b.resolved().root
     except OpsError:
         return out
-    flaws, tip = archival_contract.evaluate_write_path(
-        root, path, content=content
-    )
-    if tip:
+    flaws, tips = apo_extensions.write_review(root, path, content=content)
+    for tip in tips:
         out = _attach_tip(out, tip)
     return _attach_flaws(out, flaws)
 

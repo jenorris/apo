@@ -17,20 +17,20 @@ from typing import Annotated, Any, Literal
 from fastmcp import FastMCP
 from pydantic import Field
 from apo_engine import __version__ as apo_version
-from apo_engine import apo_admin as apo_admin_ops, okf_types_admin
+from apo_engine import apo_admin as apo_admin_ops
 from apo_engine import config as apo_config
 from apo_engine import deferred as index_deferred
 from apo_engine import core as apo_core
 from apo_engine import ops as apo_ops
 from apo_engine import vaults as apo_vaults
-from apo_engine.mcp_auth import build_auth_provider_from_env
 from apo_engine.tool_aliases import RetiredToolMiddleware
+from apo_engine import extensions as apo_extensions
 from apo_engine.mcp_instructions import MCP_INSTRUCTIONS as _MCP_INSTRUCTIONS
 from apo_engine.mcp_action_schemas import (
     VAULT_ACTION_FIELD_DESC,
     VaultAction,
 )
-from apo_engine import history_stamp, ops_edit, ops_edit_batch, sql_read
+from apo_engine import note_history as history_stamp, ops_edit, ops_edit_batch, sql_read
 
 # Tool annotation presets
 _RO = {"readOnlyHint": True, "openWorldHint": False}
@@ -137,7 +137,7 @@ def _load_deferred(collection: str) -> set[str]:
 
 def _load_vaults() -> None:
     """(Re)build the vault registry from the discovery env (APO_VAULTS_ROOT /
-    APO_VAULT_PATHS, legacy APO_VAULTS, or single-root env).
+    APO_VAULT_PATHS, APO_VAULTS, or single-root env).
 
     Each vault has its own NOTES_ROOT, INDEX_PATH, and deferred COLLECTION.
     Tool calls pass ``vault=`` (name); empty uses DEFAULT_VAULT.
@@ -211,12 +211,17 @@ def _top_level_dirs(v: Vault) -> list[str]:
 ###############################################################################
 
 # APO_MCP_AUTH unset (the default for stdio/loopback clients — Claude Code,
-# Cursor, each Hermes gateway) -> build_auth_provider_from_env() returns None
-# and this is byte-identical to no auth= kwarg at all. Only a dedicated
-# instance with APO_MCP_AUTH=google (the public portal endpoint) pays for or
-# is gated by auth.
-_AUTH_PROVIDER = build_auth_provider_from_env()
-mcp = FastMCP("Apo", instructions=_MCP_INSTRUCTIONS, auth=_AUTH_PROVIDER)
+# Cursor, each Hermes gateway) -> no provider, byte-identical to no auth= kwarg.
+# The auth extension builds the provider from env (D24). Set but with no
+# extension to honor it, the server refuses to start rather than run open.
+_AUTH_PROVIDER = apo_extensions.auth_provider()
+if _AUTH_PROVIDER is None and (os.environ.get("APO_MCP_AUTH") or "").strip():
+    raise SystemExit(
+        f"apo-mcp: APO_MCP_AUTH={os.environ['APO_MCP_AUTH']!r} is set but no loaded extension "
+        f"provides auth (APO_EXTENSIONS={apo_extensions.registry().selection}); refusing to start unauthenticated"
+    )
+# Server instructions: core text plus each loaded extension's fragment (D24).
+mcp = FastMCP("Apo", instructions=apo_extensions.instructions(_MCP_INSTRUCTIONS), auth=_AUTH_PROVIDER)
 
 # FastMCP wraps middleware with reversed(list): first added = outermost.
 # Metrics must sit *outside* validation rewrite so schema rejects are recorded as
@@ -275,16 +280,16 @@ def _metrics_vault_for_args(args: dict[str, Any]) -> tuple[str, Path | None, str
     return key, Path(root_s).expanduser() if root_s else None, coll
 
 
-from apo_engine.tool_metrics_middleware import ToolMetricsMiddleware  # noqa: E402
 from apo_engine.session_context_middleware import SessionContextMiddleware  # noqa: E402
 from apo_engine.caller_middleware import CallerIdentityMiddleware  # noqa: E402
 
 mcp.add_middleware(SessionContextMiddleware())
 # Binds the token's client / persona as the history milestone author (D6).
 mcp.add_middleware(CallerIdentityMiddleware())
-mcp.add_middleware(
-    ToolMetricsMiddleware(vault_resolver=_metrics_vault_for_args)
-)
+# "observe" slot: extensions that watch calls (telemetry's tool metrics) sit
+# outside validation, so schema rejects are recorded with their error shape.
+for _mw in apo_extensions.mcp_middleware("observe", vault_resolver=_metrics_vault_for_args):
+    mcp.add_middleware(_mw)
 # Between metrics and validation: metrics records the arguments the agent sent
 # (so coercions are counted); validation sees the coerced ones.
 from apo_engine.arg_coercion_middleware import ArgCoercionMiddleware  # noqa: E402
@@ -308,14 +313,9 @@ def _scope_known_vaults() -> set[str]:
 
 mcp.add_middleware(VaultScopeMiddleware(_scope_known_vaults))
 
-# Token-auth instances also serve /admin/clients: issue / rescope / rotate /
-# revoke scoped clients, for admin clients only (apo_engine.token_admin).
-from apo_engine.mcp_auth import StaticBearerTokenVerifier  # noqa: E402
-
-if isinstance(mcp.auth, StaticBearerTokenVerifier):
-    from apo_engine.token_admin_http import register_admin_routes  # noqa: E402
-
-    register_admin_routes(mcp, mcp.auth, os.environ["APO_MCP_TOKENS_FILE"], lambda: VAULTS.keys())
+# Extensions finish setup on the built server: the auth extension serves
+# /admin/clients on token-auth instances (issue / rescope / rotate / revoke).
+apo_extensions.mcp_setup(mcp, vault_names=lambda: VAULTS.keys())
 
 # Index backend connects lazily per vault (registry loaded above).
 
@@ -389,6 +389,7 @@ def _status_sync() -> dict:
         "watcher": apo_ops.watcher_status(),
         "index_visibility": apo_ops.index_visibility(),
         "runtime_file": str(_runtime_config_path()),
+        "extensions": apo_extensions.registry().status(),
     }
 
 
@@ -454,6 +455,13 @@ def _admin_number(value: Any, name: str, default: float) -> float:
         raise ValueError(f"{name} must be a number, got {value!r}") from None
 
 
+def _okf_types_admin(params: dict[str, Any], *, vault: str = "") -> dict:
+    handler = apo_extensions.admin_handler("okf_types")
+    if handler is None:
+        return apo_extensions.disabled("admin", "okf_types")
+    return handler(params, vault=vault)
+
+
 def _status_admin(_params: dict[str, Any], *, vault: str = "") -> dict:
     del vault
     return _status_sync()
@@ -506,7 +514,7 @@ _ADMIN_HANDLERS: dict[str, apo_admin_ops.AdminHandler] = {
     "lint_fix": _lint_fix_admin,
     "vault_clone": _vault_clone_admin,
     "import_note": _import_note_admin,
-    "okf_types": okf_types_admin.admin_handler,
+    "okf_types": _okf_types_admin,
     "index_health": _index_health_admin,
     "reindex": _reindex_admin,
     "git_sync": _git_sync_admin,
@@ -531,17 +539,36 @@ _READ_NOTE_PATH_DESC = _VAULT_REL_PATH_DESC + " XOR with chunk_hash."
 _READ_NOTE_CHUNK_HASH_DESC = "Section anchor from search_notes hits (XOR with path)."
 _READ_NOTE_FORCE_DESC = "Return the full body or section past the preview threshold."
 _READ_NOTE_FIELDS_DESC = "Optional frontmatter projection; [] omits frontmatter key."
-_READ_NOTE_REF_DESC = (
+_READ_NOTE_REF_DESC = apo_extensions.param_doc("git", (
     "Path mode only: read a git blob at this ref (branch/bookmark/OID) "
     "from the vault root repo. Read-only; not compatible with chunk_hash=. "
     "For jj WIP preview, pass the exported feature bookmark."
-)
+))
 
 
 _IF_MATCH_DESC = "etag from read_note or the last write (If-Match). Required to change an existing note."
 _HIT_DROP = ("modified", "content_hash", "bytes", "section_bytes")  # search hits: read_note gives the etag
 
-_CAUSE_DESC = "Path of the note this change comes from (request, event); vault:path if elsewhere."
+_CAUSE_DESC = apo_extensions.param_doc(
+    "history", "Path of the note this change comes from (request, event); vault:path if elsewhere."
+)
+
+
+
+def _hinted(tool: str, *, capped: bool = True):
+    """Every tool's reply goes through hints.finalize (D25): tip/flaws/suggestions become hints[]."""
+    import functools
+
+    from apo_engine import hints as apo_hints
+
+    def deco(fn):
+        @functools.wraps(fn)
+        async def wrapper(*args, **kwargs):
+            return apo_hints.finalize(await fn(*args, **kwargs), tool=tool, capped=capped)
+
+        return wrapper
+
+    return deco
 
 
 async def _with_cause(cause: str | None, fn, *args, **kwargs):
@@ -551,6 +578,7 @@ async def _with_cause(cause: str | None, fn, *args, **kwargs):
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('write_note')
 async def write_note(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     content: Annotated[str | None, Field(description="Markdown body (no --- fence).")] = None,
@@ -573,6 +601,7 @@ async def write_note(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('edit_note')
 async def edit_note(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     if_match: Annotated[str, Field(description=_IF_MATCH_DESC)],
@@ -603,6 +632,7 @@ async def edit_note(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('edit_table')
 async def edit_table(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     sql: Annotated[
@@ -623,6 +653,7 @@ async def edit_table(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('edit_notes')
 async def edit_notes(
     items: Annotated[
         list[dict[str, Any]],
@@ -643,6 +674,7 @@ async def edit_notes(
 # Destructive: overwrite=true replaces the note at dst (and its history sidecar)
 # with no proof the caller read it.
 @mcp.tool(annotations=_MUTATE)
+@_hinted('move_note')
 async def move_note(
     src: str,
     dst: Annotated[str, Field(description="New path, same vault.")],
@@ -666,6 +698,7 @@ async def move_note(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('delete_note')
 async def delete_note(
     path: str,
     if_match: Annotated[str | None, Field(description="etag from read_note.")] = None,
@@ -685,6 +718,7 @@ async def delete_note(
 
 
 @mcp.tool(annotations=_RO)
+@_hinted('read_note')
 async def read_note(
     path: Annotated[str, Field(description=_READ_NOTE_PATH_DESC)] = "",
     chunk_hash: Annotated[
@@ -713,7 +747,7 @@ async def read_note(
     mode: Annotated[
         str,
         Field(
-            description="Path mode: auto = body + size tip; toc = outline, no body; section.",
+            description="Path mode: auto = body; size hint; toc = outline, no body; section.",
             json_schema_extra={"enum": ["auto", "toc", "section"]},
         ),
     ] = "auto",
@@ -739,10 +773,10 @@ async def read_note(
     lint: Annotated[
         bool,
         Field(
-            description=(
-                "Path mode: when true, attach corpus flaws[] for this note "
+            description=apo_extensions.param_doc("lint", (
+                "Path mode: when true, attach corpus hints[] for this note "
                 "(links/usage/format). Default off."
-            ),
+            )),
         ),
     ] = False,
     ref: Annotated[str, Field(description=_READ_NOTE_REF_DESC)] = "",
@@ -767,10 +801,11 @@ async def read_note(
         lint=lint,
         ref=ref,
     )
-    return ops_edit.slim(r)
+    return ops_edit.slim(r, keep_tip=True)
 
 
 @mcp.tool(annotations=_RO)
+@_hinted('search_notes')
 async def search_notes(
     query: str,
     folder: Annotated[str, Field(description=_VAULT_FOLDER_DESC)] = "",
@@ -817,17 +852,12 @@ async def search_notes(
     ref: Annotated[
         str,
         Field(
-            description=(
+            description=apo_extensions.param_doc("git", (
                 "Read-only git tip at the vault registry root. FTS-only over note "
                 "bodies (no embeddings / chunk_hash). Follow up with read_note(path, ref=)."
-            ),
+            )),
         ),
     ] = "",
-    expand: Annotated[
-        bool,
-        Field(description="RRF-fuse lex+vec sub-queries (+ LLM hyde if APO_QUERY_EXPAND=1). No ref="),
-    ] = False,
-    intent: Annotated[str, Field(description="Disambiguation context for expand=")] = "",
     explain: Annotated[
         bool,
         Field(
@@ -854,8 +884,6 @@ async def search_notes(
         offset=offset,
         exclude=exclude,
         ref=ref,
-        expand=expand,
-        intent=intent,
         explain=explain,
     )
     if isinstance(out, dict) and isinstance(out.get("results"), list) and not explain:
@@ -868,6 +896,7 @@ async def search_notes(
 
 
 @mcp.tool(annotations=_RO, description=sql_read.tool_description())
+@_hinted('query')
 async def query(
     sql: Annotated[str, Field(description="One SELECT (or WITH … SELECT).")],
     vaults: Annotated[list[str] | None, Field(description="Vault ids; default all you may read.")] = None,
@@ -884,6 +913,7 @@ async def query(
         "openWorldHint": False,
     },
 )
+@_hinted('vault', capped=False)
 async def vault(
     request: Annotated[VaultAction, Field(description=VAULT_ACTION_FIELD_DESC)],
 ) -> dict:
@@ -893,6 +923,7 @@ async def vault(
 
 
 @mcp.tool(annotations=_MUTATE)
+@_hinted('apo_admin', capped=False)
 async def apo_admin(
     action: Annotated[
         str | None,
@@ -920,7 +951,7 @@ async def apo_admin(
         Field(
             description=(
                 "invoke: true for lint_fix, import_note, vault_clone (not dry_run), "
-                "reindex(mode=rebuild or force), git_sync(run|pull|rebase)."
+                "reindex(rebuild or force), git_sync(run|pull|rebase|heal)."
             ),
         ),
     ] = False,

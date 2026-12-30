@@ -22,7 +22,7 @@ import unicodedata
 from pathlib import Path
 from typing import Any
 
-from apo_engine import ops_edit
+from apo_engine import ops_edit, refusal_hints
 
 MAX_ITEMS = 500
 _ITEM_KEYS = frozenset({"path", "if_match", "frontmatter_patch", "edits", "append", "heading", "position"})
@@ -86,7 +86,7 @@ def _same_file_key(full: Path) -> Any:
 
 
 def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -> dict[str, Any]:
-    from apo_engine import note_txn
+    from apo_engine import note_txn, txn_recovery
     from apo_engine.atomic_io import note_write_lock
     from apo_engine.ops_common import OpsError, _require_note_path, _resolve_binding_and_rel, _safe_resolve
 
@@ -137,7 +137,7 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
         if it.append is not None and not isinstance(it.append, str):
             failed.append(_fail(i, it.path, "bad_request", "append must be a string"))
             continue
-        it.ops, bad = ops_edit._build_ops(it.path, it.fm_patch, it.edits, it.heading)
+        it.ops, bad = ops_edit._edit_ops(it.path, it.edits, it.heading)
         if bad:
             failed.append(_fail(i, it.path, bad["error"], bad["message"]))
             continue
@@ -184,7 +184,8 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
         for it in prepared:
             assert it.full is not None
             if not it.full.exists():
-                failed.append(_fail(it.index, it.rel, "not_found", "note not found"))
+                failed.append({**_fail(it.index, it.rel, "not_found", "note not found"),
+                               **refusal_hints.missing_note(it.rel, b.name)})
                 continue
             if (guard := ops_guard._check_mtime(it.full, it.em, it.rel)):
                 failed.append(_fail(it.index, it.rel, guard["error"], guard["message"]))
@@ -204,8 +205,8 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
         if failed:
             return _refuse(failed, len(items), b.name)
 
-        from apo_engine import history_sidecar as hs
-        from apo_engine.history_stamp import sidecar_after_write
+        from apo_engine import note_history as hs
+        from apo_engine.note_history import sidecar_after_write
 
         txn = note_txn.NoteTxn()
         warnings: list[str] = []
@@ -248,11 +249,13 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
     if getattr(ops_guard._enqueue_state, "failed", False):
         ops_guard._enqueue_state.failed = False
         warnings.insert(0, ops_guard._ENQUEUE_FAILED_WARNING)
+    n_recovered, kept_warning = txn_recovery.recovery_reply(recovered, root)
+    if n_recovered:
+        out["recovered_txns"] = n_recovered
+    if kept_warning:
+        warnings.append(kept_warning)
     if warnings:
         out["warning"] = " | ".join(warnings)
-    done = [r for r in recovered if r.get("action") in ("rolled_back", "finished")]
-    if done:
-        out["recovered_txns"] = len(done)
     return out
 
 
@@ -266,8 +269,9 @@ def _compute(b: Any, root: Path, it: _Item) -> str:
         if bad:
             raise _ItemError(str(bad.get("error") or "bad_request"), str(bad.get("message") or ""))
     text = it.before
-    if it.ops:
-        text = _patch_text(b, root, it.rel, text, it.ops)
+    ops = [*ops_edit._merge_ops(it.fm_patch or {}, ops_edit._frontmatter_of(it.rel, text)), *it.ops]
+    if ops:
+        text = _patch_text(b, root, it.rel, text, ops)
     if it.append and ops_edit._is_list_append(it.append, it.heading):
         pos = {"start": "first", "end": "last"}.get(it.position or "", "auto")
         text = _patch_text(b, root, it.rel, text, [{"op": "add_item", "heading": it.heading,
@@ -279,7 +283,7 @@ def _compute(b: Any, root: Path, it: _Item) -> str:
 
 def _patch_text(b: Any, root: Path, rel: str, text: str, ops: list[dict[str, Any]]) -> str:
     """``patch_note``'s compute path (no chunk hashes, no table ops): text in, text out."""
-    from apo_engine import okf as apo_okf
+    from apo_engine import concepts
     from apo_engine.json_patch import apply_json_patch
     from apo_engine.markdown_patch import PatchError, apply_patch
     from apo_engine.note_format import is_json_catalog, is_yaml_note
@@ -291,8 +295,8 @@ def _patch_text(b: Any, root: Path, rel: str, text: str, ops: list[dict[str, Any
     ops = [dict(o) for o in ops]
     if not (is_yaml_note(rel) or is_json_catalog(rel)):
         from apo_engine.list_items import ListItemError
-        from apo_engine.note_lint import apply_invalid_yaml_fix
-        from apo_engine.type_profiles import prepare_ops
+        from apo_engine.frontmatter_repair import apply_invalid_yaml_fix
+        from apo_engine.concepts import prepare_ops
 
         if rel.lower().endswith(".md"):
             content = apply_invalid_yaml_fix(content)
@@ -318,7 +322,7 @@ def _patch_text(b: Any, root: Path, rel: str, text: str, ops: list[dict[str, Any
         return text  # patch_note leaves an unchanged note alone
     if is_json_catalog(rel):
         return result.content
-    okf = apo_okf.process_concept(vault_root=root, rel_path=rel, content=result.content, bump_timestamp=True)
+    okf = concepts.process_concept(vault_root=root, rel_path=rel, content=result.content, bump_timestamp=True)
     if not okf.ok:
         raise _ItemError(okf.error or "okf_validation", okf.message or "OKF validation failed")
     out, _flaws = _prepare_write_content(okf.content, path=rel, vault=b.name, okf_result=okf)
@@ -339,7 +343,7 @@ def _append_text(b: Any, rel: str, text: str, append: str, heading: str | None, 
         if heading:
             merged, _detail = apply_append(lines, append, heading=heading, position=position or "end")
         else:
-            merged, _detail = apply_append(lines, append, heading=None, position="end")
+            merged, _detail = apply_append(lines, append, heading=None, position=position or "end")
     except PatchError as e:
         raise _ItemError(e.code, e.message) from e
     new = "\n".join(merged)

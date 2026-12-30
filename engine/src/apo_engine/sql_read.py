@@ -22,6 +22,7 @@ attached. ``milestones`` is built from history sidecars on disk per query (not i
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import secrets
@@ -34,7 +35,10 @@ from typing import Any
 
 import yaml
 
-from apo_engine import history_sidecar as hs
+from apo_engine import note_history
+
+_ARROW = "\u2192"  # milestone summaries: ``field: old → new``
+from apo_engine import refusal_hints
 from apo_engine import vaults as vaults_mod
 
 BASE_TABLES = frozenset({"files", "backlinks", "chunks"})
@@ -183,6 +187,45 @@ def _pick(requested: list[str] | None) -> tuple[dict[str, vaults_mod.VaultBindin
     return {n: all_b[n].resolved() for n in names if n in all_b}, unknown
 
 
+MAX_VAULTS = 10  # databases one SQLite connection can attach (SQLITE_MAX_ATTACHED's default)
+
+
+def _has_index(b: vaults_mod.VaultBinding) -> bool:
+    """True when the vault's index file exists and holds an index (not just an empty database)."""
+    idx = Path(b.index)
+    if not idx.is_file():
+        return False
+    try:
+        db = sqlite3.connect(f"file:{idx}?mode=ro", uri=True)
+        try:
+            return db.execute("SELECT 1 FROM sqlite_master WHERE name='files'").fetchone() is not None
+        finally:
+            db.close()
+    except sqlite3.DatabaseError:
+        return False
+
+
+def _split_indexed(
+    bindings: dict[str, vaults_mod.VaultBinding],
+) -> tuple[dict[str, vaults_mod.VaultBinding], list[str]]:
+    """``(vaults that have an index, names of those that do not)``."""
+    have = {n: b for n, b in bindings.items() if _has_index(b)}
+    return have, [n for n in bindings if n not in have]
+
+
+def index_batches(names: list[str] | None = None) -> list[list[str]]:
+    """The indexed vaults among ``names`` (default all), in groups one query can attach."""
+    have = list(_split_indexed(_pick(names)[0])[0])
+    return [have[i:i + MAX_VAULTS] for i in range(0, len(have), MAX_VAULTS)]
+
+
+def _names_every_vault(requested: list[str] | None) -> bool:
+    """True when the caller did not choose vaults: none given, or every one this client may
+    read (the scope middleware fills that list in for a scoped token)."""
+    names = {v.strip() for v in (requested or []) if v and v.strip()}
+    return not names or names >= set(refusal_hints._in_scope(list(vaults_mod.load_bindings()[1])))
+
+
 _STEM = "replace(substr({c}, length(rtrim({c}, replace({c},'/','')))+1), '.md','')"
 _UNWRAP = ("CASE WHEN {x} LIKE '[[%]]' THEN substr(replace(substr({x},3,length({x})-4),'|',char(0)),1,"
            "coalesce(nullif(instr(replace(substr({x},3,length({x})-4),'|',char(0)),char(0)),0)-1,length({x}))) ELSE {x} END")
@@ -191,6 +234,10 @@ _FIXED = {"path", "vault", "okf_type", "title", "modified", "bytes", "fm"}
 
 
 def _fm_keys(db: sqlite3.Connection, n: int, alias: str, cap: int = 60) -> list[str]:
+    return _rank_keys(_fm_counts(db, n, alias), cap)
+
+
+def _fm_counts(db: sqlite3.Connection, n: int, alias: str) -> dict[str, int]:
     counts: dict[str, int] = {}
     for i in range(n):
         for k, c in db.execute(
@@ -198,6 +245,10 @@ def _fm_keys(db: sqlite3.Connection, n: int, alias: str, cap: int = 60) -> list[
             " WHERE json_valid(f.frontmatter) AND json_type(f.frontmatter)='object' GROUP BY j.key"
         ):
             counts[k] = counts.get(k, 0) + c
+    return counts
+
+
+def _rank_keys(counts: dict[str, int], cap: int = 60) -> list[str]:
     keys = [k for k in sorted(counts, key=lambda k: -counts[k]) if _IDENT.match(k) and k.lower() not in _FIXED]
     return keys[:cap]
 
@@ -207,7 +258,7 @@ _DEFAULT_EDGE_PAIRS = (("route_from", "route_to"),)
 
 def _contract_kinds(bindings: dict[str, vaults_mod.VaultBinding]) -> tuple[list[str], list[tuple[str, str]]]:
     """Containment kinds and edge kind pairs: the built-ins plus every vault contract's declarations."""
-    from apo_engine import okf
+    from apo_engine import concepts as okf
 
     kinds, pairs = list(CONTAINMENT_KINDS), list(_DEFAULT_EDGE_PAIRS)
     declared: list[tuple[str, str]] = []
@@ -321,18 +372,21 @@ def _fill_fts(db: sqlite3.Connection, names: list[str], term: str, alias: str) -
 _PART_SPLIT = re.compile(r";\s*(?=[A-Za-z_][\w.-]*:\s)")
 _PART = re.compile(r"^([A-Za-z_][\w.-]*):\s*(.*)$", re.S)
 _LIST_ITEM = re.compile("([+\u2212])(.*?)(?=\\s[+\u2212]|$)")
+_MORE = re.compile(r" \(\+(\d+) more\)$")
 
 
-def _changes(summary: str) -> list[tuple[str | None, str | None, str | None, str | None]]:
-    """Summary → (field, old, new, change) rows: ``f: A → B`` is set; ``f: +x −y`` is added/removed."""
+def _changes(summary: str, more: str = "") -> list[tuple[str | None, str | None, str | None, str | None]]:
+    """Summary → (field, old, new, change) rows: ``f: A → B`` is set; ``f: +x −y`` is added/removed.
+
+    ``more`` is the milestone's ``summary_more``: the changes a capped summary left out."""
     out = []
-    for part in _PART_SPLIT.split(summary):
+    for part in _PART_SPLIT.split(_MORE.sub("", summary)) + (_PART_SPLIT.split(more) if more else []):
         m = _PART.match(part.strip())
         if not m:
             continue
         field, rest = m.group(1), m.group(2).strip()
-        if hs.ARROW in rest:
-            old, new = rest.split(hs.ARROW, 1)
+        if _ARROW in rest:
+            old, new = rest.split(_ARROW, 1)
             out.append((field, _unwrap(old), _unwrap(new), "set"))
             continue
         for sign, item in _LIST_ITEM.findall(rest):
@@ -365,7 +419,7 @@ def _sidecar_milestones(p: Path) -> list:
         if hit and hit[:2] == sig:
             _SIDECAR_CACHE.move_to_end(key)
             return hit[2]
-    data = yaml.load(p.read_text(encoding="utf-8"), Loader=hs._Loader) or {}  # libyaml: ~8x
+    data = yaml.load(p.read_text(encoding="utf-8"), Loader=note_history.service()._Loader) or {}  # libyaml: ~8x
     ms = data.get("milestones") or [] if isinstance(data, dict) else []
     with _SIDECAR_LOCK:
         _SIDECAR_CACHE[key] = (*sig, ms)
@@ -385,8 +439,11 @@ def _check_deadline(deadline: float | None) -> None:
 
 
 def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultBinding],
-                     deadline: float | None = None) -> int:
+                     deadline: float | None = None, incomplete: set[str] | None = None) -> int:
     """``milestones`` rows from the history sidecars on disk.
+
+    ``incomplete`` collects notes with a capped summary whose left-out changes were never
+    stored (written before ``summary_more``).
 
     Walks with the index's own filters: ``.indexignore`` / ``APO_IGNORE`` patterns
     (a sidecar whose note is ignored is skipped too), no dot-path segments, and no
@@ -395,6 +452,9 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
     from apo_engine.index_db import _compile_ignore, _is_ignored, _load_ignore, _prune_dir_names
     from apo_engine.note_format import HISTORY_SIDECAR_GLOB, has_blocked_dot_segment
 
+    hs = note_history.service()
+    if hs is None:  # no history extension: the milestones view is empty
+        return 0
     rows = 0
     for name, b in bindings.items():
         root = Path(b.root).resolve()
@@ -423,12 +483,15 @@ def _fill_milestones(db: sqlite3.Connection, bindings: dict[str, vaults_mod.Vaul
                     if not isinstance(m, dict):
                         continue
                     note = hs.note_for(rel)
-                    summary = str(m.get("summary") or "")
+                    summary, more = str(m.get("summary") or ""), str(m.get("summary_more") or "")
+                    if incomplete is not None and (cut := _MORE.search(summary)):
+                        if int(cut.group(1)) > len(hs.split_parts(more)):
+                            incomplete.add(note)
                     base = (note, name, str(m.get("id") or ""), m.get("version"), str(m.get("date") or ""),
                             str(m.get("author") or ""), str(m.get("source") or ""), summary,
                             Path(note).stem)
                     cause = str(m.get("cause") or "") or None
-                    for f, old, new, change in _changes(summary):
+                    for f, old, new, change in _changes(summary, more):
                         db.execute("INSERT INTO temp.milestones VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                    (*base, f, old, new, change, cause))
                         rows += 1
@@ -495,8 +558,8 @@ def _fill_contract(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultB
     import json
 
     from apo_engine import links as links_mod
-    from apo_engine import okf
-    from apo_engine.type_registry import registered_types
+    from apo_engine import concepts as okf
+    from apo_engine.concepts import registered_types
 
     for i, (name, b) in enumerate(bindings.items()):
         try:
@@ -518,8 +581,11 @@ def _fill_contract(db: sqlite3.Connection, bindings: dict[str, vaults_mod.VaultB
             db.execute("INSERT INTO temp.link_fields VALUES (?,?,?)", (name, key, kind))
 
 
-def index_lag(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connection, alias: str) -> dict[str, Any]:
-    """Per vault: files whose disk mtime is newer than the index, unindexed, or gone."""
+def index_lag(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connection, alias: str,
+              lagging: set[str] | None = None) -> dict[str, Any]:
+    """Per vault: files whose disk mtime is newer than the index, unindexed, or gone.
+
+    ``examples`` holds at most 5 paths; ``lagging`` collects all of them."""
     from apo_engine.index_db import _iter_notes, _load_ignore
 
     out: dict[str, Any] = {}
@@ -546,11 +612,13 @@ def index_lag(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connecti
             else:
                 continue
             oldest = max(oldest, now - mt)
-        gone = [p for p in indexed if p not in seen and not hs.is_sidecar(p)]
+        gone = [p for p in indexed if p not in seen and not note_history.is_sidecar(p)]
         lag = {"stale": len(stale), "unindexed": len(missing), "deleted": len(gone)}
         if stale or missing or gone:
             lag["examples"] = (stale + missing + gone)[:5]
             lag["oldest_pending_s"] = round(oldest, 1)
+            if lagging is not None:
+                lagging.update(stale, missing, gone)
         out[name] = lag
     return out
 
@@ -666,7 +734,7 @@ def _containment_hint(sql: str, bindings: dict[str, vaults_mod.VaultBinding]) ->
     if re.search(r"\bwithin\b", sql, re.I):
         return None
     from apo_engine import links as links_mod
-    from apo_engine import okf
+    from apo_engine import concepts as okf
 
     kinds = set(_contract_kinds(bindings)[0])
     keys: set[str] = set()
@@ -706,6 +774,16 @@ def query(
     bindings, unknown = _pick(vaults)
     if unknown:
         return {"ok": False, "error": "unknown_vault", "message": f"unknown vault(s): {', '.join(unknown)}"}
+    indexed, no_index = _split_indexed(bindings)
+    if no_index and (not indexed or not _names_every_vault(vaults)):
+        n = no_index[0]
+        return {"ok": False, "error": "no_index",
+                "message": f"vault {n}: no index at {bindings[n].index}; run the watcher first"}
+    bindings = indexed
+    if len(bindings) > MAX_VAULTS:
+        return {"ok": False, "error": "too_many_vaults",
+                "message": f"one query reads at most {MAX_VAULTS} vaults and {len(bindings)} are indexed: "
+                           f"pass vaults=[…] with up to {MAX_VAULTS} of {', '.join(bindings)}"}
     try:
         db, cols, alias = _open(bindings)
     except FileNotFoundError as e:
@@ -734,10 +812,11 @@ def query(
                         "tip": _TIP}
         # The time cap covers the query-time fills too, not just the statement.
         deadline = t0 + (int(timeout_ms or TIME_CAP_MS) / 1000.0)
+        incomplete: set[str] = set()
         try:
             if wants_fields_at or re.search(r"\bmilestones\b", low):
                 notes_extra["milestones_source"] = "history sidecars read from disk at query time"
-                _fill_milestones(db, bindings, deadline)
+                _fill_milestones(db, bindings, deadline, incomplete)
             if wants_fields_at:
                 _fill_fields_at(db, names, dates, alias, deadline)
         except _FillTimeout:
@@ -747,7 +826,9 @@ def query(
                                              "values cut at 40 chars; fields without history show today's value")
         if re.search(r"\b(types|link_fields)\b", low):
             _fill_contract(db, bindings, alias)
-        lag = index_lag(bindings, db, alias)
+        lagging: set[str] = set()
+        lag = index_lag(bindings, db, alias, lagging)
+        changed = _changed_fields(bindings, db, alias, lagging) if 0 < len(lagging) <= 5 else {}
 
         guard = _Guard(temp, {f"{alias}{i}" for i in range(len(names))})
         db.set_authorizer(guard)
@@ -766,7 +847,7 @@ def query(
             err: dict[str, Any] = {"ok": False, "error": "sql_error", "message": msg, "tip": _TIP}
             if "no such column" in msg or "syntax error" in msg:
                 err["frontmatter_columns"] = _fm_keys(db, len(names), alias)
-                err["hint"] = 'quote reserved-word columns: "from", "to"; or use props(key, value)'
+                err["hint"] = refusal_hints.sql_error(msg, VIEWS, err["frontmatter_columns"])
             return err
         columns = [d[0] for d in cur.description or []]
         truncated = len(rows) > cap
@@ -801,43 +882,127 @@ def query(
             reply["hint"] = hint
         if ch := _containment_hint(text, bindings):
             reply["hint"] = (reply["hint"] + ". " + ch) if reply.get("hint") else ch
-        lagging = sorted({p for v in lag.values() for p in v.get("examples", [])})
-        if lagging:
-            # Warn only when it can matter: a returned path lags, or the rows carry no paths to check.
-            # index_lag stays in every reply either way.
-            hit = sorted({str(c) for r in out_rows for c in r if isinstance(c, str) and c in lagging})
-            has_paths = any(isinstance(c, str) and c.endswith(".md") for r in out_rows for c in r)
-            if out_rows and not has_paths:  # names only: warn when a lagging note is named in the rows or the SQL
-                stems = {Path(x).stem.lower() for x in lagging}
-                low_sql = text.lower()
-                has_paths = not (any(isinstance(c, str) and c.lower() in stems for r in out_rows for c in r)
-                                 or any(st in low_sql for st in stems))
-            total = sum((v.get("stale") or 0) + (v.get("unindexed") or 0) + (v.get("deleted") or 0) for v in lag.values())
-            if hit or (out_rows and not has_paths) or total > len(lagging):  # examples cap at 5 per vault
-                reply["warning"] = (
-                    ("rows for " + ", ".join(hit) + " may be stale: read_note those paths. " if hit else
-                     "rows carry no paths; if they involve these notes, read_note them. ")
-                    + "Index lags the disk only for: " + ", ".join(lagging[:5]) + "; all other notes are current."
-                )
+        warnings = [w for w in (_lag_warning(text, out_rows, lagging, changed), _cut_history_warning(out_rows, incomplete)) if w]
+        if no_index:
+            warnings.append(f"not searched (no index yet): {', '.join(no_index)}")
+        if warnings:
+            reply["warning"] = " | ".join(warnings)
         reply.update(notes_extra)
         return reply
     finally:
         db.close()
 
 
+def _some(paths: list[str], n: int) -> str:
+    """The first ``n`` paths, and how many more there are."""
+    return ", ".join(paths[:n]) + (f" and {len(paths) - n} more" if len(paths) > n else "")
+
+
+def _returned(rows: list[list[Any]], paths: set[str]) -> tuple[list[str], bool]:
+    """``(paths the rows name, True when the rows carry any note path)``."""
+    cells = {c for r in rows for c in r if isinstance(c, str)}
+    return sorted(cells & paths), any(c.endswith(".md") for c in cells)
+
+
+def _changed_fields(bindings: dict[str, vaults_mod.VaultBinding], db: sqlite3.Connection, alias: str,
+                    lagging: set[str]) -> dict[str, set[str] | None]:
+    """For each lagging path: the frontmatter keys (lower case) whose disk value differs from the index,
+    ``{"body"}`` when only the body changed, or ``None`` when unknown (unindexed, deleted, unreadable)."""
+    from apo_engine.content import note_catalog_json
+
+    out: dict[str, set[str] | None] = {}
+    for i, b in enumerate(bindings.values()):
+        root = Path(b.root)
+        for rel in lagging:
+            row = db.execute(f"SELECT frontmatter FROM {alias}{i}.files WHERE path=?", (rel,)).fetchone()
+            if row is None:
+                if (root / rel).exists():
+                    out[rel] = None  # unindexed here
+                continue
+            try:
+                disk = json.loads(note_catalog_json((root / rel).read_text(encoding="utf-8"), rel) or "{}")
+                old = json.loads(row[0] or "{}")
+            except (OSError, ValueError):
+                out[rel] = None  # deleted or unreadable
+                continue
+            if not isinstance(disk, dict) or not isinstance(old, dict):
+                out[rel] = None
+                continue
+            keys = {k.lower() for k in set(disk) | set(old) if disk.get(k) != old.get(k)}
+            prev = out.get(rel, set())
+            out[rel] = None if prev is None else prev | (keys or {"body"})
+    return out
+
+
+def _may_filter_out(sql: str, fields: set[str] | None) -> bool:
+    """Can this query's FROM/WHERE/GROUP part depend on these changed fields? ``None`` (unknown): yes."""
+    if fields is None:
+        return True
+    low = sql.lower()
+    m = re.search(r"\bfrom\b", low)
+    tail = low[m.start():] if m else low
+    if "body" in fields and re.search(r"\b(fts|chunks)\b", tail):
+        return True
+    return any(re.search(rf"\b{re.escape(f)}\b", tail) for f in fields if f != "body")
+
+
+def _lag_warning(sql: str, rows: list[list[Any]], lagging: set[str],
+                 changed: dict[str, set[str] | None] | None = None) -> str | None:
+    """Warn when index lag can matter: a returned row may hold old values, or a lagging note the rows
+    leave out changed a field the query filters on (so it may now match). With more than 5 notes
+    behind, changes are not compared and every query warns. ``index_lag`` is in every reply either way."""
+    if not lagging:
+        return None
+    hit, has_paths = _returned(rows, lagging)
+    if hit:
+        rest = sorted(lagging - set(hit))
+        return (f"the index is behind the disk for {_some(hit, 20)}: their values in these rows may be wrong; "
+                "read_note them before answering. "
+                + (f"Also behind, not in these rows (a filter may have missed them): {_some(rest, 5)}. " if rest else "")
+                + "All other notes are current.")
+    if changed is None or len(lagging) > 5:
+        relevant = sorted(lagging)
+    else:
+        # A lagging note named in the rows or the SQL (names-only rows) counts as returned.
+        stems = {p: Path(p).stem.lower() for p in lagging}
+        cells = {c.lower() for r in rows for c in r if isinstance(c, str)}
+        low = sql.lower()
+        relevant = sorted(p for p in lagging
+                          if stems[p] in cells or stems[p] in low or _may_filter_out(sql, changed.get(p)))
+    if not relevant:
+        return None
+    if has_paths or not rows:
+        return ("the index is behind the disk for " + _some(relevant, 5) + ", not in these rows; a field this "
+                "query filters on may have changed there, so it may now match: read_note them. "
+                "All other notes are current.")
+    return ("rows carry no paths; the index is behind the disk for " + _some(relevant, 5) + ", which this "
+            "query may involve: read_note them before answering. All other notes are current.")
+
+
+def _cut_history_warning(rows: list[list[Any]], incomplete: set[str]) -> str | None:
+    """Milestones written before ``summary_more`` lost the changes their summary had no room for."""
+    if not incomplete:
+        return None
+    hit, has_paths = _returned(rows, incomplete)
+    if not hit and has_paths:
+        return None
+    return (f"history is incomplete for {_some(hit or sorted(incomplete), 5)}: a summary ending (+N more) lost N "
+            "changes, so a value or change may be missing")
+
+
 def schema(*, vaults: list[str] | None = None) -> dict[str, Any]:
     bindings, unknown = _pick(vaults)
     if unknown:
         return {"ok": False, "error": "unknown_vault", "message": f"unknown vault(s): {', '.join(unknown)}"}
-    keys: list[str] = []
-    try:
-        db, _cols, alias = _open(bindings)
+    counts: dict[str, int] = {}
+    for batch in index_batches(list(bindings)):
+        db, _cols, alias = _open({n: bindings[n] for n in batch})
         try:
-            keys = _fm_keys(db, len(bindings), alias)
+            for k, c in _fm_counts(db, len(batch), alias).items():
+                counts[k] = counts.get(k, 0) + c
         finally:
             db.close()
-    except FileNotFoundError:
-        pass
+    keys = _rank_keys(counts)
     return {
         "ok": True,
         "views": VIEWS,
@@ -851,15 +1016,18 @@ def schema(*, vaults: list[str] | None = None) -> dict[str, Any]:
 
 
 _SCHEMA_ONLY = {"link_fields", "fields_at"}  # queryable and in schema(); left out of the tool description for size
+# Views an extension fills (D24): left out of the description when it is not loaded.
+_VIEW_OWNER = {"milestones": "history", "fields_at": "history", "types": "okf",
+               "link_fields": "okf", "within": "okf", "edges": "okf"}
 _SQL_WORDS = {"FROM", "TO", "ORDER", "GROUP", "WHERE", "SELECT", "INDEX", "KEY", "TABLE", "LIMIT", "DEFAULT"}
 
 
-DESC_MAX = 1520  # chars; with the name and params the query tool must stay under test_mcp_schema_size's 1,920
+DESC_MAX = 1572  # chars (+52 for the A3 evidence budget, so it does not displace frontmatter columns); with the name and params the query tool must stay under test_mcp_schema_size's 1,980
 
 
 def _link_keys(vaults: list[str] | None) -> set[str]:
     """Frontmatter keys the vaults' OKF contracts declare as link fields (lowercased)."""
-    from apo_engine import okf
+    from apo_engine import concepts as okf
 
     out: set[str] = set()
     try:
@@ -897,7 +1065,7 @@ def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_M
     def ddl(shown: list[str], cut: bool) -> str:
         out = []
         for v, cols in VIEWS.items():
-            if v in _SCHEMA_ONLY:
+            if v in _SCHEMA_ONLY or _VIEW_OWNER.get(v, "") not in loaded:
                 continue
             names = [c for c in cols if c not in ("<key>",)]
             if v == "notes":
@@ -905,17 +1073,23 @@ def tool_description(vaults: list[str] | None = None, *, max_chars: int = DESC_M
             out.append(f"{v}({', '.join(names)});")
         return " ".join(out)
 
+    from apo_engine import extensions as apo_extensions
+
+    loaded = {"", *apo_extensions.registry().names()}
+    okf_rules = (" within = containment at any depth: SELECT name FROM within WHERE ancestor_name='<place>'."
+                 " edges = route notes: SELECT from_name, to_name FROM edges WHERE from_name='<place>';"
+                 " JOIN notes USING(vault,path) for their fields; WITH RECURSIVE for paths."
+                 " types.registered=0: not in the OKF contract.") if "okf" in loaded else ""
+    budget = "the note, its milestones and one fts query suffice." if "history" in loaded else "the note and one fts query suffice."
     # Wording from the 2026-12-16 A/B ("both": view examples + no re-read): h8_deep 1/4 -> 4/4, calls ~halved.
     rules = (" -- [[links]] unwrapped; text compares ignore case; list items are props rows; fts needs WHERE q='term'."
-             " within = containment at any depth: SELECT name FROM within WHERE ancestor_name='<place>'."
-             " edges = route notes: SELECT from_name, to_name FROM edges WHERE from_name='<place>';"
-             " JOIN notes USING(vault,path) for their fields; WITH RECURSIVE for paths."
-             " types.registered=0: not in the OKF contract."
+             + okf_rules +
              " Rows are current unless a warning names a path: read_note only those; do not re-read notes to confirm a query."
              # Stop rule, 2026-12-16 A/B (n=2-4): Inkling hard 15/20 -> 19/20; Qwen4 median calls 15 -> 8.
+             # Evidence budget ("…suffice"): A/B A3, 2026-12-22.
              " Answer once each claim is backed by a returned row;"
              " if two different lookups return nothing, or rows find the subject but none states the fact,"
-             " say it is not recorded.")
+             " say it is not recorded; " + budget)
 
     def build(shown: list[str], cut: bool) -> str:
         more = " Every frontmatter key is a notes column." if (cut or not keys) else ""
