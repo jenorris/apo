@@ -364,7 +364,7 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
 
 ### Fixed
 
-- **`query` warns on counts again when the index lags.** Since the reply diet, a reply with no note paths warned only when a lagging note's name was in the rows or the SQL, so `COUNT(*)` and other number-only replies silently used stale rows. Number-only replies now always carry the warning.
+- **`query` warns when index lag can change the answer.** Since the reply diet, a reply with no note paths warned only when a lagging note's name was in the rows or the SQL, so `COUNT(*)` and other number-only replies silently used stale rows. Number-only replies now always carry the warning. Replies also warn when a lagging note is not in the rows but changed a field the query filters on, because it may now match on disk (it used to warn only when a lagging path was returned). With more than 5 notes behind, every query warns.
 - **Crash recovery keeps later edits.** Rolling back an interrupted move or batch overwrote notes changed since the crash, without taking their locks. It now undoes a note only when it still holds what the interrupted change left there. Others are kept and named in `warning`, and their earlier text is saved in `txn/kept/`.
 - **`edit_table` compares numbers as numbers.** `Qty > 1` matched every row and `Qty = 1` none, because cells are text. Deleting the last rows no longer removes the header.
 - **`edit_note` / `edit_notes` refuse malformed edits.** A missing or misnamed `new` deleted text and a null wrote `None`. `heading` now applies to `{after, new}`, `position: "start"` works without a heading, and `frontmatter_patch` follows RFC 7386 for `{}` and for null on a missing key.

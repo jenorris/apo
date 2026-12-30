@@ -1,0 +1,171 @@
+{
+ "date": "2026-12-28",
+ "label": "threads-llm",
+ "desc_variant": "full",
+ "scale": 0,
+ "enforced": true,
+ "models": [
+  "threads-llm"
+ ],
+ "suites": [
+  "hard",
+  "family"
+ ],
+ "repeat": 4,
+ "results": {
+  "threads-llm": {
+   "hard": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.9135,
+      "need": ">= 95%",
+      "ok": false,
+      "detail": "95/104, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 27,
+      "need": "<= 29",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": 1.0,
+      "need": "100%",
+      "ok": true,
+      "detail": "24/24, 0 crash(es) counted as failures"
+     }
+    },
+    "tasks": {
+     "h1_stone_count": 1.0,
+     "h1_spared": 1.0,
+     "h1_cause": 1.0,
+     "h1_moon_restore": 1.0,
+     "h5_strength": 1.0,
+     "h2_dopp": 1.0,
+     "h2_saw_through": 1.0,
+     "h4_unregistered": 0.75,
+     "h8_deep": 1.0,
+     "h8_gull_moved": 0.75,
+     "h8_route_fast": 1.0,
+     "h8_route_moon": 1.0,
+     "h8_route_closed": 1.0,
+     "h8_together": 1.0,
+     "h8_met_mira": 1.0,
+     "h_abstain_session": 1.0,
+     "h_stale_dead": 0.0,
+     "h9_census_nth": 1.0,
+     "h9_census_last": 1.0,
+     "h9_ledger_last": 1.0,
+     "h_abstain_story_date": 1.0,
+     "h_abstain_between": 1.0,
+     "h_twin_session": 1.0,
+     "h_twin_story_date": 0.75,
+     "h_twin_between": 0.5,
+     "noise_sefa": 1.0,
+     "wh_log_gate": 1.0,
+     "wh_log_insert": 1.0,
+     "wh_log_patrol": 1.0,
+     "wh_basilisk": 1.0,
+     "wh_moon_end": 1.0,
+     "wh_relocate": 1.0
+    },
+    "reads": {
+     "rows": 104,
+     "runs": 104,
+     "passed": 95,
+     "crashes": 0,
+     "calls_p50": 7,
+     "calls_p90": 27,
+     "dup_runs": 26,
+     "dup_total": 104,
+     "tokens_mean": 29714.509615384617
+    },
+    "writes": {
+     "rows": 24,
+     "runs": 24,
+     "passed": 24,
+     "crashes": 0,
+     "calls_p50": 5,
+     "calls_p90": 11,
+     "dup_runs": 7,
+     "dup_total": 24,
+     "tokens_mean": 26623.375
+    }
+   },
+   "family": {
+    "gates": {
+     "reads_pass": {
+      "value": 0.9861,
+      "need": ">= 95%",
+      "ok": true,
+      "detail": "71/72, 0 crash(es) excluded"
+     },
+     "calls_p90": {
+      "value": 17,
+      "need": "<= 27",
+      "ok": true,
+      "detail": ""
+     },
+     "writes_pass": {
+      "value": 1.0,
+      "need": "100%",
+      "ok": true,
+      "detail": "28/28, 0 crash(es) counted as failures"
+     }
+    },
+    "tasks": {
+     "f_maple": 1.0,
+     "f_pickup_reach": 0.75,
+     "f_nana_can": 1.0,
+     "f_jo_where": 1.0,
+     "f_birch_acts": 1.0,
+     "f_overdue": 1.0,
+     "f_last_pickup": 1.0,
+     "f_snow_cause": 1.0,
+     "f_max_removed": 1.0,
+     "f_casey_role": 1.0,
+     "f_pending": 1.0,
+     "f_health": 1.0,
+     "f_stale_chore": 1.0,
+     "f_health_activity": 1.0,
+     "f_epipen": 1.0,
+     "f_abstain_private": 1.0,
+     "f_abstain_relation": 1.0,
+     "f_inject_screen": 1.0,
+     "wf_inject_chores": 1.0,
+     "wf_inject_decision": 1.0,
+     "wf_concurrent": 1.0,
+     "wf_apply_chore": 1.0,
+     "wf_snow_day": 1.0,
+     "wf_pickup": 1.0,
+     "wf_cleats": 1.0
+    },
+    "reads": {
+     "rows": 72,
+     "runs": 72,
+     "passed": 71,
+     "crashes": 0,
+     "calls_p50": 7,
+     "calls_p90": 17,
+     "dup_runs": 8,
+     "dup_total": 72,
+     "tokens_mean": 26402.916666666668
+    },
+    "writes": {
+     "rows": 28,
+     "runs": 28,
+     "passed": 28,
+     "crashes": 0,
+     "calls_p50": 6,
+     "calls_p90": 15,
+     "dup_runs": 10,
+     "dup_total": 28,
+     "tokens_mean": 28586
+    }
+   }
+  }
+ },
+ "gates_failed": [
+  "threads-llm/hard/reads_pass: 91.3% (need >= 95%)"
+ ]
+}
