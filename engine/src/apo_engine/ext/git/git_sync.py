@@ -18,6 +18,9 @@ landing, and ``VaultSyncController.tick`` retries with exponential backoff
 (60s × 2^n, capped at ``pull_interval_seconds``) — pull ff-only, then push any
 backlog. A ``blocked`` status whose stored error is a transient network error
 (written before this distinction existed) self-heals to ``offline``.
+
+A lost push race and a ``blocked`` vault recover by themselves: see
+:mod:`apo_engine.ext.git.git_heal`.
 """
 
 from __future__ import annotations
@@ -32,14 +35,14 @@ import subprocess
 import threading
 import time
 import warnings
-from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from apo_engine import config, vaults
+from apo_engine import vaults
 from apo_engine.ext.git import git_contract
+from apo_engine.ext.git.commit_message import commit_message_parts
 
 # Child of the "apo" logger `watch.py` configures with a rotating, timestamped
 # handler — no separate wiring needed here (see `watch._configure_logging`).
@@ -95,6 +98,10 @@ _GIT_NETWORK_TIMEOUT_S = 30.0
 _NOTIFY_TIMEOUT_S = 20.0
 # Offline retry backoff: 60s × 2^n, capped at the vault's pull interval.
 _OFFLINE_BASE_DELAY_S = 60.0
+# Blocked probe backoff (self-heal): 120s × 2^n, capped at an hour, so a real
+# conflict costs at most one fetch per hour.
+_BLOCKED_BASE_DELAY_S = 120.0
+_BLOCKED_MAX_DELAY_S = 3600.0
 # Abort a transfer that stalls below 1 KB/s for 20s instead of waiting out the
 # whole network timeout.
 _NETWORK_GIT_CONFIG = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=20")
@@ -133,7 +140,7 @@ _STATUS_REL = Path(".apo") / "git-sync-status.json"
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
 
-Action = Literal["status", "run", "pull", "rebase", "clear_block"]
+Action = Literal["status", "run", "pull", "rebase", "clear_block", "heal"]
 
 
 @dataclass(frozen=True)
@@ -148,6 +155,7 @@ class SyncSettings:
     default_branch: str = "main"
     never_commit: tuple[str, ...] = ()
     remote: str = ""
+    self_heal: bool = True
 
 
 def _lock_for(root: Path) -> threading.Lock:
@@ -267,6 +275,7 @@ def sync_settings(vault_root: Path) -> SyncSettings:
         default_branch=branch,
         never_commit=tuple(str(p) for p in never if str(p).strip()),
         remote=remote,
+        self_heal=bool(sync.get("self_heal", True)),
     )
 
 
@@ -378,8 +387,25 @@ def offline_backoff_seconds(retry_count: int, cap_seconds: float) -> float:
 
 def offline_retry_due(status: dict[str, Any], *, now: datetime | None = None) -> bool:
     """True if ``status`` is offline and its ``next_retry_at`` has passed."""
-    if status.get("state") != "offline":
-        return False
+    return status.get("state") == "offline" and _retry_time_passed(status, now=now)
+
+
+def blocked_backoff_seconds(retry_count: int) -> float:
+    """Delay before blocked probe ``retry_count`` (0-based): 120s × 2^n, capped."""
+    n = max(0, int(retry_count))
+    return min(_BLOCKED_BASE_DELAY_S * (2 ** min(n, 32)), _BLOCKED_MAX_DELAY_S)
+
+
+def blocked_retry_due(status: dict[str, Any], *, now: datetime | None = None) -> bool:
+    """True if ``status`` is blocked and its self-heal probe is due.
+
+    A block without ``next_retry_at`` (written by an older engine) is due at
+    once, so upgrading heals a vault that is already stuck.
+    """
+    return status.get("state") == "blocked" and _retry_time_passed(status, now=now)
+
+
+def _retry_time_passed(status: dict[str, Any], *, now: datetime | None = None) -> bool:
     raw = status.get("next_retry_at")
     if not raw:
         return True
@@ -444,8 +470,11 @@ def _network_failure(
 
 
 def _settle_local_ok(status: dict[str, Any]) -> None:
-    """Mark a local-only success ``ok`` — unless offline, which only the remote clears."""
-    if status.get("state") == "offline":
+    """Mark a local-only success ``ok``, unless only the remote can clear the state.
+
+    That is ``offline``, and ``blocked`` during a self-heal probe.
+    """
+    if status.get("state") in ("offline", "blocked"):
         return
     status["state"] = "ok"
     status["error"] = None
@@ -497,11 +526,22 @@ def _notify_blocked(vault_root: Path, error: str) -> None:
 
 
 def _block(vault_root: Path, error: str, *, st: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Block sync and schedule the next self-heal probe.
+
+    Blocking an already blocked vault (a failed probe) keeps the original
+    ``blocked_at``, backs off further, and does not notify again.
+    """
     status = dict(st or read_status(vault_root))
     was_blocked = status.get("state") == "blocked"
+    now = _utcnow()
+    n = int(status.get("retry_count") or 0) + 1 if was_blocked else 0
     status["state"] = "blocked"
     status["error"] = error[:800]
-    status["blocked_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if not (was_blocked and status.get("blocked_at")):
+        status["blocked_at"] = now.isoformat(timespec="seconds")
+    status["offline_since"] = None
+    status["retry_count"] = n
+    status["next_retry_at"] = (now + timedelta(seconds=blocked_backoff_seconds(n))).isoformat(timespec="seconds")
     written = write_status(vault_root, status)
     if not was_blocked:
         _notify_blocked(vault_root, error)
@@ -615,96 +655,6 @@ def list_stageable_paths(vault_root: Path, never_commit: tuple[str, ...] | list[
     return out
 
 
-_PATHS_BODY_MAX = 40
-_TOP_FOLDERS_MAX = 3
-
-
-def _folder_key(path: str) -> str:
-    """First two path segments (``areas/threads``), or one if shallow."""
-    parts = [p for p in path.replace("\\", "/").split("/") if p and p != "."]
-    if len(parts) >= 2:
-        return f"{parts[0]}/{parts[1]}"
-    if len(parts) == 1:
-        return parts[0]
-    return "."
-
-
-def paths_summary_bits(paths: list[str] | tuple[str, ...]) -> dict[str, str]:
-    """Mechanical folder summary for commit-message templates."""
-    counts: Counter[str] = Counter(_folder_key(p) for p in paths)
-    ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
-    top = ordered[:_TOP_FOLDERS_MAX]
-    folders = ", ".join(name for name, _ in top)
-    extra = len(ordered) - len(top)
-    if extra > 0:
-        folders = f"{folders} +{extra} more" if folders else f"+{extra} more"
-    n = str(len(paths))
-    return {
-        "path_count": n,
-        "top_folders": folders,
-        "paths_summary": folders,
-    }
-
-
-def paths_body(
-    paths: list[str] | tuple[str, ...],
-    *,
-    max_lines: int = _PATHS_BODY_MAX,
-) -> str:
-    """Commit body trailer listing changed paths (capped)."""
-    lines = [f"- {p}" for p in paths]
-    if len(lines) > max_lines:
-        rest = len(lines) - max_lines
-        lines = lines[:max_lines] + [f"… and {rest} more"]
-    return "Paths:\n" + "\n".join(lines)
-
-
-def format_commit_message(
-    template: str,
-    *,
-    now: datetime | None = None,
-    paths: list[str] | tuple[str, ...] = (),
-) -> str:
-    """Expand time + path placeholders in ``sync.commit_message_template``.
-
-    Known tokens: ``{iso_local}``, ``{iso_utc}``, ``{path_count}``,
-    ``{top_folders}``, ``{paths_summary}`` (alias of top_folders).
-    Unknown ``{…}`` tokens are left literal.
-    """
-    tz = config.local_tzinfo()
-    dt = now or datetime.now(timezone.utc)
-    if dt.tzinfo is None and tz is not None:
-        dt = dt.replace(tzinfo=tz)
-    local = dt.astimezone(tz)
-    iso_local = local.strftime("%Y-%m-%d %H:%M %Z").strip()
-    iso_utc = dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    bits = paths_summary_bits(paths)
-    msg = (
-        template.replace("{iso_local}", iso_local)
-        .replace("{iso_utc}", iso_utc)
-        .replace("{path_count}", bits["path_count"])
-        .replace("{top_folders}", bits["top_folders"])
-        .replace("{paths_summary}", bits["paths_summary"])
-    )
-    return msg.strip() or f"apo: sync {iso_local}"
-
-
-def commit_message_parts(
-    template: str,
-    *,
-    message: str | None = None,
-    paths: list[str] | tuple[str, ...] = (),
-    now: datetime | None = None,
-) -> tuple[str, str]:
-    """Subject (agent message or template) + Paths body trailer."""
-    agent = (message or "").strip()
-    if agent:
-        subject = agent
-    else:
-        subject = format_commit_message(template, now=now, paths=paths)
-    return subject, paths_body(paths)
-
-
 def commit_and_push(
     vault_root: Path,
     *,
@@ -761,8 +711,14 @@ def commit_and_push(
     }
 
 
-def _commit_local(vault_root: Path, *, message: str | None) -> dict[str, Any]:
-    """Stage and commit (no push). Call inside :func:`worktree_gate`."""
+def _commit_local(
+    vault_root: Path, *, message: str | None = None, while_blocked: bool = False
+) -> dict[str, Any]:
+    """Stage and commit (no push). Call inside :func:`worktree_gate`.
+
+    ``while_blocked`` (self-heal) commits although the vault is blocked, and
+    leaves it blocked: only a working remote clears that.
+    """
     settings = sync_settings(vault_root)
     st = read_status(vault_root)
     reason = unsafe_git_state(vault_root)
@@ -770,7 +726,7 @@ def _commit_local(vault_root: Path, *, message: str | None) -> dict[str, Any]:
         _block(vault_root, f"unsafe_git_state: {reason}", st=st)
         return {"ok": False, "error": "unsafe_git_state", "message": reason, "status": read_status(vault_root)}
 
-    if is_blocked(vault_root):
+    if is_blocked(vault_root) and not while_blocked:
         return {
             "ok": False,
             "error": "blocked",
@@ -867,8 +823,26 @@ def _commit_local(vault_root: Path, *, message: str | None) -> dict[str, Any]:
 
 def _push(vault_root: Path, settings: SyncSettings) -> dict[str, Any]:
     st = read_status(vault_root)
+    from apo_engine.ext.git import git_heal
+
     # Intentionally never pass --force / --force-with-lease.
     proc = _run_git_network(vault_root, "push", "--end-of-options")
+    races = 0
+    while (
+        proc.returncode != 0
+        and settings.self_heal
+        and races < git_heal.PUSH_RACE_RETRIES
+        and git_heal.is_push_race(proc.stderr or proc.stdout)
+    ):
+        # Another clone pushed first. Replay our commits on its tip and retry:
+        # the push stays a fast-forward, so still no force.
+        races += 1
+        raced = git_heal.replay_after_race(vault_root, settings)
+        if raced is not None:
+            return raced
+        st = read_status(vault_root)
+        logger.info("[%s] git-sync: push raced another clone; rebased and retrying (%d)", vault_root.name, races)
+        proc = _run_git_network(vault_root, "push", "--end-of-options")
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "git push failed").strip()
         # Try setting upstream once if missing
@@ -1007,27 +981,22 @@ def rebase_onto_remote(vault_root: Path) -> dict[str, Any]:
         return _network_failure(vault_root, err, "fetch_failed", st=st)
 
     from apo_engine.atomic_io import NoteLockTimeout
+    from apo_engine.ext.git import git_heal
 
     try:
         with worktree_gate(vault_root):
-            proc = _run_git(vault_root, "rebase", f"origin/{settings.default_branch}")
-            abort = _run_git(vault_root, "rebase", "--abort") if proc.returncode != 0 else None
+            rebase_err = git_heal.rebase_local_onto(vault_root, f"origin/{settings.default_branch}")
     except NoteLockTimeout as e:
         return _busy(vault_root, e)
-    if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or "git rebase failed").strip()
-        assert abort is not None
-        if abort.returncode != 0:
-            abort_err = (abort.stderr or abort.stdout or "").strip()[:200]
-            err = f"{err} (rebase --abort also failed: {abort_err}; working tree may still be mid-rebase)"
-        _block(vault_root, f"rebase_conflict: {err}", st=st)
-        return {"ok": False, "error": "rebase_conflict", "message": err[:500], "status": read_status(vault_root)}
+    if rebase_err:
+        _block(vault_root, rebase_err, st=st)
+        return {"ok": False, "error": "rebase_conflict", "message": rebase_err[:500], "status": read_status(vault_root)}
 
     st = read_status(vault_root)
     st["last_pull"] = {
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "ok": True,
-        "summary": f"rebased onto origin/{settings.default_branch}: {(proc.stdout or '').strip()[:380]}",
+        "summary": f"rebased onto origin/{settings.default_branch}",
     }
     st["state"] = "ok"
     st["error"] = None
@@ -1057,10 +1026,11 @@ def run_action(
     *,
     message: str | None = None,
 ) -> dict[str, Any]:
-    """MCP entry: status | run | pull | rebase | clear_block."""
+    """MCP entry: status | run | pull | rebase | clear_block | heal."""
     with _lock_for(vault_root):
         if action == "status":
             st = read_status(vault_root)
+            retrying = st.get("state") in ("offline", "blocked")
             return {
                 "ok": True,
                 "action": "status",
@@ -1068,14 +1038,16 @@ def run_action(
                 "contract_active": git_contract.git_contract_active(vault_root),
                 "unsafe": unsafe_git_state(vault_root),
                 "offline": st.get("state") == "offline",
-                "next_retry_at": st.get("next_retry_at") if st.get("state") == "offline" else None,
-                "retry_count": int(st.get("retry_count") or 0) if st.get("state") == "offline" else 0,
+                "blocked": st.get("state") == "blocked",
+                "self_heal": sync_settings(vault_root).self_heal,
+                "next_retry_at": st.get("next_retry_at") if retrying else None,
+                "retry_count": int(st.get("retry_count") or 0) if retrying else 0,
                 "status": st,
             }
         if action == "clear_block":
             st = clear_block(vault_root)
             return {"ok": True, "action": "clear_block", "status": st}
-        if not sync_enabled(vault_root) and action in ("run", "pull", "rebase"):
+        if not sync_enabled(vault_root) and action in ("run", "pull", "rebase", "heal"):
             # Tool may still run when contract active but sync disabled? MVP: opt-in.
             # Allow explicit tool run even if sync.enabled false when contract active —
             # agents need force sync. Only require contract active.
@@ -1089,6 +1061,11 @@ def run_action(
             return {**pull_ff_only(vault_root), "action": "pull"}
         if action == "rebase":
             return {**rebase_onto_remote(vault_root), "action": "rebase"}
+        if action == "heal":
+            # An explicit heal runs now, whatever the backoff clock and self_heal say.
+            from apo_engine.ext.git import git_heal
+
+            return {**git_heal.heal_block(vault_root), "action": "heal"}
         if action == "run":
             return {**commit_and_push(vault_root, message=message), "action": "run"}
         return {"ok": False, "error": "bad_request", "message": f"unknown action {action!r}"}
@@ -1097,9 +1074,12 @@ def run_action(
 class VaultSyncController:
     """Per-vault debounce + idle pull for ``apo-engine watch``."""
 
-    def __init__(self, vault_root: Path, *, verbose: bool = False) -> None:
+    def __init__(self, vault_root: Path, *, verbose: bool = False, label: str | None = None) -> None:
         self.root = vault_root
         self.verbose = verbose
+        # Vaults share one log: without a label, a healthy vault's "pull: ok"
+        # reads as if a blocked one were syncing.
+        self.label = label or vault_root.name
         self._commit_due_at: float | None = None
         self._last_pull_at: float = 0.0
         self._lock = threading.Lock()
@@ -1119,12 +1099,14 @@ class VaultSyncController:
         if not sync_enabled(self.root):
             return
         st = read_status(self.root)
+        settings = sync_settings(self.root)
         if st.get("state") == "blocked":
             if _heal_transient_block(self.root, st) is None:
+                if settings.self_heal and not index_busy and blocked_retry_due(st) and self._index_ready("self-heal"):
+                    self._heal()
                 return
             if self.verbose:
-                logger.info("git-sync: network-error block converted to offline; retrying")
-        settings = sync_settings(self.root)
+                logger.info("[%s] git-sync: network-error block converted to offline; retrying", self.label)
         now = time.monotonic()
 
         due_commit = False
@@ -1142,19 +1124,20 @@ class VaultSyncController:
                     if self._commit_due_at is None:
                         self._commit_due_at = time.monotonic() + settings.debounce_seconds
                 if self.verbose:
-                    logger.info("git-sync commit: %s", result.get("message"))
+                    logger.info("[%s] git-sync commit: %s", self.label, result.get("message"))
                 return
             if self.verbose:
                 if result.get("ok") and result.get("committed"):
                     logger.info(
-                        "git-sync commit: %s %r",
+                        "[%s] git-sync commit: %s %r",
+                        self.label,
                         result.get("hash", "")[:8],
                         result.get("message"),
                     )
                 elif result.get("error") == "offline":
-                    logger.info("git-sync offline (commit kept local): %s", result.get("message"))
+                    logger.info("[%s] git-sync offline (commit kept local): %s", self.label, result.get("message"))
                 elif not result.get("ok"):
-                    logger.warning("git-sync blocked: %s", result.get("message"))
+                    logger.warning("[%s] git-sync blocked: %s", self.label, result.get("message"))
             return
 
         # Idle pull: no pending commit debounce, index not busy
@@ -1162,15 +1145,7 @@ class VaultSyncController:
             commit_waiting = self._commit_due_at is not None
         if commit_waiting or index_busy:
             return
-        from apo_engine import core as _core
-
-        if _core.index_lock_backoff_active():
-            if self.verbose:
-                logger.info("git-sync pull: skipped (index_busy)")
-            return
-        if _core.is_wal_over_limit():
-            if self.verbose:
-                logger.info("git-sync pull: skipped (wal_over_limit)")
+        if not self._index_ready("pull"):
             return
         if offline_retry_due(read_status(self.root)):
             # Offline retry runs on its own backoff clock, not the pull interval.
@@ -1186,6 +1161,43 @@ class VaultSyncController:
         self._last_pull_at = now
         self._pull_then_push_backlog(label="pull")
 
+    def _index_ready(self, what: str) -> bool:
+        """False while the index should not be handed a batch of changed notes."""
+        from apo_engine import core as _core
+
+        reason = None
+        if _core.index_lock_backoff_active():
+            reason = "index_busy"
+        elif _core.is_wal_over_limit():
+            reason = "wal_over_limit"
+        if reason and self.verbose:
+            logger.info("[%s] git-sync %s: skipped (%s)", self.label, what, reason)
+        return reason is None
+
+    def _heal(self) -> None:
+        """Run one self-heal probe for a blocked vault and log the outcome."""
+        from apo_engine.ext.git import git_heal
+
+        with _lock_for(self.root):
+            result = git_heal.heal_block(self.root)
+        if result.get("healed"):
+            logger.info(
+                "[%s] git-sync self-heal: unblocked, %s%s",
+                self.label,
+                result.get("summary"),
+                " (pushed backlog)" if result.get("pushed") else "",
+            )
+            return
+        st = result.get("status") or {}
+        logger.warning(
+            "[%s] git-sync self-heal: still %s (%s), next try %s: %s",
+            self.label,
+            st.get("state"),
+            result.get("error"),
+            st.get("next_retry_at"),
+            result.get("message"),
+        )
+
     def _pull_then_push_backlog(self, *, label: str) -> None:
         """ff-only pull, then push any local commits a failed push left behind."""
         with _lock_for(self.root):
@@ -1197,10 +1209,10 @@ class VaultSyncController:
         if not self.verbose:
             return
         if result.get("error") == "busy":
-            logger.info("git-sync %s: %s", label, result.get("message"))
+            logger.info("[%s] git-sync %s: %s", self.label, label, result.get("message"))
         elif result.get("ok"):
-            logger.info("git-sync %s: ok%s", label, " (pushed backlog)" if result.get("pushed") else "")
+            logger.info("[%s] git-sync %s: ok%s", self.label, label, " (pushed backlog)" if result.get("pushed") else "")
         elif result.get("error") == "offline":
-            logger.info("git-sync %s: still offline: %s", label, result.get("message"))
+            logger.info("[%s] git-sync %s: still offline: %s", self.label, label, result.get("message"))
         else:
-            logger.warning("git-sync %s blocked: %s", label, result.get("message"))
+            logger.warning("[%s] git-sync %s blocked: %s", self.label, label, result.get("message"))

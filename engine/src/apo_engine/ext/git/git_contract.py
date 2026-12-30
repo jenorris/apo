@@ -46,6 +46,7 @@ KNOWN_SYNC_KEYS = frozenset(
         "pull_interval_seconds",
         "commit_message_template",
         "auto_push",
+        "self_heal",
     }
 )
 # Cache for the watcher's hot path (git-sync tick runs per vault per second).

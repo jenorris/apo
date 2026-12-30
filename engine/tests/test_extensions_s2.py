@@ -67,7 +67,7 @@ class GitOffTest(unittest.TestCase):
             self.assertEqual(out.get("extension"), "git")
 
     def test_no_git_sync_watch_hook_without_git(self):
-        binding = SimpleNamespace(root="/tmp/v")
+        binding = SimpleNamespace(name="v", root="/tmp/v")
         _with("none")
         self.assertEqual(ex.watch_hooks(binding), [])
 
@@ -77,7 +77,7 @@ class GitOffTest(unittest.TestCase):
         ext = GitExtension()
         ctl = mock.Mock()
         with mock.patch("apo_engine.ext.git.git_sync.VaultSyncController", return_value=ctl):
-            names = [n for n, _ in ext.watch_hooks(SimpleNamespace(root="/tmp/v"))]
+            names = [n for n, _ in ext.watch_hooks(SimpleNamespace(name="v", root="/tmp/v"))]
         self.assertEqual(names, ["git_sync"])
         ext.on_event("apo_writes", {"root": "/tmp/other"})
         ctl.note_apo_writes.assert_not_called()

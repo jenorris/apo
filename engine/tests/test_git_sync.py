@@ -15,7 +15,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from apo_engine import config, ops
-from apo_engine.ext.git import git_sync
+from apo_engine.ext.git import commit_message, git_sync
 
 
 def _git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -64,10 +64,10 @@ class GitSyncHelpersTest(unittest.TestCase):
     def test_format_commit_message(self):
         dt = datetime(2026, 8, 3, 0, 35, tzinfo=ZoneInfo("America/New_York"))
         with unittest.mock.patch.dict(os.environ, {"APO_TIMEZONE": "America/New_York"}):
-            msg = git_sync.format_commit_message("apo: sync {iso_local}", now=dt)
+            msg = commit_message.format_commit_message("apo: sync {iso_local}", now=dt)
         self.assertEqual(msg, "apo: sync 2026-08-03 00:35 EDT")
         with unittest.mock.patch.dict(os.environ, {"APO_TIMEZONE": "Europe/Berlin"}):
-            msg = git_sync.format_commit_message("apo: sync {iso_local}", now=dt)
+            msg = commit_message.format_commit_message("apo: sync {iso_local}", now=dt)
         self.assertEqual(msg, "apo: sync 2026-08-03 06:35 CEST")
 
     def test_paths_summary_bits_top_folders_and_truncation(self):
@@ -82,7 +82,7 @@ class GitSyncHelpersTest(unittest.TestCase):
             "system/config/z.md",
             "note.md",
         ]
-        bits = git_sync.paths_summary_bits(paths)
+        bits = commit_message.paths_summary_bits(paths)
         self.assertEqual(bits["path_count"], "9")
         self.assertEqual(bits["top_folders"], bits["paths_summary"])
         # areas/threads (3), inbox/daily (2), then alphabetical among count=1:
@@ -96,7 +96,7 @@ class GitSyncHelpersTest(unittest.TestCase):
         dt = datetime(2026, 8, 4, 14, 27, tzinfo=ZoneInfo("America/New_York"))
         tmpl = "apo: sync {iso_local} · {path_count} paths · {top_folders}"
         with unittest.mock.patch.dict(os.environ, {"APO_TIMEZONE": "America/New_York"}):
-            msg = git_sync.format_commit_message(
+            msg = commit_message.format_commit_message(
                 tmpl,
                 now=dt,
                 paths=["areas/threads/a.md", "inbox/daily/d.md"],
@@ -108,13 +108,13 @@ class GitSyncHelpersTest(unittest.TestCase):
         # Unknown tokens stay literal
         self.assertIn(
             "{unknown}",
-            git_sync.format_commit_message("x {unknown} {path_count}", paths=["a.md"]),
+            commit_message.format_commit_message("x {unknown} {path_count}", paths=["a.md"]),
         )
 
     def test_commit_message_parts_agent_vs_template(self):
         paths = ["areas/threads/a.md"]
         tmpl = "apo: sync {iso_local} · {path_count} paths · {top_folders}"
-        subj, body = git_sync.commit_message_parts(
+        subj, body = commit_message.commit_message_parts(
             tmpl,
             message="agent: outcome",
             paths=paths,
@@ -123,14 +123,14 @@ class GitSyncHelpersTest(unittest.TestCase):
         self.assertIn("Paths:", body)
         self.assertIn("- areas/threads/a.md", body)
 
-        subj2, body2 = git_sync.commit_message_parts(tmpl, paths=paths)
+        subj2, body2 = commit_message.commit_message_parts(tmpl, paths=paths)
         self.assertIn("1 paths", subj2)
         self.assertIn("areas/threads", subj2)
         self.assertEqual(body2, body)
 
     def test_paths_body_cap(self):
         paths = [f"f/{i}.md" for i in range(45)]
-        body = git_sync.paths_body(paths)
+        body = commit_message.paths_body(paths)
         self.assertIn("… and 5 more", body)
         self.assertEqual(len([ln for ln in body.splitlines() if ln.startswith("- ")]), 40)
 
@@ -679,7 +679,7 @@ class GitSyncOfflineTest(_VaultRepoCase):
         self.assertEqual(st["state"], "blocked")
         self.assertEqual(st["error"], err)
 
-    def test_non_ff_divergence_still_blocks(self):
+    def test_push_race_with_conflict_still_blocks(self):
         clone = self.tmp / "other"
         _git(self.tmp, "clone", str(self.bare), str(clone))
         _git(clone, "config", "user.email", "test@example.com")
@@ -691,7 +691,7 @@ class GitSyncOfflineTest(_VaultRepoCase):
         (self.vault / "note.md").write_text("# local\n", encoding="utf-8")
         out = git_sync.commit_and_push(self.vault)
         self.assertFalse(out["ok"], msg=out)
-        self.assertEqual(out["error"], "push_failed")
+        self.assertEqual(out["error"], "rebase_conflict")
         self.assertEqual(git_sync.read_status(self.vault)["state"], "blocked")
 
     def test_network_timeout_goes_offline(self):

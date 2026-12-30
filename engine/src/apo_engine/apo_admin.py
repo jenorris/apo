@@ -127,13 +127,14 @@ _ADMIN_CATALOG: dict[str, dict[str, Any]] = {
         "description": (
             "Git contract sync: status, commit+push (run), ff-only pull, rebase "
             "local commits onto the remote tip when pull can't fast-forward, or "
-            "clear_block. Opt-in via sync.enabled."
+            "clear_block, or heal a blocked vault now (fetch, fast-forward or rebase, "
+            "push; the watcher also does this on a backoff). Opt-in via sync.enabled."
         ),
         "read_only": False,
         "destructive": False,
-        "confirm_policy": "action=run|pull|rebase",
+        "confirm_policy": "action=run|pull|rebase|heal",
         "parameters": {
-            "action": "status | run | pull | rebase | clear_block (default status)",
+            "action": "status | run | pull | rebase | clear_block | heal (default status)",
             "message": "commit subject for action=run (optional)",
             "vault": "vault name (default registry default)",
         },
@@ -202,7 +203,7 @@ def _needs_confirm(name: str, parameters: dict[str, Any]) -> bool:
         return op != "list" and not flag(parameters.get("dry_run"), "dry_run")
     if name == "git_sync":
         action = str(parameters.get("action") or "status").strip().lower()
-        return action in ("run", "pull", "rebase")
+        return action in ("run", "pull", "rebase", "heal")
     return False
 
 
