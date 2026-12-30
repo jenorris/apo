@@ -43,7 +43,7 @@ Fill `remote` / `host` for *this* vault. Keep `never_commit` aligned with the va
 
 1. **Never commit** paths matching `never_commit` (especially `*.db`, `.env`, `.apo/`, Passport keys, `*.sqlite`).
 2. **Do not** force-push the vault’s default branch.
-3. Apo MCP writes update files on disk; with `sync.enabled`, the watcher debounces commit+push. Prefer MCP `git_sync` for status / force run / rebase / clear_block.
+3. Apo MCP writes update files on disk; with `sync.enabled`, the watcher debounces commit+push. Prefer MCP `git_sync` for status / force run / rebase / heal / clear_block.
 4. Tool-triggered `git_sync` `action=run` should pass an agent `message` (subject). Empty message / auto commits use `sync.commit_message_template` with `{iso_local}` → `YYYY-MM-DD HH:MM <tz>` (local zone, or `APO_TIMEZONE`), plus path tokens `{path_count}`, `{top_folders}` / `{paths_summary}`. A capped `Paths:` body trailer is always attached.
 5. When binaries are stored: use Git LFS if `lfs.enabled`; keep `.sha256` digest sidecars in **plain** git (not LFS pointers only).
 6. After a bare-metal restore: clone → point `APO_VAULTS_ROOT` / `APO_VAULT_PATHS` (or legacy `APO_VAULTS` / `APO_NOTES_ROOT`) at the checkout → `just index --vault <id>` (or equivalent). Do not copy old `index.db` from backups unless debugging.
@@ -81,15 +81,22 @@ Omit `ref=` only when intentionally querying the indexed primary working tree. A
 | `filter_notes`/`read_note` `ref=` | Vault root is a git work tree; ref must resolve (`rev-parse`) |
 | Auto commit+push | `sync.enabled` + Apo write debounce (watcher) |
 | Auto pull | `sync.enabled` + idle schedule (`git pull --ff-only`) |
-| MCP `git_sync` | Contract active; `action=status\|run\|pull\|rebase\|clear_block` |
+| MCP `git_sync` | Contract active; `action=status\|run\|pull\|rebase\|clear_block\|heal` |
 
-On conflict / non-ff / push reject: **stop and surface** — status in `.apo/git-sync-status.json` (`state=blocked`) and tool payload. No force-push, no auto-resolve.
+When another clone pushed first, sync fetches, rebases its local commits onto the new tip and pushes again (twice at most). On a conflict, a refused push or an auth failure: **stop and surface** — status in `.apo/git-sync-status.json` (`state=blocked`), the tool payload and `apo-engine doctor`. No force-push, no auto-resolve.
 
 Remote unreachable (DNS, connect refused/timeout, dropped link) is **not** a block: `state=offline`, local commits continue, and the watcher retries pull + backlog push at 60s × 2^n (capped at `pull_interval_seconds`) until the remote answers. A legacy `blocked` status whose error is a network failure self-heals to `offline`.
 
-`action=rebase` is the explicit recovery when `pull` (ff-only) blocks because local commits exist the remote doesn't (another session's sync won the race): fetch, then replay local commits onto `origin/<default_branch>` so the follow-up push stays a fast-forward. It is never run implicitly — only on explicit tool call. On a rebase conflict, Apo aborts the rebase immediately (working tree never carries `<<<<<<<` markers into a note) and blocks same as any other failure; still no content auto-resolve.
+`action=rebase` is the explicit recovery when `pull` (ff-only) blocks because local commits exist the remote doesn't (another session's sync won the race): fetch, then replay local commits onto `origin/<default_branch>` so the follow-up push stays a fast-forward. A lost push race and a self-heal probe do the same rebase by themselves, onto the checked-out branch's upstream. On a rebase conflict, Apo aborts the rebase immediately (working tree never carries `<<<<<<<` markers into a note) and blocks same as any other failure; still no content auto-resolve.
 
-`blocked` is sticky: every later commit and pull returns early until `git_sync action=clear_block`. Nothing else surfaces it, so set `sync.on_block_command` to get told — it fires once per block episode (not per tick) with `$APO_SYNC_ERROR` and `$APO_VAULT_ROOT` exported, and a failing hook never masks the block.
+### Self-heal
+
+While `blocked`, scheduled commits and pulls do nothing, but the watcher probes the vault at 120s × 2^n, capped at an hour: commit pending writes locally, fetch, fast-forward or rebase, push. If all of that works the vault unblocks, so a repository someone fixed by hand with plain git recovers without `clear_block`. If anything fails it stays `blocked`, keeps the original `blocked_at` and does not run the block hook again. A block written by an older engine is probed at once.
+
+- `git_sync action=heal` runs a probe now (needs `confirm`).
+- `sync.self_heal: false` in the contract turns off both the probes and the rebase after a lost push race. A block then lasts until `clear_block` or `heal`.
+- `index_health` and `apo-engine doctor` flag `git_sync_blocked`, and `git_sync_offline` after 24 hours offline. A flag makes `doctor` exit 1.
+- To be told sooner, set `APO_GIT_SYNC_ON_BLOCK_ARGV` in the watcher's environment to a JSON array: a program and its arguments. It runs once per block episode with `$APO_SYNC_ERROR` and `$APO_VAULT_ROOT` exported, and a failing hook never masks the block. (`sync.on_block_command` is ignored.)
 
 ## Suggested `.gitignore` floor
 

@@ -22,7 +22,8 @@ never_commit:
   - "**/Passport*.key"
   - "*.sqlite"
 # Opt-in engine sync (apo-engine watch + MCP git_sync). Default off when omitted.
-# Conflict / non-ff / auth failure → state `blocked` (sticky until clear_block).
+# Conflict / refused push / auth failure → state `blocked`; the watcher probes it
+# at 120s × 2^n, capped at an hour, and unblocks once git works again.
 # Remote unreachable (DNS, connect refused/timeout, dropped link) → state
 # `offline`: commits keep landing locally; the watcher retries pull + backlog
 # push at 60s × 2^n, capped at pull_interval_seconds, and clears it on success.
@@ -33,6 +34,7 @@ sync:
   pull_interval_seconds: 900
   commit_message_template: "apo: sync {iso_local} · {path_count} paths · {top_folders}"
   auto_push: true
+  self_heal: true # rebase after a lost push race; probe a blocked vault
   # Optional shell hook fired once when sync enters `blocked` (not on every tick,
   # and never for `offline`).
   # Blocked state is otherwise only in .apo/git-sync-status.json, so a stuck

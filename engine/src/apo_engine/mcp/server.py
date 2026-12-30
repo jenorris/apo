@@ -1217,7 +1217,7 @@ async def apo_admin(
         Field(
             description=(
                 "invoke: true for delete_note, reindex(mode=rebuild or force), "
-                "git_sync(run|pull|rebase)."
+                "git_sync(run|pull|rebase|heal)."
             ),
         ),
     ] = False,

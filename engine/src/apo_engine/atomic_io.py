@@ -10,6 +10,7 @@ import os
 import secrets
 import stat
 import threading
+import time
 import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
@@ -105,7 +106,11 @@ def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> N
 # one file on a case/normalization-insensitive filesystem share a lock. Two
 # different notes can share a stripe. That costs a little concurrency and never
 # correctness.
-_LOCK_STRIPES = 256
+#
+# ``all_notes_lock`` (git-sync commit, rebase and self-heal) holds one
+# descriptor per stripe, so the count must stay far below the default soft limit
+# of 256 open files that launchd and many shells give a process.
+_LOCK_STRIPES = 64
 _held = threading.local()
 
 
@@ -115,8 +120,33 @@ def _stripe_for(path: Path) -> int:
     return int.from_bytes(digest[:4], "big") % _LOCK_STRIPES
 
 
+class NoteLockTimeout(TimeoutError):
+    """A bounded wait for note locks ran out; nothing was locked or written."""
+
+
+class NoteLockUnavailable(NoteLockTimeout):
+    """A lock file could not be opened (too many open files, unwritable runtime dir).
+
+    Nothing was locked or written. A subclass of :class:`NoteLockTimeout`, so git
+    sync retries it like a busy note.
+    """
+
+
+def _env_seconds(name: str, default: float) -> float:
+    try:
+        return max(0.0, float(os.environ.get(name, "") or default))
+    except ValueError:
+        return default
+
+
+# Git sync waits this long for in-flight note writes before a work-tree step
+# (merge, rebase, commit); on timeout it skips this cycle and retries.
+SYNC_LOCK_WAIT_S = _env_seconds("APO_SYNC_LOCK_WAIT_S", 30.0)
+_POLL_S = 0.02
+
+
 @contextlib.contextmanager
-def note_write_lock(*paths: Path) -> Iterator[None]:
+def note_write_lock(*paths: Path, timeout: float | None = None) -> Iterator[None]:
     """Hold an exclusive ``fcntl.flock`` for the canonical note ``paths``.
 
     Pass already-resolved paths. Take the lock before the stat that feeds an
@@ -128,11 +158,33 @@ def note_write_lock(*paths: Path) -> Iterator[None]:
     inside one process, so threads exclude each other. A stripe this thread
     already holds is not locked again, because a second descriptor would
     deadlock against the first.
+
+    ``timeout=None`` waits as long as it takes (agent writes). A number bounds
+    the wait: when it runs out every stripe taken so far is released and
+    :class:`NoteLockTimeout` is raised, so the caller can skip or retry.
     """
-    stripes = sorted({_stripe_for(Path(p)) for p in paths})
+    with _stripes_lock(sorted({_stripe_for(Path(p)) for p in paths}), timeout=timeout):
+        yield
+
+
+@contextlib.contextmanager
+def all_notes_lock(*, timeout: float | None = None) -> Iterator[None]:
+    """Every note stripe at once: no note write or move runs meanwhile.
+
+    For steps that change arbitrary vault files outside the ops layer (git
+    merge, rebase, commit). Same sorted order as :func:`note_write_lock`, so it
+    cannot deadlock against note writers. Machine-wide: keep it short.
+    """
+    with _stripes_lock(list(range(_LOCK_STRIPES)), timeout=timeout):
+        yield
+
+
+@contextlib.contextmanager
+def _stripes_lock(stripes: list[int], *, timeout: float | None) -> Iterator[None]:
     held: dict[int, int] = getattr(_held, "stripes", None) or {}
     _held.stripes = held
     lock_dir = deferred.DEFERRED_DIR / "note-locks"
+    deadline = None if timeout is None else time.monotonic() + timeout
     opened: list[tuple[int, int]] = []
     try:
         for stripe in stripes:
@@ -140,14 +192,29 @@ def note_write_lock(*paths: Path) -> Iterator[None]:
                 held[stripe] += 1
                 opened.append((stripe, -1))
                 continue
-            lock_dir.mkdir(parents=True, exist_ok=True)
-            fd = os.open(
-                lock_dir / f"{stripe:02x}.lock",
-                os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0),
-                0o600,
-            )
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+                lock_dir.mkdir(parents=True, exist_ok=True)
+                fd = os.open(
+                    lock_dir / f"{stripe:02x}.lock",
+                    os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0),
+                    0o600,
+                )
+            except OSError as e:
+                raise NoteLockUnavailable(f"cannot open a note lock in {lock_dir}: {e}") from e
+            try:
+                if deadline is None:
+                    fcntl.flock(fd, fcntl.LOCK_EX)
+                else:
+                    while True:
+                        try:
+                            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            break
+                        except BlockingIOError:
+                            if time.monotonic() >= deadline:
+                                raise NoteLockTimeout(
+                                    f"note locks busy for {timeout:.1f}s; another write is in progress"
+                                ) from None
+                            time.sleep(_POLL_S)
             except BaseException:
                 os.close(fd)
                 raise
