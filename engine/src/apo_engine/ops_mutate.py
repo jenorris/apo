@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal
 
-from apo_engine import core, refusal_hints, vaults
+from apo_engine import config, core, refusal_hints, vaults
 from apo_engine import concepts
 from apo_engine import extensions as apo_extensions
 from apo_engine.agent_args import resolve_body_text
@@ -144,7 +144,9 @@ def _blind_overwrite_refusal(
     """Refuse replacing an existing file with no proof the caller saw it.
 
     The reply carries the file's current mtime and region hashes, so a caller
-    that means to replace it can retry with ``expected_modified`` at once.
+    that means to replace it can retry with ``expected_modified`` at once. Not past
+    ``FILE_PREVIEW_BYTES``: a plain read shows only part of such a note and gives no
+    proof, so neither does this refusal, or a retry would drop the unseen sections.
     """
     if not existed or mtime is not None or any((h or "").strip() for h in hashes):
         return None
@@ -155,12 +157,39 @@ def _blind_overwrite_refusal(
             "the note exists: to replace it whole, pass if_match=<etag from read_note>; to change part "
             "of it, use edit_note (apo-local write: --expected-modified or --overwrite)"
         ),
-        actual_modified=_mtime(full),
     )
     try:
+        size = full.stat().st_size
+        if size > config.FILE_PREVIEW_BYTES:
+            out["message"] = (
+                f"the note exists and is {size} bytes, so read_note may have shown only part of it: "
+                "to change part of it, use edit_note; to replace it whole, call read_note(force=true) "
+                "and pass its etag as if_match (apo-local write: --expected-modified or --overwrite)"
+            )
+            return out
+        out["actual_modified"] = _mtime(full)
         attach_region_hashes(out, full.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         pass
+    return out
+
+
+def _stale_without_proof(out: dict[str, Any], full: Path) -> dict[str, Any]:
+    """A ``stale_write`` reply to a whole-note write, with no values to retry with when a
+    plain read shows only part of the note (see :func:`_blind_overwrite_refusal`)."""
+    try:
+        size = full.stat().st_size
+    except OSError:
+        return out
+    if out.get("error") != "stale_write" or size <= config.FILE_PREVIEW_BYTES:
+        return out
+    out = {k: v for k, v in out.items()
+           if k not in ("actual_modified", "actual_hash", "frontmatter_hash", "body_hash", "content_hash", rk.TIP)}
+    out["message"] = (
+        f"the note changed since your last read and is {size} bytes, so a plain read shows only part "
+        "of it: call read_note(force=true), then retry with its etag as if_match "
+        "(apo-local write: --expected-modified)"
+    )
     return out
 
 
@@ -293,7 +322,7 @@ def write_note(
                     content=prior_text,
                 )
             ):
-                return guard
+                return _stale_without_proof(guard, full)
             existed = full.exists()
             if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_modified, expected_frontmatter_hash,
                                                    expected_body_hash, expected_content_hash, full=full, path=path)):
@@ -340,7 +369,7 @@ def write_note(
                 content=prior_text,
             )
         ):
-            return guard
+            return _stale_without_proof(guard, full)
 
         existed = full.exists()
         if (blind := _blind_overwrite_refusal(existed and not overwrite, expected_modified, expected_frontmatter_hash,

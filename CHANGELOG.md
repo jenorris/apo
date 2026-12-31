@@ -369,6 +369,26 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
 
 ### Fixed
 
+- **Search pages no longer repeat or lose hits.** The ranking changes with the
+  number of hits fetched, so each `offset` sliced a different list. Pages are now
+  slices of one list. The first page keeps its hits and order, except that a hit
+  found through two overlapping `folders` shows once, and a page an `exclude` glob
+  left short is filled. A later or short page runs more searches (usually two for
+  the second page), and reranks each time when the reranker is on. With an
+  `exclude` glob, hits ranked behind about 1,000 excluded ones can still be missed.
+- **A refused `write_note` gives no way to replace a note that a plain read shows
+  only in part.** For a note over 32 KB (`APO_FILE_PREVIEW_BYTES`),
+  `overwrite_unconfirmed` and `write_note`'s `stale_write` no longer return
+  `actual_modified` and hashes. Read it with `force=true` first.
+- **A `type` that is not text no longer stops lint.** One note with an unquoted
+  `type: [[Meeting]]` made vault lint, `lint_fix` and `history migrate` fail with
+  `TypeError`.
+- **`apo-local patch-table` applies all ops or none by default**, like
+  `apo-local patch`. `--no-strict` keeps best-effort.
+- **Vault-scoped tokens can use the core toolset.** `more_tools` and `call_more` were
+  refused for them. The tool `call_more` runs gets the same scope checks as a direct call.
+- **`call_more` is published as destructive** and `more_tools` as read-only, so a host
+  that prompts for destructive tools prompts for `call_more`.
 - **Git sync recovers from a lost push race and from a block.** When another
   clone pushed first, the vault went to `blocked` and stopped committing,
   pulling and pushing until someone ran `clear_block`, even after the

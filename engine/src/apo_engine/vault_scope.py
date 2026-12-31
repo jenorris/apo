@@ -29,6 +29,8 @@ identically:
 - ``apo_admin`` and any tool this middleware doesn't know are refused, and
   hidden from ``tools/list`` (``read_only_vault`` when the admin target is a
   read-only vault, else ``vault_out_of_scope``);
+- the core toolset's ``more_tools`` / ``call_more`` pass, and the tool ``call_more``
+  runs is checked by every rule above;
 - ``apo://vaults`` lists only in-scope vaults, and the ``query`` tool's
   description lists only in-scope frontmatter keys.
 
@@ -60,6 +62,11 @@ MULTI_VAULT_ACTIONS = frozenset({"list", "merge", "project", "query", "schema"})
 # ``src``/``dst``: ``move_note`` takes both at top level; each may carry a prefix.
 PREFIXABLE_ARGS = ("path", "folder", "src", "dst")
 DENIED_TOOLS = frozenset({"apo_admin"})
+# The core toolset's on-demand pair (toolset.py). Neither touches a vault itself:
+# ``more_tools`` searches the tool list this middleware filters, and ``call_more`` runs its
+# target through the whole middleware chain, so the target call is checked here like a
+# direct one. test_toolset pins that.
+PROXY_TOOLS = frozenset({"more_tools", "call_more"})
 # Tools that change files (``_MUTATE`` in mcp/server.py, apo_admin aside).
 # test_vault_scope keeps this in step with the server's annotations.
 MUTATING_TOOLS = frozenset({"write_note", "edit_note", "edit_notes", "edit_table", "move_note", "delete_note"})
@@ -171,6 +178,9 @@ class VaultScopeMiddleware(Middleware):
         name = context.message.name
         args = dict(context.message.arguments or {})
 
+        if name in PROXY_TOOLS:
+            return await call_next(context)
+
         if name in DENIED_TOOLS:
             params = args.get("parameters") if isinstance(args.get("parameters"), dict) else {}
             target = next(
@@ -237,7 +247,8 @@ class VaultScopeMiddleware(Middleware):
         all_read_only = set(scope.vaults) <= scope.read_only
         return [
             _scoped_tool(t, scope) for t in tools
-            if (t.name in VAULT_ARG_TOOLS or t.name in MULTI_VAULT_TOOLS or t.name == "vault")
+            if (t.name in VAULT_ARG_TOOLS or t.name in MULTI_VAULT_TOOLS or t.name in PROXY_TOOLS
+                or t.name == "vault")
             and not (all_read_only and t.name in MUTATING_TOOLS)
         ]
 

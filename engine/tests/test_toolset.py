@@ -11,8 +11,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from fastmcp import Client
+from fastmcp.server.auth import AccessToken
 
 from apo_engine import toolset
 
@@ -164,12 +166,73 @@ class ToolsetServerTest(unittest.TestCase):
             self.assertTrue(r.is_error)
         self.assertTrue((self.vault / "areas" / "a.md").is_file())
 
+    def test_the_on_demand_pair_says_what_it_can_do(self):
+        # call_more reaches move_note, edit_table and edit_notes: hosts that prompt for
+        # destructive tools must prompt for it.
+        async def fn(c, mod):
+            return {t.name: t.annotations for t in await c.list_tools()}
+
+        by = self._run("core", fn)
+        self.assertTrue(by["call_more"].destructive_hint)
+        self.assertFalse(by["call_more"].read_only_hint)
+        self.assertTrue(by["more_tools"].read_only_hint)
+
+    def _scoped(self, claims, calls):
+        """Run ``calls`` on a core server as a vault-scoped token; return (tool names, results)."""
+        async def fn(c, mod):
+            token = AccessToken(token="t", client_id="cecil", scopes=[], claims=claims)
+            scope_globals = mod.VaultScopeMiddleware.on_call_tool.__globals__
+            with mock.patch.dict(scope_globals, {"get_access_token": lambda: token}):
+                names = await _names(c)
+                return names, [await c.call_tool(n, a, raise_on_error=False) for n, a in calls]
+        return self._run("core", fn)
+
+    def test_scoped_token_uses_the_pair_and_the_target_call_is_still_checked(self):
+        move = {"src": "areas/a.md", "dst": "areas/b.md"}
+        names, (found, foreign, prefixed, admin) = self._scoped(
+            {"apo_vaults": ["mine"], "apo_default_vault": "mine"},
+            [("more_tools", {"query": "move_note"}),
+             ("call_more", {"name": "move_note", "arguments": {**move, "vault": "other"}}),
+             ("call_more", {"name": "move_note", "arguments": {**move, "dst": "other:areas/b.md"}}),
+             ("call_more", {"name": "apo_admin", "arguments": {"action": "list"}})])
+        self.assertIn("more_tools", names)
+        self.assertIn("call_more", names)
+        self.assertIn("move_note", found.content[0].text)
+        for r in (foreign, prefixed):
+            self.assertTrue(r.is_error)
+            self.assertIn("vault_out_of_scope", r.content[0].text)
+        self.assertTrue(admin.is_error)
+        self.assertTrue((self.vault / "areas" / "a.md").is_file())
+
+    def test_scoped_token_moves_a_note_in_its_own_vault(self):
+        own = self._run("core", _default_vault)
+        _, (moved,) = self._scoped(
+            {"apo_vaults": [own], "apo_default_vault": own},
+            [("call_more", {"name": "move_note", "arguments": {"src": "areas/a.md", "dst": "areas/b.md"}})])
+        self.assertFalse(moved.is_error, moved)
+        self.assertTrue((self.vault / "areas" / "b.md").is_file())
+
+    def test_read_only_scope_cannot_change_a_note_through_the_pair(self):
+        own = self._run("core", _default_vault)
+        _, (found, moved) = self._scoped(
+            {"apo_vaults": [own], "apo_default_vault": own, "apo_read_only_vaults": [own]},
+            [("more_tools", {"query": "move_note"}),
+             ("call_more", {"name": "move_note", "arguments": {"src": "areas/a.md", "dst": "areas/b.md"}})])
+        self.assertNotIn("move_note", "".join(b.text for b in found.content))
+        self.assertTrue(moved.is_error)
+        self.assertTrue((self.vault / "areas" / "a.md").is_file())
+
     def test_core_deletes_directly(self):
         async def fn(c, mod):
             return await c.call_tool("delete_note", {"path": "areas/a.md"}, raise_on_error=False)
 
         self.assertFalse(self._run("core", fn).is_error)
         self.assertFalse((self.vault / "areas" / "a.md").exists())
+
+
+async def _default_vault(c, mod) -> str:
+    return mod.DEFAULT_VAULT
+
 
 async def _names(c) -> list[str]:
     return [t.name for t in await c.list_tools()]

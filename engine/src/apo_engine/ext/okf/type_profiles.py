@@ -48,14 +48,23 @@ def frontmatter_of(content: str) -> dict[str, Any]:
     return {}
 
 
+def _profile(c: Any, okf_type: Any) -> dict[str, Any]:
+    """The contract's profile for a frontmatter type value; {} when there is none.
+
+    The value is whatever YAML held: an unquoted ``type: [[Meeting]]`` is a nested
+    list, which cannot be a dict key.
+    """
+    prof = (c.type_profiles or {}).get(okf_type) if isinstance(okf_type, str) else None
+    return prof if isinstance(prof, dict) else {}
+
+
 def profile_for(root: Path | None, content: str) -> tuple[str | None, dict[str, Any], Any]:
     c = _contract(root)
     if c is None:
         return None, {}, None
     fm = frontmatter_of(content)
     okf_type = fm.get(c.type_field) or fm.get(c.legacy_type_field)
-    prof = (c.type_profiles or {}).get(okf_type) if okf_type else None
-    return okf_type, (prof if isinstance(prof, dict) else {}), c
+    return okf_type, _profile(c, okf_type), c
 
 
 def class_for(root: Path | None, rel: str, content: str) -> str | None:
@@ -81,8 +90,7 @@ def class_for_fm(c: Any, rel: str, fm: dict[str, Any]) -> str | None:
     if c is None or rel.endswith(HISTORY_SIDECAR_GLOB.lstrip("*")):
         return None
     okf_type = fm.get(c.type_field) or fm.get(c.legacy_type_field)
-    prof = (c.type_profiles or {}).get(okf_type) if okf_type else None
-    prof = prof if isinstance(prof, dict) else {}
+    prof = _profile(c, okf_type)
     type_cls = str(prof.get("class") or "").strip().lower()
     if type_cls == "record":
         return "record"

@@ -5,6 +5,7 @@ from __future__ import annotations
 from apo_engine import reply_keys as rk
 
 import contextvars
+import functools
 import sqlite3
 import threading
 from collections.abc import Callable
@@ -14,6 +15,7 @@ from typing import Any
 
 from apo_engine import config, core, search_contract, search_recency, vaults
 from apo_engine import extensions as apo_extensions
+from apo_engine.retrieval import has_exclude_globs
 from apo_engine.agent_args import project_frontmatter, resolve_top_k, resolve_where
 from apo_engine.mcp_backend import shape_search_hits
 from apo_engine.path_ref import (
@@ -361,6 +363,15 @@ def _run_search_pairs(
     return [fut.result() for fut in futures]
 
 
+# How deep a search with an exclude glob looks for hits the glob let through.
+_GLOB_SCAN = 1024
+
+
+def _hit_key(row: dict[str, Any]) -> tuple[Any, ...]:
+    """What makes two rows the same hit, across fetches and overlapping folders."""
+    return tuple(row.get(f) for f in ("vault", "path", "heading", "chunk_hash", "row_key", "start_line"))
+
+
 def search(
     query: str,
     *,
@@ -405,13 +416,6 @@ def search(
         return _err(error="bad_request", message=err)
     if offset < 0:
         return _err(error="bad_request", message="offset must be >= 0")
-    # Over-fetch one past the page so has_more is exact without an extra count query.
-    # Without a date in the query, dated sections are reordered inside windows of two
-    # pages counted from the first hit: every page sees the same windows, so fetch to the
-    # end of the one the page ends in.
-    fetch_k, window = k + offset + 1, max(1, 2 * k)
-    if not search_recency.query_names_date(query):
-        fetch_k = ((offset + k) // window + 1) * window
     if folder.strip() and folders:
         return _err(
             error="bad_request",
@@ -438,14 +442,13 @@ def search(
                 return _err(error="bad_path", message=str(e))
     fanout_vaults = len({b.name for b, _ in pairs}) > 1
     fanout_folders = len({f for _, f in pairs}) > 1
-    all_rows: list[dict[str, Any]] = []
     warnings: list[str] = []
     any_reranked = False
     default_exclude: list[str] | None = None
     default_exclude_by_vault: dict[str, list[str]] = {}
-    failed = 0
     total_attempts = len(pairs)
-    def run_pair(b: vaults.VaultBinding, folder_clean: str) -> tuple[str, Any]:
+
+    def run_pair(b: vaults.VaultBinding, folder_clean: str, fetch_k: int) -> tuple[str, Any]:
         try:
             return "ok", _search_one_vault(
                 query,
@@ -463,45 +466,76 @@ def search(
         except Exception as e:
             return "error", e
 
-    outcomes = _run_search_pairs(pairs, run_pair)
-    for (b, folder_clean), (status, value) in zip(pairs, outcomes):
-        if status == "ok":
-            rows, w, reranked, applied_default = value
-            if applied_default:
-                if fanout_vaults:
-                    default_exclude_by_vault[b.name] = applied_default
-                else:
-                    default_exclude = applied_default
-            all_rows.extend(rows)
-            warnings.extend(w)
-            any_reranked = any_reranked or reranked
-            continue
-        if status == "exit":
-            msg = str(value) or "index unavailable"
-        else:
-            if err := _sqlite_index_err(value):
-                return err
-            msg = str(value)
+    # A larger fetch does not extend a smaller one: fusion, the per-note cap and the
+    # boosts rank a different pool, so slicing one fetch per page repeats and loses hits.
+    # Build the list in stages instead. Their sizes depend on limit, never on offset, and
+    # a later stage only adds hits below the ones already placed: every page is a slice of
+    # the same list. A first page that fills needs one stage. Dateless queries start two pages deep,
+    # so a newer dated section just past the page can still move up onto it.
+    window = max(1, 2 * k)  # limit=0 is allowed
+    fetch_k = k + 1 if search_recency.query_names_date(query) else window
+    need = offset + k + 1  # one past the page, so has_more needs no count query
+    all_rows: list[dict[str, Any]] = []
+    placed: set[tuple[Any, ...]] = set()
+    while True:
+        rows_k: list[dict[str, Any]] = []
+        failed, more = 0, False
+        outcomes = _run_search_pairs(pairs, functools.partial(run_pair, fetch_k=fetch_k))
+        for (b, folder_clean), (status, value) in zip(pairs, outcomes):
+            if status == "ok":
+                rows, w, reranked, applied_default = value
+                if applied_default:
+                    if fanout_vaults:
+                        default_exclude_by_vault[b.name] = applied_default
+                    else:
+                        default_exclude = applied_default
+                rows_k.extend(rows)
+                # A full reply may have more behind it. So may a short one when an exclude
+                # glob, which filters after the fetch, hid a long run of better hits.
+                more = more or len(rows) >= fetch_k or (
+                    fetch_k < _GLOB_SCAN and has_exclude_globs(exclude or applied_default)
+                )
+                warnings.extend(w)
+                any_reranked = any_reranked or reranked
+                continue
+            if status == "exit":
+                msg = str(value) or "index unavailable"
+            else:
+                if err := _sqlite_index_err(value):
+                    return err
+                msg = str(value)
+            if total_attempts > 1:
+                failed += 1
+                prefix = f"vault {b.name}" if fanout_vaults else ""
+                if folder_clean:
+                    prefix = f"{prefix} folder {folder_clean}".strip()
+                warnings.append(f"{prefix}: search_failed ({msg})".strip())
+                continue
+            return _err(error="search_failed", message=msg)
+
+        if total_attempts > 1 and failed == total_attempts:
+            return _err(
+                error="search_failed",
+                message="all searches failed: " + "; ".join(warnings) if warnings else "all searches failed",
+            )
+
         if total_attempts > 1:
-            failed += 1
-            prefix = f"vault {b.name}" if fanout_vaults else ""
-            if folder_clean:
-                prefix = f"{prefix} folder {folder_clean}".strip()
-            warnings.append(f"{prefix}: search_failed ({msg})".strip())
-            continue
-        return _err(error="search_failed", message=msg)
+            rows_k.sort(key=lambda r: float(r.get("score") or 0.0), reverse=True)
 
-    if total_attempts > 1 and failed == total_attempts:
-        return _err(
-            error="search_failed",
-            message="all searches failed: " + "; ".join(warnings) if warnings else "all searches failed",
-        )
+        fresh = []
+        for r in rows_k:
+            key = _hit_key(r)
+            if key not in placed:
+                placed.add(key)
+                fresh.append(r)
+        all_rows += search_recency.newest_dated_first(fresh, query, window=window)
+        # Enough placed, or no more to find: nothing new, and no reply that may have more.
+        if len(all_rows) >= need or not (fresh or more):
+            break
+        fetch_k *= 2
 
-    if total_attempts > 1:
-        all_rows.sort(key=lambda r: float(r.get("score") or 0.0), reverse=True)
-
-    all_rows = search_recency.newest_dated_first(all_rows, query, window=window)
-    # Page the fused/ranked rows: offset window + exact has_more from the over-fetch.
+    # A vault that failed in one stage only still has hits missing: keep every warning, once.
+    warnings = list(dict.fromkeys(warnings))
     has_more = len(all_rows) > offset + k
     all_rows = all_rows[offset : offset + k]
 

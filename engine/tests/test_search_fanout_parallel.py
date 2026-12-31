@@ -124,7 +124,7 @@ class SearchFanoutParallelTests(unittest.TestCase):
             retrieval, "search", bound_probe
         ):
             out = ops.search(
-                "parallelzzz", vaults=["alpha", "beta"], folders=["docs", "notes"], limit=20
+                "parallelzzz", vaults=["alpha", "beta"], folders=["docs", "notes"], limit=5  # a full page: one fetch per pair
             )
         self.assertTrue(out["ok"], out)
         self.assertEqual(peak, 3)

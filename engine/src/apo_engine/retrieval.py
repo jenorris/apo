@@ -188,6 +188,11 @@ def _compile_excludes(exclude: list[str] | None) -> tuple[list[str], list[re.Pat
     return prefixes, globs
 
 
+def has_exclude_globs(exclude: list[str] | None) -> bool:
+    """True when an exclude entry is a glob: filtered after the fetch, not in SQL."""
+    return bool(_compile_excludes(exclude)[1])
+
+
 def _path_excluded(path: str, prefixes: list[str], globs: list[re.Pattern[str]]) -> bool:
     for pref in prefixes:
         if path.startswith(pref):

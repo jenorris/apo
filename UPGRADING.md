@@ -146,7 +146,9 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   `expected_modified` (`expected_mtime` before D11), a region hash or
   `overwrite=true` is refused: `error: "overwrite_unconfirmed"` with
   `actual_modified` and the file's hashes, so
-  a deliberate retry needs no extra read. `write_note.blind_overwrite` is gone.
+  a deliberate retry needs no extra read. For a note over 32 KB
+  (`APO_FILE_PREVIEW_BYTES`) the refusal carries neither, nor does
+  `write_note`'s `stale_write`: read it with `force=true` first. `write_note.blind_overwrite` is gone.
 - **D3** `patch_note` has no `place` op: it is out of the published schema, and
   a call that sends one gets `error: "place_removed"`. Move with `move_note`;
   copy in from the host or another vault with `apo_admin invoke import_note`.
@@ -303,8 +305,8 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
 - **Vault-scoped tokens** (`apo_vaults` claim) can call `move_note` and
   `delete_note`; `src`, `dst` and `path` prefixes are checked against the token's
   vaults. 0.45 scoped clients moved notes with the `place` op, which D3 removed.
-  `more_tools` and `call_more` stay refused for scoped tokens, so register
-  scoped clients with the `full` toolset.
+  Scoped tokens work with either toolset: a tool run through `call_more` gets the
+  same scope checks as a direct call.
 - **History milestones name the caller, and can carry a cause (D15–D17).**
   - `author` on a new milestone is the bearer-token client name, or
     `<persona>:<email>` for an OIDC persona, instead of `mcp`. Stdio, loopback
@@ -526,7 +528,8 @@ default-valued keys: D6b above.
   full surface. Keep a separate `full` registration (the default) where you need
   `apo_admin`; `core` never reaches it. `call_more` refuses listed tools, so
   `delete_note` keeps its own permission prompt. Do not auto-allow `call_more`: it runs
-  `move_note` and `patch_table`.
+  `move_note`, `edit_table` and `edit_notes`, and is published with
+  `destructiveHint: true`.
 
 ### Vault files
 
