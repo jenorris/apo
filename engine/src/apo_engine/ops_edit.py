@@ -2,6 +2,9 @@
 
 - Concurrency: one opaque ``etag`` per note (read_note returns it; every write returns
   the new one). Writes to an existing note need ``if_match=<etag>`` (HTTP If-Match).
+  An etag from a read that showed only part of the note is marked (``-partial``). Edits,
+  moves and deletes take it and return a marked one; ``write_note`` refuses to replace a
+  note with it, since that would drop text the caller never saw.
 - Frontmatter: JSON Merge Patch (RFC 7386) — keys set values, ``null`` deletes, nested
   objects merge, lists are replaced whole. JSON types are kept (6 stays an integer).
 - Body: str_replace pairs ``[{old, new, all?}]``; ``old`` must match exactly once (``all``:
@@ -24,6 +27,7 @@ import re
 from typing import Any
 
 from apo_engine import ops as apo_ops
+from apo_engine import reply_keys as rk
 from apo_engine import table_sql
 from apo_engine.table_markdown import find_tables
 
@@ -32,28 +36,40 @@ _SLIM_DROP = ("frontmatter_hash", "body_hash", "content_hash", "tip", "qualified
               "stamped", "bytes", "start_line", "end_line", "results", "applied", "modified")
 
 
-def etag(modified: Any) -> str | None:
-    return None if modified is None else repr(float(modified))
+_PARTIAL = "-partial"
+
+
+def etag(modified: Any, partial: bool = False) -> str | None:
+    """The wire etag; ``partial`` marks one whose holder has not seen the whole note."""
+    return None if modified is None else repr(float(modified)) + (_PARTIAL if partial else "")
+
+
+def is_partial(if_match: Any) -> bool:
+    return isinstance(if_match, str) and if_match.strip().endswith(_PARTIAL)
 
 
 def _parse_etag(value: str | None) -> float | None:
     if value is None or value == "":
         return None
     try:
-        return float(value)
+        return float(value.strip().removesuffix(_PARTIAL) if isinstance(value, str) else value)
     except (TypeError, ValueError):
         raise ValueError("if_match must be the etag from read_note or the last write") from None
 
 
-def slim(d: dict[str, Any], *, keep_results: bool = False, keep_tip: bool = False) -> dict[str, Any]:
+def slim(
+    d: dict[str, Any], *, keep_results: bool = False, keep_tip: bool = False, partial: bool = False,
+) -> dict[str, Any]:
     """Engine reply → 1.0 wire: ``modified`` becomes ``etag``; hashes and write tips go.
 
-    ``keep_tip`` is for reads: their tip says how to get what the reply does not show."""
+    ``keep_tip`` is for reads: their tip says how to get what the reply does not show.
+    ``partial``: the caller has not shown it saw the whole note, so mark the etag."""
     if not isinstance(d, dict):
         return d
     out = dict(d)
+    partial = bool(out.pop(rk.PARTIAL_READ, False)) or partial
     if "modified" in out:
-        out["etag"] = etag(out["modified"])
+        out["etag"] = etag(out["modified"], partial)
     res = out.get("results")
     if isinstance(res, list) and out.get("ok", True) and not out.get("detail"):
         details = [str(r.get("detail")) for r in res if isinstance(r, dict) and r.get("detail")]
@@ -65,6 +81,17 @@ def slim(d: dict[str, Any], *, keep_results: bool = False, keep_tip: bool = Fals
         if k == "tip" and keep_tip:
             continue
         out.pop(k, None)
+    return out
+
+
+def slim_edit(d: dict[str, Any], partial: bool) -> dict[str, Any]:
+    """:func:`slim` for a tool that changes, moves or deletes a note without replacing its text.
+
+    A ``stale_write`` names the file's current version; the caller has not read that one,
+    so it comes back as a marked etag: good for a retry, not for a whole-note write."""
+    out = slim(d, partial=partial)
+    if isinstance(out, dict) and out.get("error") == "stale_write" and out.get("actual_modified") is not None:
+        out["actual_modified"] = etag(out["actual_modified"], True)
     return out
 
 
@@ -182,6 +209,7 @@ def edit_note(
     vault: str = "",
 ) -> dict[str, Any]:
     em, bad = _precondition(if_match)
+    partial = is_partial(if_match)
     if position not in (None, "start", "end"):
         return {"ok": False, "path": path, "error": "bad_request", "message": "position must be start or end"}
     if bad:
@@ -198,7 +226,7 @@ def edit_note(
     ops = _merge_ops(frontmatter_patch, _read_frontmatter(path, vault)) if frontmatter_patch else []
     ops += edit_ops
     if not ops and not append:
-        return slim(_nothing_to_change(path, vault, em))
+        return slim_edit(_nothing_to_change(path, vault, em), partial)
     if edits:
         bad = _check_unique(path, vault, [e["old"] for e in edits if "old" in e and not e.get("all")], heading)
         if bad:
@@ -207,30 +235,30 @@ def edit_note(
     if ops:
         reply = apo_ops.patch_note(path, ops, expected_modified=em, vault=vault)
         if not reply.get("ok"):
-            return slim(reply)
+            return slim_edit(reply, partial)
         em = reply.get("modified", em)
     if _is_list_append(append, heading):
         pos = {"start": "first", "end": "last"}.get(position or "", "auto")
         r = apo_ops.patch_note(path, [{"op": "add_item", "heading": heading, "item": append.strip("\n"),
                                        "position": pos}], expected_modified=em, vault=vault)
         if not r.get("ok"):
-            r = slim(r)
+            r = slim_edit(r, partial)
             if ops:
                 r["note"] = "frontmatter_patch/edits were applied; append was not"
-                r["etag"] = etag(em)
+                r["etag"] = etag(em, partial)
             return r
         reply = r
     elif append:
         r = apo_ops.append_note(path, append, heading=heading, position=position or "end",
                                 expected_modified=em, vault=vault)
         if not r.get("ok"):
-            r = slim(r)
+            r = slim_edit(r, partial)
             if ops:
                 r["note"] = "frontmatter_patch/edits were applied; append was not"
-                r["etag"] = etag(em)
+                r["etag"] = etag(em, partial)
             return r
         reply = r
-    return attach_title_warning(slim(reply), path, vault, old_title)
+    return attach_title_warning(slim_edit(reply, partial), path, vault, old_title)
 
 
 def _edit_problem(e: Any) -> str | None:
@@ -308,13 +336,32 @@ def write_note(
     content: str | None,
     *,
     frontmatter: dict | None = None,
-    expected_modified: float | None = None,
+    if_match: str | None = None,
     vault: str = "",
 ) -> dict[str, Any]:
     """MCP ``write_note``: the engine write, slimmed, with the title-change warning on an overwrite."""
+    try:
+        expected_modified = _parse_etag(if_match)
+    except ValueError as e:
+        return {"ok": False, "path": path, "error": "bad_etag", "message": str(e)}
+    if is_partial(if_match) and _note_exists(path, vault):
+        return {"ok": False, "path": path, "error": "partial_read",
+                "message": "if_match is from a read that showed only part of this note, so replacing it whole "
+                           "could drop text you have not seen: to change part of it, use edit_note; to replace "
+                           "it, call read_note(path, force=true) with no other options and pass that etag"}
     old_title = current_title(path, vault) if expected_modified is not None else None
     r = apo_ops.write_note(path, content, frontmatter=frontmatter, expected_modified=expected_modified, vault=vault)
     return attach_title_warning(slim(r), path, vault, old_title)
+
+
+def _note_exists(path: str, vault: str) -> bool:
+    from apo_engine.ops_common import OpsError, _resolve_binding_and_rel, _safe_resolve
+
+    try:
+        b, rel = _resolve_binding_and_rel(path, vault)
+        return _safe_resolve(b.resolved().root, rel).exists()
+    except (OpsError, ValueError, OSError):
+        return False  # the engine write reports what is wrong with the path
 
 
 def current_title(path: str, vault: str = "") -> str | None:
@@ -413,7 +460,7 @@ def edit_table(
     if heading:
         op["heading"] = heading
     out = apo_ops.patch_note(path, [op], expected_modified=em, vault=vault)
-    out = slim(out)
+    out = slim_edit(out, is_partial(if_match))
     if out.get("ok"):
         out["rows_changed"] = changed
     return out

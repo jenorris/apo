@@ -17,7 +17,7 @@ from test_patch_note_schema import _list_tools_lean  # noqa: E402
 
 # Pinned 2026-12-23 (S5): every built-in loaded is today's surface; none drops the
 # extension views, rules, instruction sentence and parameter texts.
-ALL_TOOLS_CHARS = 14_778
+ALL_TOOLS_CHARS = 14_744
 NONE_TOOLS_CHARS_CEILING = 13_700
 
 

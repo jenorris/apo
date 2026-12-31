@@ -391,6 +391,14 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
 - **`frontmatter_patch` reaches every key a read shows.** A null for `b.c`, `2024` or `on` (shown as `true`) was skipped silently, and `due-date` was refused. Names inside an object are now plain keys, as in RFC 7386: `{"meta": {"b.c": 1}}` sets the key `b.c`, where it used to nest `c` under `b`. A top-level name the note does not have can still be a path (`meta.owner`), and a path can quote a key: `meta."b.c"`. See UPGRADING.
 - **Editing one field no longer turns another's `yes`, `on` or `10:30` into text.** These words, when written without quotes, are a boolean or a number to YAML 1.1 readers. Every frontmatter write put quotes around them, so `published: yes` became the string `'yes'`. They are now written back as they were.
 - **An edit under `heading` ignores its heading line.** Text that also occurs in the heading counted as a second match and was refused, though an edit never changes that line.
+- **An etag from a partial read no longer lets `write_note` replace the whole note**
+  (#171). A read with `heading=`, `mode=toc`, `max_chars=`, a line range, `chunk_hash=`
+  or a `fields=` that hides keys returns an etag ending in `-partial`. `edit_note`,
+  `edit_notes`, `edit_table`, `move_note` and `delete_note` take it as before, and the
+  etag an edit or move returns stays partial. `write_note` refuses it on an existing note
+  with `error: "partial_read"`: use `edit_note`, or `read_note(path, force=true)` first.
+  A partial read that happens to show the whole note returns a normal etag.
+  `apo-local read` replies carry `partial_read: true` instead; `apo-local write` does not check it.
 - **Git sync recovers from a lost push race and from a block.** When another
   clone pushed first, the vault went to `blocked` and stopped committing,
   pulling and pushing until someone ran `clear_block`, even after the

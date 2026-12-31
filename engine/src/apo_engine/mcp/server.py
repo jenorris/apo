@@ -583,20 +583,16 @@ async def write_note(
     path: Annotated[str, Field(description=_VAULT_REL_PATH_DESC)],
     content: Annotated[str | None, Field(description="Markdown body (no --- fence).")] = None,
     frontmatter: Annotated[dict | None, Field(description="Properties object; Apo writes the YAML fence.")] = None,
-    if_match: Annotated[str | None, Field(description="Overwrite only: " + _IF_MATCH_DESC)] = None,
+    if_match: Annotated[str | None, Field(description="To overwrite: etag from a read of the whole note, or the last write.")] = None,
     vault: Annotated[str, Field(description=_VAULT_ARG_DESC)] = "",
     cause: Annotated[str | None, Field(description=_CAUSE_DESC)] = None,
 ) -> dict:
     """Create a note, or replace a whole note (with if_match). Edits: edit_note."""
-    try:
-        em = ops_edit._parse_etag(if_match)
-    except ValueError as e:
-        return {"ok": False, "error": "bad_etag", "message": str(e)}
     cause, bad = history_stamp.cause_gate(cause, path, vault)
     if bad:
         return bad
     return await _with_cause(
-        cause, ops_edit.write_note, path, content, frontmatter=frontmatter, expected_modified=em, vault=vault,
+        cause, ops_edit.write_note, path, content, frontmatter=frontmatter, if_match=if_match, vault=vault,
     )
 
 
@@ -694,7 +690,8 @@ async def move_note(
     r = await _with_cause(
         cause, apo_ops.move_note, src, dst, overwrite=overwrite, expected_modified=em, vault=vault,
     )
-    return ops_edit.slim(r)
+    # Without if_match nothing shows the caller has read the note.
+    return ops_edit.slim_edit(r, partial=not if_match or ops_edit.is_partial(if_match))
 
 
 @mcp.tool(annotations=_MUTATE)
@@ -709,7 +706,8 @@ async def delete_note(
         em = ops_edit._parse_etag(if_match)
     except ValueError as e:
         return {"ok": False, "error": "bad_etag", "message": str(e)}
-    return ops_edit.slim(await asyncio.to_thread(_delete_note_sync, path, vault=vault, expected_modified=em))
+    return ops_edit.slim_edit(
+        await asyncio.to_thread(_delete_note_sync, path, vault=vault, expected_modified=em), partial=True)
 
 
 ###############################################################################

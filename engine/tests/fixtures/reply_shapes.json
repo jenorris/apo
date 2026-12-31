@@ -290,6 +290,7 @@
   "heading": "string",
   "modified": "number",
   "ok": "bool",
+  "partial_read": "bool",
   "path": "string",
   "start_line": "number",
   "truncated": "bool",
@@ -323,6 +324,7 @@
   "bytes": "number",
   "modified": "number",
   "ok": "bool",
+  "partial_read": "bool",
   "path": "string",
   "scope": "string",
   "toc": [
@@ -339,6 +341,7 @@
   "bytes": "number",
   "modified": "number",
   "ok": "bool",
+  "partial_read": "bool",
   "path": "string",
   "scope": "string",
   "tip": "string",
@@ -366,6 +369,7 @@
   "bytes": "number",
   "modified": "number",
   "ok": "bool",
+  "partial_read": "bool",
   "path": "string",
   "scope": "string",
   "toc": [

@@ -60,6 +60,9 @@ Breaking: 13 tools become 10.
 - **Removed:** `filter_notes`, `graph_neighbors`, `history`, `patch_note`, `append_note` and `patch_table`.
 - **Added:** `query` (read-only SQL), `edit_note` (JSON Merge Patch, `{old,new}` / `{after,new}` edits, append) and `edit_table` (one SQL statement on a GFM table).
 - **Write guard:** `expected_modified` and the `expected_*_hash` params are replaced by `if_match=<etag>`. Reads and writes return `etag`.
+  Pass it back unchanged: it is not always a number. One from a read that showed only part of a note ends in
+  `-partial`, and `write_note` refuses to replace the note with it (`partial_read`). `move_note` without `if_match`
+  returns a partial one, and `actual_modified` in a `stale_write` from an edit, move or delete is one too (a string).
 - **`set_field`** keeps a numeric or boolean field's type when sent a string.
 
 - **Added later (2026-12-16):** `edit_notes`, an all-or-nothing batch of `edit_note` changes (more tier, so `core` reaches it through `more_tools`). The surface is 11 tools. Host allow-lists that name tools need the new name.
