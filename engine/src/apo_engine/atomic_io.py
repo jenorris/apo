@@ -110,6 +110,10 @@ def atomic_write_text(path: Path, content: str, *, encoding: str = "utf-8") -> N
 # ``all_notes_lock`` (every git-sync step) and a large ``edit_notes`` batch hold
 # one descriptor per stripe, so the count must stay far below the default soft
 # limit of 256 open files that launchd and many shells give a process.
+#
+# Every process must agree on the count. 0.45.2 and older use 256, and no scheme with
+# fewer descriptors can exclude them from ``all_notes_lock``, so UPGRADING.md says to
+# stop all Apo processes before starting a new version. Changing it again needs the same.
 _LOCK_STRIPES = 64
 _held = threading.local()
 

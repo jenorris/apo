@@ -711,16 +711,22 @@ def read_note(
         section_hash=out.get("content_hash") if heading else None,
     )
     if lint:
-        lint_flaws = apo_extensions.read_flaws(
-            text, path=path_s, vault_root=root, vault=b.name, vault_roots=visible_roots()
-        )
-        if lint_flaws is None:
-            out["warning"] = "; ".join(
-                w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
-            )
-        else:
-            out = _attach_flaws(out, lint_flaws)
+        out = _attach_lint(out, text, path_s, root, b.name)
     return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
+
+
+def _attach_lint(out: dict[str, Any], text: str, path: str, root: Path, vault: str) -> dict[str, Any]:
+    """``read_note(lint=true)``: the note's flaws, or a warning when no lint extension is loaded."""
+    lint_flaws = apo_extensions.read_flaws(
+        text, path=path, vault_root=root, vault=vault, vault_roots=visible_roots()
+    )
+    if lint_flaws is None:
+        out["warning"] = "; ".join(
+            w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
+        )
+    else:
+        out = _attach_flaws(out, lint_flaws)
+    return out
 
 
 def _read_note_at_ref(
@@ -849,15 +855,7 @@ def _read_note_at_ref(
     # No attach_region_hashes / mtime — blob hashes and tip time are not WT CAS tokens.
     # Deliberately do NOT call _record_path_touch.
     if lint:
-        lint_flaws = apo_extensions.read_flaws(
-            text, path=path_s, vault_root=root, vault=b.name, vault_roots=visible_roots()
-        )
-        if lint_flaws is None:
-            out["warning"] = "; ".join(
-                w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
-            )
-        else:
-            out = _attach_flaws(out, lint_flaws)
+        out = _attach_lint(out, text, path_s, root, b.name)
     return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
 
 

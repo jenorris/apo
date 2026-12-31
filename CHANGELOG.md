@@ -10,6 +10,21 @@ D12 do not (see the release plan's soak coverage). Plan:
 [docs/release-1.0.md](docs/release-1.0.md).
 Each change is listed in [UPGRADING.md](UPGRADING.md).
 
+### Fixed
+
+- Near headings and table columns in a refusal are `heading.did_you_mean` /
+  `column.did_you_mean` hints with the candidates in `matches`. They were turned into
+  `read_note` calls on paths that do not exist.
+- `apo mcp` opens a new session when the engine has restarted, instead of failing every
+  later call.
+- A git self-heal probe that raises (a local git step timed out, the status file cannot be
+  written) backs off like one that fails. It ran again on every watcher trigger.
+- Near matches for a missing note read each index once, without walking the vaults, and
+  `edit_notes` looks them up after releasing its note locks.
+- Tool metrics count flaws again (`flaws_emitted`, `flaws_auto_fixed`) for MCP calls.
+- `apo ls --field` takes any frontmatter key again, such as `Due Date` or `fällig`.
+- UPGRADING: stop every Apo process before starting a new version (the note-lock count changed).
+
 ### Changed (breaking)
 
 - **`hints[]` replaces `tip`, `flaws[]`, `suggestions` and the query `hint`**

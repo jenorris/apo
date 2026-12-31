@@ -499,3 +499,36 @@ def test_backoff_caps():
     assert git_sync.blocked_backoff_seconds(0) == 120
     assert git_sync.blocked_backoff_seconds(3) == 960
     assert git_sync.blocked_backoff_seconds(50) == 3600
+
+
+@pytest.mark.parametrize("status_writable", [True, False])
+def test_a_probe_that_raises_backs_off(clones, monkeypatch, status_writable):
+    here, _ = clones
+    _legacy_block(here, "why it blocked")
+    probes: list[int] = []
+
+    def boom(root):
+        probes.append(1)
+        raise subprocess.TimeoutExpired("git commit", 120)
+
+    clock = [1000.0]
+    monkeypatch.setattr(git_heal.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(git_heal, "heal_block", boom)
+    if not status_writable:
+        monkeypatch.setattr(git_sync, "write_status", lambda *a: (_ for _ in ()).throw(OSError(28, "disk full")))
+    ctl = git_sync.VaultSyncController(here)
+    with pytest.raises(subprocess.TimeoutExpired):
+        ctl.tick()
+    ctl.tick()  # the next watcher trigger
+    assert len(probes) == 1
+    st = git_sync.read_status(here)
+    assert st["state"] == "blocked" and st["error"] == "why it blocked"
+    if status_writable:
+        assert st["next_retry_at"] and st["retry_count"] == 1
+        return
+    clock[0] += git_sync.blocked_backoff_seconds(0)
+    with pytest.raises(subprocess.TimeoutExpired):
+        ctl.tick()
+    clock[0] += git_sync.blocked_backoff_seconds(0)
+    ctl.tick()  # the second wait is longer
+    assert len(probes) == 2
