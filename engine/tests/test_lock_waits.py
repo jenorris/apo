@@ -138,6 +138,9 @@ class LintFixBusyTest(unittest.TestCase):
         from apo_engine.ext.lint.note_lint import lint_folder
 
         root = Path(tempfile.mkdtemp(prefix="apo-lintbusy-")).resolve()
+        # Paths share 64 lock stripes: in 1 folder of 64, holding a.md would make b.md busy too.
+        while atomic_io._stripe_for(root / "a.md") == atomic_io._stripe_for(root / "b.md"):
+            root = Path(tempfile.mkdtemp(prefix="apo-lintbusy-")).resolve()
         (root / "a.md").write_text("# A\n\ntrailing   \n", encoding="utf-8")
         (root / "b.md").write_text("# B\n\ntrailing   \n", encoding="utf-8")
         with mock.patch.object(atomic_io, "BULK_LOCK_WAIT_S", 0.1), _Holder(root / "a.md"):
