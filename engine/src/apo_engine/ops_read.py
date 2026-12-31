@@ -39,6 +39,8 @@ from apo_engine.ops_common import (
     _sqlite_index_err,
     _stamp_qualified,
     OpsError,
+    visible_bindings,
+    visible_roots,
 )
 from apo_engine import note_preview, refusal_hints
 from apo_engine.ops_guard import _record_path_touch
@@ -715,13 +717,8 @@ def read_note(
 
 def _attach_lint(out: dict[str, Any], text: str, path: str, root: Path, vault: str) -> dict[str, Any]:
     """``read_note(lint=true)``: the note's flaws, or a warning when no lint extension is loaded."""
-    try:
-        _, bindings = vaults.load_bindings()
-        roots = {n: bb.resolved().root for n, bb in bindings.items()}
-    except Exception:
-        roots = None
     lint_flaws = apo_extensions.read_flaws(
-        text, path=path, vault_root=root, vault=vault, vault_roots=roots
+        text, path=path, vault_root=root, vault=vault, vault_roots=visible_roots()
     )
     if lint_flaws is None:
         out["warning"] = "; ".join(
@@ -1072,7 +1069,7 @@ def _unresolved_node(row: dict[str, Any]) -> str:
 def _foreign_bindings(home: str) -> dict[str, vaults.VaultBinding]:
     """Other registered vaults with an index on disk, by lowercase id (never creates an index)."""
     try:
-        _default, bindings = vaults.load_bindings()
+        bindings = visible_bindings(vaults.load_bindings()[1])
     except (OSError, ValueError):
         return {}
     out: dict[str, vaults.VaultBinding] = {}

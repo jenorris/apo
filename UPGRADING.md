@@ -122,6 +122,8 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   to delete the matched text or write `None`. Send `""` to delete.
 - `heading` now also limits `{after, new}` edits, and `position: "start"` without a
   heading puts the text at the top. Both were ignored.
+- `frontmatter_patch`: names inside an object are plain keys. `{"meta": {"b.c": 1}}` sets the key `b.c`;
+  it used to nest `c` under `b`. Send `{"meta": {"b": {"c": 1}}}` or the top-level path `{"meta.b.c": 1}` for that.
 - `frontmatter_patch`: `null` for a missing key and `{}` for an existing mapping do nothing.
 - `edit_table`: comparing a column with a number is numeric. Statements that worked around
   text comparison (`CAST(Qty AS INTEGER) > 1`) keep working. Any other text expression

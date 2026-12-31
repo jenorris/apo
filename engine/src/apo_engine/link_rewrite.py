@@ -449,9 +449,13 @@ def plan_move(
 
 
 def foreign_referrers(vault_name: str, src: str, title: str | None, *, limit: int = 20) -> list[dict[str, Any]]:
-    """Links from other registered vaults to ``vault_name:src`` (reported, never rewritten)."""
+    """Links from other vaults to ``vault_name:src`` (reported, never rewritten).
+
+    Rows quote the linking note, so only vaults the caller may read are looked at.
+    """
     from apo_engine import vaults
     from apo_engine.index_db import reader_connect
+    from apo_engine.ops_common import visible_bindings
 
     out: list[dict[str, Any]] = []
     keys = sorted(_keys_for(src, title))
@@ -459,7 +463,7 @@ def foreign_referrers(vault_name: str, src: str, title: str | None, *, limit: in
         _default, bindings = vaults.load_bindings()
     except Exception:  # registry problems must not block a local move
         return out
-    for name, b in bindings.items():
+    for name, b in visible_bindings(bindings).items():
         if name == vault_name or not Path(b.index).exists():
             continue
         try:

@@ -85,12 +85,13 @@ def _merge_ops(patch: dict[str, Any], current: dict[str, Any] | None, prefix: st
     ``null`` for a key the note lacks does nothing; an object merges into an existing
     mapping (``{}`` leaves it alone) and otherwise becomes the value. ``current`` None:
     the frontmatter could not be read, so every key gets its op and the patch reports why.
+    Names inside an object are always plain keys; a top-level name may be a field path.
     """
     from apo_engine import fm_path
 
     ops: list[dict[str, Any]] = []
     for k, v in patch.items():
-        field = f"{prefix}{k}"
+        field = f"{prefix}{fm_path.quote_key(k)}" if prefix else _field_for(k, current)
         found, old = (True, None) if current is None else fm_path.lookup(current, field)
         if v is None:
             if found:
@@ -100,6 +101,23 @@ def _merge_ops(patch: dict[str, Any], current: dict[str, Any] | None, prefix: st
         else:
             ops.append({"op": "set_field", "field": field, "value": _without_nulls(v)})
     return ops
+
+
+def _field_for(name: str, current: dict[str, Any] | None) -> str:
+    """The field path for a top-level ``frontmatter_patch`` name.
+
+    A key the note has wins, whatever it is called (``b.c``, ``due-date``, ``2024``). Any
+    other name may be a path (``meta.owner``, ``todos[id=x].status``), else it is a new key.
+    """
+    from apo_engine import fm_path
+
+    if current and fm_path.actual_key(current, name) in current:
+        return fm_path.quote_key(name)
+    try:
+        is_path = isinstance(fm_path.split_path(name)[0], fm_path.MapKey)
+    except fm_path.FmPathError:
+        is_path = not name.strip() or any(c in name for c in '."[')  # a broken path: let its op report it
+    return name if is_path else fm_path.quote_key(name)
 
 
 def _without_nulls(v: Any) -> Any:
@@ -272,6 +290,8 @@ def _check_unique(path: str, vault: str, olds: list[str], heading: str | None = 
     if not r.get("ok"):
         return slim(r)
     text = r.get("content") or ""
+    if heading and _HEADING_RE.match(text.split("\n", 1)[0]):
+        text = text.partition("\n")[2]  # edits change the section's body, never its heading line
     for i, old in enumerate(olds):
         n = text.count(old)
         if n != 1:

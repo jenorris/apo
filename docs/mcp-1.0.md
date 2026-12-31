@@ -111,6 +111,10 @@ Not in the engine: geometry (coordinates, distances, polygons, point-in-area) an
 - `frontmatter_patch`: a JSON Merge Patch ([RFC 7386](https://www.rfc-editor.org/rfc/rfc7386)).
   - Keys set values, `null` deletes, nested objects merge, and lists are replaced whole.
   - `null` for a key the note lacks does nothing, and `{}` leaves an existing mapping as it is. A patch with nothing to change succeeds with `noop: true`.
+  - Names inside an object are plain keys: `{"meta": {"b.c": 1}}` sets the key `b.c` in `meta`.
+  - A top-level name is the note's key of that name if it has one. Otherwise it may be a field path
+    (`meta.owner`, `todos[id=x].status`, `meta."b.c"` with a quoted key), and any other name is a new key.
+  - Name a key as `read_note` shows it: YAML `2024:` is `"2024"`, and a bare `on:` is `"true"`.
   - JSON types are kept: `6` stays an integer.
   - Also, a numeric or boolean string sent for a numeric or boolean field keeps that field's type.
 - `edits`: body edits.

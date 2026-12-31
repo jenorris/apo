@@ -96,6 +96,10 @@ class FakeEngine:
         elif tool == "edit_note":
             ops, plain = edit_note_ops(args)
             assert plain is None, "FakeEngine has no plain append"
+            for e in args.get("edits") or []:  # as ops_edit._check_unique, for whole-note edits
+                n = A.strip_frontmatter(self.note).count(e.get("old") or "")
+                if "old" in e and not e.get("all") and not args.get("heading") and n != 1:
+                    raise A.ApoError(f"old matches {n} times; it must match exactly once")
             try:
                 ops = TP.prepare_ops(".", self.note, ops)
             except ValueError as e:
