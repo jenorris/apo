@@ -85,6 +85,18 @@ def _apply_read_frontmatter(
         out["frontmatter"] = raw_fm
 
 
+def _shows_whole_note(out: dict[str, Any], text: str, rel: str) -> bool:
+    """Whether a read reply holds everything a whole-note write would replace.
+
+    That is the file's exact text, or its body plus all of its frontmatter (``fields=``
+    can hide keys, and ``write_note`` drops the ones it is not given)."""
+    shown = (out.get("content") or "").strip()
+    if shown == text.strip():
+        return True
+    whole = shape_note_read(text, path=rel)
+    return shown == whole["content"].strip() and (out.get("frontmatter") or {}) == (whole["frontmatter"] or {})
+
+
 def _short_title(heading: str) -> str:
     """Last breadcrumb segment — the section's own title, not the full trail."""
     if not heading:
@@ -362,6 +374,8 @@ def _read_from_chunk(
         if fields is not None:
             raw_fm = core.note_frontmatter(file_text, rel)
             _apply_read_frontmatter(out_sec, raw_fm=raw_fm, fields=fields, path_mode=False)
+        if not _shows_whole_note(out_sec, file_text, rel):
+            out_sec[rk.PARTIAL_READ] = True
     else:
         out_sec["content_hash"] = region_content_hash(body) if body else ""
 
@@ -604,7 +618,7 @@ def read_note(
                 return err
             raise
         toc_out.update({"ok": True, "path": path_s, "vault": b.name, "scope": "toc",
-                        rk.MODIFIED: full.stat().st_mtime})
+                        rk.MODIFIED: full.stat().st_mtime, rk.PARTIAL_READ: True})
         return _stamp_qualified(toc_out, vault=b.name, path=path_s)
     out: dict[str, Any] = {
         "ok": True,
@@ -700,6 +714,10 @@ def read_note(
         # text it did not show: no modified, region hashes or read record.
         out.pop(rk.MODIFIED, None)
         return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
+    if any(a is not None for a in (heading, start_line, end_line, max_chars, fields)) and not _shows_whole_note(
+        out, text, path_s
+    ):
+        out[rk.PARTIAL_READ] = True
     attach_region_hashes(out, text, heading=heading)
     _record_path_touch(
         b.name,

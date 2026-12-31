@@ -37,7 +37,7 @@ class _ItemError(Exception):
 
 class _Item:
     __slots__ = ("index", "path", "rel", "full", "em", "fm_patch", "edits", "append", "heading", "position",
-                 "ops", "before", "after", "old_title")
+                 "ops", "before", "after", "old_title", "partial")
 
     def __init__(self, index: int, path: str):
         self.index = index
@@ -54,6 +54,7 @@ class _Item:
         self.before = ""
         self.after = ""
         self.old_title: str | None = None
+        self.partial = False
 
 
 def _fail(index: int, path: Any, error: str, message: str) -> dict[str, Any]:
@@ -128,6 +129,7 @@ def _edit_notes(items: list[Any], *, vault: str, cause: str | None) -> dict[str,
             failed.append(_fail(i, it.path, "bad_request", f"unknown key(s): {', '.join(extra)}"))
             continue
         it.em, bad = ops_edit._precondition(raw.get("if_match"))
+        it.partial = ops_edit.is_partial(raw.get("if_match"))
         if bad:
             failed.append(_fail(i, it.path, bad["error"], bad["message"]))
             continue
@@ -242,7 +244,7 @@ def _edit_notes(items: list[Any], *, vault: str, cause: str | None) -> dict[str,
 
         results: list[dict[str, Any]] = []
         for it in prepared:
-            row: dict[str, Any] = {"path": it.rel, "etag": ops_edit.etag(it.full.stat().st_mtime)}
+            row: dict[str, Any] = {"path": it.rel, "etag": ops_edit.etag(it.full.stat().st_mtime, it.partial)}
             if it.after == it.before:
                 row["noop"] = True
             else:

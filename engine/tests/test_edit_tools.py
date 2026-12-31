@@ -191,7 +191,7 @@ def test_retitle_when_the_stem_still_matches_has_no_warning(vault):
 def test_write_note_overwrite_retitle_warns(vault):
     _owl(vault)
     out = ops_edit.write_note("people/agent-7.md", "# Hawk\n", frontmatter={"title": "Day Hawk"},
-                              expected_modified=float(_etag("people/agent-7.md")))
+                              if_match=_etag("people/agent-7.md"))
     assert out["ok"], out
     assert "3 link(s)" in out["warning"]
 

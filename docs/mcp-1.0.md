@@ -105,6 +105,11 @@ Not in the engine: geometry (coordinates, distances, polygons, point-in-area) an
 **`etag` / `if_match`.**
 - `read_note` and every write return `etag`.
 - Changing an existing note needs `if_match=<etag>`. A stale etag returns `stale_write`: re-read and retry.
+- A read that shows only part of a note (`heading`, `chunk_hash`, `mode=toc`, `max_chars`, a line
+  range, or `fields` that hide keys) returns an etag ending in `-partial`.
+  - Every tool but `write_note` takes it, and the etag that edit returns is partial too.
+  - `write_note` on an existing note refuses it (`partial_read`), because replacing the note could
+    drop text the caller never saw. Use `edit_note`, or `read_note(path, force=true)` first.
 - One opaque value replaces `expected_modified` and the three `expected_*_hash` params.
 
 **`edit_note`** does everything below in one call:

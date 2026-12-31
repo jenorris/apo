@@ -44,7 +44,7 @@ A loaded extension still acts only where a vault's contract turns it on.
 
 ## What agents read
 
-The 11 tools and their parameters never change with the selection. What changes is the text: the server instructions, the descriptions of parameters an extension owns (`ref=`, `cause=`, `lint=`: a one-line stub when the owner is off) and the `query` description, which lists only views whose extension is loaded. Measured 2026-12-23: every built-in on, 14,778 schema chars and 505 instruction chars (unchanged); `APO_EXTENSIONS=none`, 13,663 and 466 (`query` 1,766 → 1,166). `tests/test_extensions_s5.py` pins both.
+The 11 tools and their parameters never change with the selection. What changes is the text: the server instructions, the descriptions of parameters an extension owns (`ref=`, `cause=`, `lint=`: a one-line stub when the owner is off) and the `query` description, which lists only views whose extension is loaded. Measured 2026-12-23: every built-in on, 14,744 schema chars and 505 instruction chars; `APO_EXTENSIONS=none`, 13,663 and 466 (`query` 1,766 → 1,166). `tests/test_extensions_s5.py` pins both.
 
 ## Writing one
 
