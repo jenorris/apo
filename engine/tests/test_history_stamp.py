@@ -384,3 +384,23 @@ def test_edit_notes_stamps_sidecars_in_its_transaction(vault, monkeypatch):
     (m,) = _side(vault)["milestones"]
     assert m["summary"] == "owner: Avery → Blake"
     assert (vault / "resources/billing.md").read_text() == (vault / "resources/copy.md").read_text()
+
+
+@pytest.mark.parametrize("value", ["[[Reference]]", "[a, b]", "{a: b}"])
+def test_a_type_that_is_not_text_has_no_profile(vault, value):
+    """An unquoted ``okf_type: [[X]]`` parses as a nested list: lint, reads and writes must not raise."""
+    from apo_engine.ext.lint import note_lint
+    from apo_engine.ext.okf import type_profiles
+
+    rel = "areas/odd-type.md"
+    text = f"---\nokf_type: {value}\nstatus: open\n---\n# Odd\n\n## Log\n\n- 2026-12-01 — a\n"
+    (vault / rel).parent.mkdir(parents=True, exist_ok=True)
+    (vault / rel).write_text(text, encoding="utf-8")
+    assert type_profiles.class_for(vault, rel, text) is None
+    assert type_profiles.profile_for(vault, text)[1] == {}
+    note_lint.lint_folder(vault, folder="areas")
+    out = ops.read_note(rel, lint=True)
+    assert out["ok"], out
+    out = ops.append_note(rel, text="- 2026-12-02 — b", heading="Log")
+    assert out["ok"], out
+    assert "TypeError" not in str(out.get("warning"))

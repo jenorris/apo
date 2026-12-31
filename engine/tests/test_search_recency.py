@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import random
 import re
 import shutil
 import tempfile
@@ -136,6 +137,128 @@ class PagingTest(unittest.TestCase):
                   _row("a.md", "2026-03-04", 0.97)] + [_row("d.md", f"P{i}", 0.5) for i in range(6)]
         self.assertEqual(self._pages(ranked, 3, [0])[0], "Log › 2026-03-04")
         self.assertEqual(self._pages(ranked, 3, [0, 3]).count("Log › 2026-03-04"), 1)
+
+
+class StagedFetchTest(unittest.TestCase):
+    """How search() widens its fetch, over a stand-in vault search."""
+
+    def _search(self, one_vault, pairs=1, **kw):
+        from apo_engine import ops_search
+
+        bindings = [mock.Mock() for _ in range(pairs)]
+        for i, b in enumerate(bindings):
+            b.name = f"v{i}"
+        with mock.patch.object(ops_search, "_search_one_vault", one_vault), \
+                mock.patch.object(ops_search, "_resolve_search_bindings", lambda *a: bindings), \
+                mock.patch.object(ops_search, "_search_folder_pairs", lambda *a, **k: [(b, "") for b in bindings]), \
+                mock.patch.object(ops_search, "_attach_folder_tip", lambda out, *a, **k: out):
+            return ops_search.search("audit log", **kw)
+
+    def test_a_vault_that_fails_in_one_stage_only_is_reported(self):
+        def one_vault(query, b, *, k, **kw):
+            if b.name == "v1" and k == 10:
+                raise RuntimeError("busy")
+            rows = [{**_row(f"{i}.md", "Intro", 1.0 - i / 1000), "vault": b.name} for i in range(40)]
+            return rows[:k], [], False, None
+
+        out = self._search(one_vault, pairs=2, limit=5, offset=8)
+        self.assertEqual(out["warning"].count("vault v1: search_failed (busy)"), 1, out)
+
+    def test_an_exclude_glob_hiding_the_best_hits_does_not_empty_the_page(self):
+        ranked = [_row(f"skip/{i}.md", "Intro", 1.0) for i in range(300)] + \
+                 [_row(f"keep/{i}.md", "Intro", 0.5) for i in range(40)]
+
+        def one_vault(query, b, *, k, **kw):
+            return [dict(r) for r in ranked[:k] if r["path"].startswith("keep")], [], False, None
+
+        out = self._search(one_vault, limit=5, exclude=["*kip/*.md"])
+        self.assertEqual([r["path"] for r in out["results"]], [f"keep/{i}.md" for i in range(5)])
+        self.assertTrue(out["has_more"])
+
+    def test_a_fetch_that_filled_the_page_is_not_repeated(self):
+        calls = []
+
+        def one_vault(query, b, *, k, **kw):
+            calls.append(k)
+            return [{**_row(f"{i}.md", "Intro", 1.0), "vault": b.name} for i in range(k)], [], False, None
+
+        self._search(one_vault, limit=5)
+        self.assertEqual(calls, [10])
+
+
+class RealIndexPagingTest(unittest.TestCase):
+    """The real ranking changes with the fetch size, so a page cannot be a slice of its own fetch."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.vault = self.tmp / "vault"
+        self.vault.mkdir()
+        rnd = random.Random(0)
+        words = "audit log retention window policy vendor review budget cedar lamp river".split()
+        for n in range(14):
+            body = f"---\ntitle: T{n}\n---\n\n# T{n}\n"
+            for d in range(rnd.randint(1, 7)):
+                title = f"2025-{d + 1:02d}-{rnd.randint(1, 28):02d}" if n % 2 else f"Part {d}"
+                body += f"\n## {title}\n\n- audit log retention {' '.join(rnd.choices(words, k=rnd.randint(3, 25)))}\n"
+            (self.vault / f"n{n}.md").write_text(body, encoding="utf-8")
+        self._patches = [
+            mock.patch.object(config, "NOTES_ROOT", self.vault),
+            mock.patch.object(config, "INDEX_PATH", self.tmp / "index.db"),
+            mock.patch.object(config, "COLLECTION", "paging_test"),
+            mock.patch.object(embeddings, "embed", _fake_embed),
+            mock.patch.object(embeddings, "query_embed", lambda q: _fake_embed([q])[0]),
+        ]
+        for p in self._patches:
+            p.start()
+        core.index_vault(rebuild=True, verbose=False)
+
+    def tearDown(self):
+        for p in self._patches:
+            p.stop()
+        core.writer_close()
+        core.reader_close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _walk(self, query, limit, **kw):
+        seen, offset, more = [], 0, True
+        while more:
+            out = ops.search(query, limit=limit, offset=offset, **kw)
+            seen += [(r["path"], r["heading"]) for r in out["results"]]
+            offset, more = offset + limit, out["has_more"]
+        return seen
+
+    def test_pages_with_an_exclude_glob_reach_every_hit_it_lets_through(self):
+        query = "audit log retention window"
+        kept = {h for h in self._walk(query, 5) if not re.fullmatch(r"n[1-7]\.md", h[0])}
+        for limit in (3, 10):
+            with self.subTest(limit=limit):
+                seen = self._walk(query, limit, exclude=["*n[1-7].md"])
+                self.assertEqual(len(seen), len(set(seen)))
+                self.assertEqual(set(seen), kept)
+
+    def test_overlapping_folders_show_a_hit_once(self):
+        (self.vault / "areas" / "x").mkdir(parents=True)
+        for i in range(6):
+            (self.vault / "areas" / "x" / f"p{i}.md").write_text(f"# P{i}\n\naudit log retention {i}\n", encoding="utf-8")
+        core.index_vault(verbose=False)
+        seen = self._walk("audit log retention", 2, folders=["areas", "areas/x"])
+        self.assertEqual(sorted({p for p, _ in seen}), [f"areas/x/p{i}.md" for i in range(6)])
+        self.assertEqual(len(seen), len(set(seen)))
+
+    def test_pages_neither_repeat_nor_lose_a_hit(self):
+        for query in ("audit log retention window", "vendor review budget", "audit log 2025-03"):
+            everything = {(r["path"], r["heading"]) for r in ops.search(query, limit=500)["results"]}
+            for limit in (1, 3, 5):
+                with self.subTest(query=query, limit=limit):
+                    seen = self._walk(query, limit)
+                    self.assertEqual(len(seen), len(set(seen)), "a hit repeats")
+                    self.assertEqual(set(seen), everything, "a hit is lost")
+
+    def test_limit_zero_and_an_offset_past_the_end_return(self):
+        out = ops.search("audit log", limit=0)
+        self.assertEqual((out["results"], out["has_more"]), ([], True))
+        out = ops.search("audit log", limit=3, offset=10**9)
+        self.assertEqual((out["results"], out["has_more"]), ([], False))
 
 
 class SupersededFactSearchTest(unittest.TestCase):

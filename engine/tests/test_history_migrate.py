@@ -263,3 +263,9 @@ def test_import_anchors_to_the_commit_that_added_the_line(vault):
 def test_no_git_leaves_anchor_null(vault):
     (prop,) = hm.find(vault, "r")
     assert all(m["git_anchor"] is None for m in prop.milestones)
+
+
+def test_a_note_whose_type_is_not_text_does_not_stop_the_scan(vault):
+    first = hm.find(vault, "r")
+    (vault / "r" / "aa-odd.md").write_text("---\nokf_type: [[Reference]]\n---\n# Odd\n", encoding="utf-8")
+    assert hm.find(vault, "r") == first

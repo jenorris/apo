@@ -673,7 +673,10 @@ def main(argv: list[str] | None = None) -> int:
     pt = sub.add_parser("patch-table", parents=[common], help="GFM table row/cell mutators")
     pt.add_argument("path")
     pt.add_argument("ops", help="JSON array of table ops ('-' for stdin, '@file' for a file)")
-    pt.add_argument("--strict", action="store_true")
+    pt.add_argument("--strict", dest="strict", action="store_const", const=True, default=True,
+                    help="apply all ops or none (the default)")
+    pt.add_argument("--no-strict", dest="strict", action="store_const", const=False,
+                    help="best-effort: apply the ops that succeed")
     pt.add_argument("--dry-run", action="store_true")
     pt.add_argument("--verbose", action="store_true")
     pt.add_argument("--expected-modified", type=float, default=None)

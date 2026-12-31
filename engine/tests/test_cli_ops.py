@@ -104,6 +104,20 @@ class CliOpsTest(unittest.TestCase):
         self.assertTrue(result["ok"], result)
         self.assertIn("appended line", (self.vault / "a.md").read_text(encoding="utf-8"))
 
+    def test_patch_table_applies_all_ops_or_none_unless_told_otherwise(self):
+        note = self.vault / "t.md"
+        text = "# T\n\n| Item | Qty |\n| ---- | --- |\n| Rope | 1 |\n| Lamp | 2 |\n"
+        note.write_text(text, encoding="utf-8")
+        ops.read_note("t.md")
+        bad = json.dumps([{"op": "append_row", "row": {"Item": "Tent", "Qty": "1"}},
+                          {"op": "update_row", "row_key": "Nope", "columns": {"Qty": "9"}}])
+        rc, out, _ = self._run(["patch-table", "t.md", bad])
+        self.assertNotEqual(rc, 0, out)
+        self.assertEqual(note.read_text(encoding="utf-8"), text)
+        rc, out, _ = self._run(["patch-table", "t.md", bad, "--no-strict"])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Tent", note.read_text(encoding="utf-8"))
+
     def test_patch(self):
         rc, result, _ = self._run_json(
             ["patch", "a.md", '[{"op":"set_field","field":"foo","value":42}]']

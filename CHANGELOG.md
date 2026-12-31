@@ -386,6 +386,26 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
 
 ### Fixed
 
+- **Search pages no longer repeat or lose hits.** The ranking changes with the
+  number of hits fetched, so each `offset` sliced a different list. Pages are now
+  slices of one list. The first page keeps its hits and order, except that a hit
+  found through two overlapping `folders` shows once, and a page an `exclude` glob
+  left short is filled. A later or short page runs more searches (usually two for
+  the second page), and reranks each time when the reranker is on. With an
+  `exclude` glob, hits ranked behind about 1,000 excluded ones can still be missed.
+- **A refused `write_note` gives no way to replace a note that a plain read shows
+  only in part.** For a note over 32 KB (`APO_FILE_PREVIEW_BYTES`),
+  `overwrite_unconfirmed` and `write_note`'s `stale_write` no longer return
+  `actual_modified` and hashes. Read it with `force=true` first.
+- **A `type` that is not text no longer stops lint.** One note with an unquoted
+  `type: [[Meeting]]` made vault lint, `lint_fix` and `history migrate` fail with
+  `TypeError`.
+- **`apo-local patch-table` applies all ops or none by default**, like
+  `apo-local patch`. `--no-strict` keeps best-effort.
+- **Vault-scoped tokens can use the core toolset.** `more_tools` and `call_more` were
+  refused for them. The tool `call_more` runs gets the same scope checks as a direct call.
+- **`call_more` is published as destructive** and `more_tools` as read-only, so a host
+  that prompts for destructive tools prompts for `call_more`.
 - **`apo replace --first` works when the text occurs more than once.** `edit_note` refuses an ambiguous match, so `--first` failed in the case it is for. It now sends the first match with enough of the text after it to be unique.
 - **`apo field` replaces an object instead of merging into it.** Setting `meta` to `{"a": 1}` kept the old keys. A null inside an object value is refused, because a merge patch cannot store it. Nested names (`meta.deep`, `meta.due-date`) report their old and new values, and a change of type alone (`1` to `true`) is no longer reported as `NO CHANGE`. `--lock-field` covers the field however it is named, what is inside it, and a change to an object that holds it. An edit elsewhere that would change what a lock points at, such as removing an earlier list item or adding a second item with a locked id, is refused too.
 - **`frontmatter_patch` reaches every key a read shows.** A null for `b.c`, `2024` or `on` (shown as `true`) was skipped silently, and `due-date` was refused. Names inside an object are now plain keys, as in RFC 7386: `{"meta": {"b.c": 1}}` sets the key `b.c`, where it used to nest `c` under `b`. A top-level name the note does not have can still be a path (`meta.owner`), and a path can quote a key: `meta."b.c"`. See UPGRADING.

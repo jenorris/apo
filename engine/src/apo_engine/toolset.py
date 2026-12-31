@@ -3,7 +3,9 @@
 ``core`` lists six everyday tools plus two on-demand tools: ``more_tools`` returns a
 specialized tool's schema, ``call_more`` runs it. ``call_more`` is a call path that no
 host allow-list mediates, so it refuses every listed tool (``delete_note`` must reach
-the host under its own name) and ``apo_admin`` is disabled under ``core``.
+the host under its own name) and ``apo_admin`` is disabled under ``core``. It still runs
+``move_note``, ``edit_table`` and ``edit_notes``, so it is published as destructive: a
+host that prompts for destructive tools prompts for it.
 
 Core also advertises fewer params (``CORE_HIDDEN_PARAMS``). Calls still validate on the
 full function signature, so a caller that sends a hidden param works.
@@ -21,6 +23,7 @@ from typing import Any
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.server.transforms.search import BM25SearchTransform
+from mcp.types import ToolAnnotations
 
 TOOLSETS = ("full", "core")
 CORE_TOOLS = ("search_notes", "read_note", "query", "write_note", "edit_note", "delete_note")
@@ -40,6 +43,10 @@ MORE_DESC = (
     "query = tool name or need. Run it with call_more. Engine admin is not on this server."
 )
 CALL_DESC = "Run a tool that more_tools returned: name=, arguments={...}."
+
+# The library publishes the pair without annotations, which hosts cannot act on.
+_MORE_HINTS = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+_CALL_HINTS = ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False)
 
 CORE_INSTRUCTIONS = (
     "Apo: Markdown/YAML notes in vaults; files are the source of truth. "
@@ -107,9 +114,9 @@ class CoreSchemaMiddleware(Middleware):
             if t.name in CORE_HIDDEN_PARAMS and isinstance(getattr(t, "parameters", None), dict):
                 t = t.model_copy(update={"parameters": trim_core_schema(t.name, t.parameters)})
             elif t.name == MORE_TOOL:
-                t = t.model_copy(update={"description": MORE_DESC})
+                t = t.model_copy(update={"description": MORE_DESC, "annotations": _MORE_HINTS})
             elif t.name == CALL_TOOL:
-                t = t.model_copy(update={"description": CALL_DESC})
+                t = t.model_copy(update={"description": CALL_DESC, "annotations": _CALL_HINTS})
             out.append(t)
         return out
 

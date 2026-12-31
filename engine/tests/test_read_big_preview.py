@@ -64,6 +64,25 @@ class BigPreviewTest(unittest.TestCase):
         core.reader_close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_blind_overwrite_refusal_gives_no_proof_for_a_note_shown_in_part(self):
+        before = (self.vault / "log.md").read_text(encoding="utf-8")
+        preview = ops.read_note("log.md")
+        out = ops.write_note("log.md", preview["content"])
+        self.assertEqual(out["error"], "overwrite_unconfirmed", out)
+        for key in ("actual_modified", "frontmatter_hash", "body_hash", "content_hash"):
+            self.assertNotIn(key, out)
+        self.assertIn("force=true", out["message"])
+        self.assertEqual((self.vault / "log.md").read_text(encoding="utf-8"), before)
+        stale = ops.write_note("log.md", preview["content"], expected_modified=1.0)
+        self.assertEqual(stale["error"], "stale_write", stale)
+        for key in ("actual_modified", "frontmatter_hash", "body_hash", "content_hash", "tip"):
+            self.assertNotIn(key, stale)
+        self.assertIn("force=true", stale["message"])
+        self.assertEqual((self.vault / "log.md").read_text(encoding="utf-8"), before)
+        full = ops.read_note("log.md", force=True)
+        out = ops.write_note("log.md", full["content"] + "\nmore\n", expected_modified=full["modified"])
+        self.assertTrue(out["ok"], out)
+
     def test_oldest_first_log_shows_newest_tail(self):
         out = ops.read_note("log.md")
         self.assertTrue(out["ok"], out)
