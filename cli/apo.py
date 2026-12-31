@@ -210,19 +210,34 @@ def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | N
     return (json.loads(body) if body.strip() else None), sid
 
 
+def _http_initialize() -> None:
+    """Open an MCP session and keep its id for later calls in this process."""
+    _, sid = _http_post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-03-26", "capabilities": {},
+        "clientInfo": {"name": "apo-cli", "version": VERSION}}}, None)
+    _http_post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
+    _http_session["id"] = sid
+
+
 def _http_tool_text(tool: str, args: dict) -> str:
     """The text a tools/call returns, over HTTP."""
     import urllib.error
 
+    call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": args}}
     try:
-        if "id" not in _http_session:
-            _, sid = _http_post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                "protocolVersion": "2025-03-26", "capabilities": {},
-                "clientInfo": {"name": "apo-cli", "version": VERSION}}}, None)
-            _http_post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
-            _http_session["id"] = sid
-        reply, _ = _http_post({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                               "params": {"name": tool, "arguments": args}}, _http_session["id"])
+        cached = "id" in _http_session
+        if not cached:
+            _http_initialize()
+        try:
+            reply, _ = _http_post(call, _http_session["id"])
+        except urllib.error.HTTPError as e:
+            # A restarted engine does not know a session cached before it (404; 400 from
+            # older servers). It refuses before running the tool, so a write is safe to resend.
+            if not cached or e.code not in (400, 404):
+                raise
+            _http_session.clear()
+            _http_initialize()
+            reply, _ = _http_post(call, _http_session["id"])
     except (urllib.error.URLError, OSError) as e:
         if getattr(e, "code", None) in (401, 403) and _UNTRUSTED_FROM and os.environ.get("APO_MCP_TOKEN"):
             raise ApoError(f"{_MCP_URL} refused the request ({e}). $APO_MCP_TOKEN was not sent, because "
@@ -487,13 +502,27 @@ class Ops:
         f = self.s.rel(folder).rstrip("/")
         self.s.check_read(f + "/")
         fields = [x for x in (fields or []) if x]
-        bad = [k for k in fields if not re.fullmatch(r"[A-Za-z0-9_.-]+", k)]
-        if bad:
-            raise ApoError(f"not a field name: {bad[0]!r}")
         # Only the requested fields, as JSON. The engine cuts a text cell over 2,000
         # chars, and cut JSON cannot be parsed, so each note's JSON comes in pieces:
         # one row per piece, almost always one per note.
-        pick = "json_object(" + ", ".join(f"'{k}', json(fm -> '$.\"{k}\"')" for k in fields) + ")"
+        # Any key is allowed, so keys go in as hex: `query` scans the SQL for ";" and view names.
+        def lit(s: str) -> str:
+            return f"CAST(X'{s.encode().hex()}' AS TEXT)"
+
+        def value(k: str) -> str:
+            exact = f"fm -> {lit('$.' + json.dumps(k, ensure_ascii=False))}"
+            if re.fullmatch(r"[A-Za-z0-9_. -]+", k):
+                return f"json({exact})"
+            # SQLite before 3.50 or so may not match a path to a key stored with escapes
+            # ("f\u00e4llig"). json_each does, but it rounds a number to 15 digits.
+            return (f"json(coalesce({exact}, (SELECT CASE type WHEN 'text' THEN json_quote(value) WHEN 'true' THEN 'true' "
+                    "WHEN 'false' THEN 'false' WHEN 'null' THEN 'null' ELSE value END "
+                    f"FROM json_each(fm) WHERE key = {lit(k)})))")
+
+        try:
+            pick = "json_object(" + ", ".join(f"{lit(k)}, {value(k)}" for k in fields) + ")"
+        except UnicodeEncodeError as e:
+            raise ApoError(f"not a field name: {e.object!r}") from e
         size, pieces, offset = 2000, {}, 0
         like = (f + "/").replace("'", "''").replace("%", "\\%").replace("_", "\\_") + "%"
         while True:

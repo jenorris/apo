@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from apo_engine import reply_keys as rk
 
+import functools
 import json
 from pathlib import Path
 from typing import Any, Literal
@@ -1121,6 +1122,22 @@ def _apply_table_ops(
     )
 
 
+def _with_near_matches(patch):
+    """Add near matches to a ``not_found`` once ``patch`` has released the note lock:
+    the lookup reads every index and must not hold up other writers."""
+
+    @functools.wraps(patch)
+    def wrapper(path: str, *args: Any, vault: str = "", **kwargs: Any) -> dict[str, Any]:
+        out = patch(path, *args, vault=vault, **kwargs)
+        if out.get("error") == "not_found":
+            b, rel = _resolve_binding_and_rel(path, vault)
+            out.update(refusal_hints.missing_note(rel, b.name))
+        return out
+
+    return wrapper
+
+
+@_with_near_matches
 def patch_note(
     path: str,
     ops: list[Any],
@@ -1161,9 +1178,9 @@ def patch_note(
         )
 
     with note_write_lock(full):
+        # Checked under the lock: a git-sync rebase can take a note away for a moment.
         if not full.exists():
-            return _err(path=path, error="not_found", message="note not found",
-                        **refusal_hints.missing_note(path, b.name))
+            return _err(path=path, error="not_found", message="note not found")
 
         content = full.read_text(encoding="utf-8")
         try:

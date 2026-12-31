@@ -74,6 +74,16 @@ class FinalizeTest(unittest.TestCase):
         ops = [h["suggested_op"] for h in out["hints"] if h["code"] == "path.did_you_mean"]
         self.assertEqual(ops, [{"tool": "read_note", "path": "notes/a.md"}, {"tool": "read_note", "path": "other:b.md"}])
 
+    def test_heading_and_column_candidates_stay_structured(self):
+        headings = [{"heading": f"## H{i}", "line": i} for i in range(5)]
+        out = hints.finalize({"ok": False, "suggestions": headings, "tip": "t"}, tool="edit_note")
+        (h,) = [h for h in out["hints"] if h["code"] == "heading.did_you_mean"]
+        self.assertEqual(h["matches"], headings)  # the cap (3) drops none of them
+        self.assertNotIn("suggested_op", h)
+        cols = [{"incoming": "servce", "candidates": [{"column": "Service", "score": 0.83}]}]
+        out = hints.finalize({"ok": False, "suggestions": cols}, tool="edit_table")
+        self.assertEqual([(h["code"], h["matches"]) for h in out["hints"]], [("column.did_you_mean", cols)])
+
     def test_query_hint_becomes_a_hint(self):
         out = hints.finalize({"ok": True, "rows": [], "hint": "status holds: open, done"}, tool="query")
         self.assertEqual(out["hints"][0]["code"], "query.hint")
@@ -148,6 +158,47 @@ class WireTest(unittest.TestCase):
         (fixed,) = [h for h in reply["hints"] if h["code"] == "format.trailing_ws"]
         self.assertEqual((fixed["status"], fixed["source"]), ("fixed", "lint"))
         self.assertNotIn("path", fixed)  # same as the reply's path
+
+    def test_a_near_heading_is_not_offered_as_a_note_path(self):
+        import asyncio
+
+        from apo_engine.mcp import server
+
+        def call(tool, **args):
+            return asyncio.run(server.mcp.call_tool(tool, args)).structured_content
+
+        made = call("write_note", path="d25/heads.md", content="# T\n\n## Next Step\n\nx\n")
+        out = call("edit_note", path="d25/heads.md", if_match=made["etag"], append="y", heading="Nexxt Stepz")
+        self.assertEqual(out["error"], "anchor_not_found", out)
+        (h,) = [h for h in out["hints"] if h["code"].endswith("did_you_mean")]
+        self.assertEqual((h["code"], h["matches"][0]["heading"]), ("heading.did_you_mean", "## Next Step"))
+
+    @pytest.mark.extensions("lint", "telemetry")
+    def test_tool_metrics_still_count_flaws(self):
+        import asyncio
+
+        from apo_engine.ext.telemetry import tool_metrics
+        from apo_engine.ext.telemetry.tool_metrics_middleware import ToolMetricsMiddleware
+        from apo_engine.mcp import server
+
+        recorded = []
+
+        async def run():
+            async def call_next(ctx):
+                return await server.mcp.call_tool(ctx.message.name, ctx.message.arguments, run_middleware=False)
+
+            ctx = mock.MagicMock()
+            ctx.message.name = "write_note"
+            ctx.message.arguments = {"path": "d25/metrics.md", "content": "# M   \n\nTrailing.   \n"}
+            return await ToolMetricsMiddleware("t").on_call_tool(ctx, call_next)
+
+        with mock.patch.object(tool_metrics, "record_call", lambda **kw: recorded.append(kw)), \
+                mock.patch.object(tool_metrics, "metrics_enabled", lambda: True):
+            reply = asyncio.run(run()).structured_content
+        self.assertNotIn("flaws", reply)
+        flags = [r["flags"] for r in recorded if r["tool"] == "write_note"][-1]
+        self.assertGreaterEqual(flags["flaws_emitted"], 1)
+        self.assertGreaterEqual(flags["flaws_auto_fixed"], 1)
 
 
 if __name__ == "__main__":

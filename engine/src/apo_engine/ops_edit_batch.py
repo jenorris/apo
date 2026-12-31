@@ -86,6 +86,17 @@ def _same_file_key(full: Path) -> Any:
 
 
 def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -> dict[str, Any]:
+    out = _edit_notes(items, vault=vault, cause=cause)
+    # The note locks are free again: looking up near matches must not hold up other writers.
+    missing = [f for f in out.get("failed") or [] if f["error"] == "not_found"]
+    if missing and out.get("vault"):
+        hints = refusal_hints.missing_notes([f["path"] for f in missing], out["vault"])
+        for f in missing:
+            f.update(hints[f["path"]])
+    return out
+
+
+def _edit_notes(items: list[Any], *, vault: str, cause: str | None) -> dict[str, Any]:
     from apo_engine import note_txn, txn_recovery
     from apo_engine.atomic_io import note_write_lock
     from apo_engine.ops_common import OpsError, _require_note_path, _resolve_binding_and_rel, _safe_resolve
@@ -184,8 +195,7 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
         for it in prepared:
             assert it.full is not None
             if not it.full.exists():
-                failed.append({**_fail(it.index, it.rel, "not_found", "note not found"),
-                               **refusal_hints.missing_note(it.rel, b.name)})
+                failed.append(_fail(it.index, it.rel, "not_found", "note not found"))
                 continue
             if (guard := ops_guard._check_mtime(it.full, it.em, it.rel)):
                 failed.append(_fail(it.index, it.rel, guard["error"], guard["message"]))

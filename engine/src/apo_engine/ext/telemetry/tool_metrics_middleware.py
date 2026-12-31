@@ -12,6 +12,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 
 from apo_engine import config
 from apo_engine.ext.telemetry import tool_metrics
+from apo_engine.flaws import collect_flaws_metrics
 from apo_engine.session_context import request_conversation_id
 
 
@@ -149,7 +150,8 @@ class ToolMetricsMiddleware(Middleware):
         conv_id = request_conversation_id()
         t0 = time.perf_counter()
         try:
-            result = await call_next(context)
+            with collect_flaws_metrics() as flaw_counts:
+                result = await call_next(context)
         except ToolError as e:
             duration_ms = (time.perf_counter() - t0) * 1000.0
             err_flags = dict(flags)
@@ -194,13 +196,10 @@ class ToolMetricsMiddleware(Middleware):
             raise
 
         duration_ms = (time.perf_counter() - t0) * 1000.0
-        result_flags = dict(flags)
+        result_flags = {**flags, **flaw_counts}
         try:
             payload = _result_payload(result)
             ok, error, resp_bytes = tool_metrics.summarize_result(payload)
-            from apo_engine.flaws import extract_flaws_metrics
-
-            result_flags.update(extract_flaws_metrics(payload))
         except Exception:
             ok, error, resp_bytes = True, None, 0
         _record_call(

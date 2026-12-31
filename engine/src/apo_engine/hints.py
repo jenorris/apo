@@ -8,7 +8,7 @@ Shape (every key but ``code``/``why`` optional)::
 
     {"code": "archive.eligible", "why": "status: done for 94 days ...",
      "confidence": "high", "suggested_op": {...}, "source": "lint",
-     "path": "areas/x.md", "status": "fixed"}
+     "path": "areas/x.md", "status": "fixed", "matches": [...]}
 
 ``confidence`` defaults to ``medium`` and ``source`` to ``core``; a reply omits
 either when it has its default value.
@@ -30,6 +30,7 @@ import os
 from typing import Any
 
 from apo_engine import extensions as apo_extensions
+from apo_engine import flaws as apo_flaws
 
 LEGACY_KEYS = ("tip", "flaws", "flaws_total", "suggestions", "hint")
 _CONFIDENCE = {"high": 0, "medium": 1, "low": 2}
@@ -79,17 +80,33 @@ def from_flaw(flaw: dict[str, Any]) -> dict[str, Any]:
     return h
 
 
+def _did_you_mean(matches: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Near matches inside a note (headings, table columns): one hint per kind, so the cap
+    never drops a candidate. ``matches`` keeps the producer's fields, best first."""
+    kinds: dict[str, list[dict[str, Any]]] = {}
+    for m in matches:
+        kinds.setdefault("heading" if "heading" in m else "column" if "candidates" in m else "match", []).append(m)
+    why = {"heading": "close headings in this note", "column": "existing columns closest to each incoming one",
+           "match": "close matches in this note"}
+    return [{"code": f"{kind}.did_you_mean", "why": why[kind], "confidence": "high", "source": "core", "matches": ms}
+            for kind, ms in kinds.items()]
+
+
 def _from_legacy(reply: dict[str, Any], tool: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for f in reply.get("flaws") or []:
         if isinstance(f, dict):
             out.append(from_flaw(f))
-    for s in reply.get("suggestions") or []:
+    suggestions = reply.get("suggestions") or []
+    out.extend(_did_you_mean([s for s in suggestions if isinstance(s, dict)]))
+    for s in suggestions:
+        if not isinstance(s, str):
+            continue
         out.append({
             "code": "path.did_you_mean",
             "why": f"a note matching the name exists: {s}",
             "confidence": "high",
-            "suggested_op": {"tool": "read_note", "path": str(s)},
+            "suggested_op": {"tool": "read_note", "path": s},
             "source": "core",
         })
     if reply.get("hint"):
@@ -113,6 +130,7 @@ def finalize(reply: Any, *, tool: str, capped: bool = True) -> Any:
     if not isinstance(reply, dict):
         return reply
     hints = _from_legacy(reply, tool)
+    apo_flaws.record_flaws_metrics(reply)  # before the cap and the merge with other hints
     total = reply.get("flaws_total")
     ctx = {"tool": tool, "reply": reply, "path": reply.get("path"), "vault": reply.get("vault")}
     for ext in apo_extensions.registry():

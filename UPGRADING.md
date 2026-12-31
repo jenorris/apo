@@ -135,6 +135,10 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
 - Pull and reinstall together (`uv sync`, or `just setup`), then restart the servers and
   watchers. An install with old metadata now loads the built-in extensions anyway and logs
   a warning.
+- Stop every Apo process (watcher, MCP servers, agent-spawned `apo-mcp`) before starting the
+  new version. Note locks went from 256 files to 64, so a 0.45.2 process and a newer one do
+  not reliably exclude each other: a git-sync commit could catch a half-done batch or move,
+  and two writers could overwrite each other's edit to one note.
 
 ### Landed on `develop` (1.0.0.devN)
 
@@ -338,13 +342,15 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
 - **D25 Hints.** Replies carry `hints[]` instead of `tip`, `flaws`,
   `flaws_total`, `suggestions` and the query `hint`; there is no dual-emit.
   Each hint has `code` and `why`, and optionally `confidence` (absent means
-  `medium`), `source` (absent means `core`), `suggested_op`, `path` and
+  `medium`), `source` (absent means `core`), `suggested_op`, `path`, `matches` and
   `status: fixed` (a former flaw's `message` is `why`; its `severity` becomes
   `confidence`). At most `APO_HINTS_MAX` (default
   3) actionable hints per reply, with `hints_more` counting the rest; applied
   fixes are always listed. `vault(action=lint)` lists `hints` with
   `hints_total`. Refusals carry `hints` (`path.did_you_mean` with a `read_note`
-  call) instead of `suggestions`. The `read_note` history tip is now the
+  call) instead of `suggestions`; near headings and table columns, which were objects in
+  `suggestions`, are the `matches` of one `heading.did_you_mean` or
+  `column.did_you_mean` hint. The `read_note` history tip is now the
   `history.recorded` hint, with a `query` `suggested_op` (not on `mode=toc`). Callers that read
   `tip` or `flaws` from replies: read `hints`. The vault CLI already does.
 - **D24 Extensions (S6).** No runtime change. Core no longer refuses writes to
