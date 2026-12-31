@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import difflib
 import re
-from pathlib import PurePosixPath
+import sqlite3
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from apo_engine import vaults
@@ -32,50 +33,81 @@ def _q(s: str) -> str:
 
 
 def missing_note(rel: str, vault: str) -> dict[str, Any]:
-    """``suggestions`` (paths that exist) and a ``tip`` for a note path that does not.
+    """:func:`missing_notes` for one path."""
+    return missing_notes([rel], vault)[rel]
+
+
+def missing_notes(rels: list[str], vault: str) -> dict[str, dict[str, Any]]:
+    """Per path: ``suggestions`` (indexed or existing paths) and a ``tip`` for notes that do not exist.
 
     Looks for the same path in another vault the client can see, then for notes whose
     title or file stem equals the requested stem. Another vault's note is given as
-    ``vault:path``.
+    ``vault:path``. Each index is read at most once however many paths are asked for, and
+    the disk is not walked. Never call this under a note lock.
     """
-    stem = PurePosixPath(rel).stem
-    tip = ("find the path with query: SELECT vault, path FROM notes WHERE title LIKE "
-           f"{_q('%' + stem + '%')}; another vault's note is read as vault:path")
+    found: dict[str, list[str]] = {rel: [] for rel in rels}
     try:
         _, bindings = vaults.load_bindings()
-        names = _in_scope(sorted(bindings))
-        found: list[str] = []
+        names = sorted(_in_scope(list(bindings)), key=lambda n: (n != vault, n))  # this vault first
         for name in names:
             if name == vault:
                 continue
             try:
-                if (bindings[name].resolved().root / rel).is_file():
-                    found.append(f"{name}:{rel}")
+                root = bindings[name].resolved().root
+                for rel in found:
+                    if (root / rel).is_file():
+                        found[rel].append(f"{name}:{rel}")
             except Exception:
                 continue
-        if not found and stem and names:
-            from apo_engine import sql_read
-
-            low = stem.lower()
-            for batch in sql_read.index_batches(sorted(names, key=lambda n: n != vault)):  # this vault first
-                out = sql_read.query(
-                    "SELECT vault, path FROM notes WHERE lower(title) = " + _q(low)
-                    + " OR substr(lower(path), -" + str(len(low) + 4) + ") = " + _q("/" + low + ".md")
-                    + " OR lower(path) = " + _q(low + ".md") + " ORDER BY vault = " + _q(vault) + " DESC, path",
-                    vaults=batch, limit=MAX_SUGGESTIONS)
-                for v, p in (out.get("rows") or []) if out.get("ok") else []:
-                    found.append(p if v == vault else f"{v}:{p}")
-                if len(found) >= MAX_SUGGESTIONS:
-                    break
+        wanted: dict[str, list[str]] = {}  # stem -> the paths still without a suggestion
+        for rel, hits in found.items():
+            if not hits and (stem := PurePosixPath(rel).stem.lower()):
+                wanted.setdefault(stem, []).append(rel)
+        for name in names:
+            if not wanted:
+                break
+            try:
+                matches = _index_matches(bindings[name].resolved().index, set(wanted))
+            except Exception:
+                continue  # no index yet, or not readable now
+            for stem, paths in matches.items():
+                for rel in wanted[stem]:
+                    # The index can still list the note that is gone: never suggest it back.
+                    found[rel].extend(p if name == vault else f"{name}:{p}" for p in paths
+                                      if (name, p) != (vault, rel))
+            wanted = {s: r for s, r in wanted.items() if len(found[r[0]]) < MAX_SUGGESTIONS}
     except Exception:
-        found = []
-    if found:
-        # Each suggestion becomes a path.did_you_mean hint (D25); the tip only explains vault:path.
-        out: dict[str, Any] = {"suggestions": found[:MAX_SUGGESTIONS]}
-        if any(":" in s for s in out["suggestions"]):
-            out["tip"] = "another vault's note is read as vault:path"
-        return out
-    return {"tip": tip}
+        pass
+    return {rel: _missing_reply(rel, hits[:MAX_SUGGESTIONS]) for rel, hits in found.items()}
+
+
+def _index_matches(index: Any, stems: set[str]) -> dict[str, list[str]]:
+    """Paths in one index whose title or file stem is (case-insensitively) one of ``stems``."""
+    out: dict[str, list[str]] = {}
+    db = sqlite3.connect(f"{Path(index).resolve().as_uri()}?mode=ro", uri=True, timeout=1.0)
+    try:
+        for path, title in db.execute(
+                "SELECT path, CASE WHEN json_valid(frontmatter) THEN json_extract(frontmatter, '$.title') END"
+                " FROM files ORDER BY path"):
+            keys = {str(title or "").lower()}
+            if path.lower().endswith(".md"):
+                keys.add(PurePosixPath(path).stem.lower())
+            for key in keys & stems:
+                out.setdefault(key, []).append(path)
+    finally:
+        db.close()
+    return out
+
+
+def _missing_reply(rel: str, found: list[str]) -> dict[str, Any]:
+    if not found:
+        return {"tip": "find the path with query: SELECT vault, path FROM notes WHERE title LIKE "
+                       f"{_q('%' + PurePosixPath(rel).stem + '%')}; another vault's note is read as vault:path"}
+    # Each suggestion becomes a path.did_you_mean hint (D25); the tip only explains vault:path.
+    out: dict[str, Any] = {"suggestions": found}
+    if any(":" in s for s in found):
+        out["tip"] = "another vault's note is read as vault:path"
+    return out
 
 
 # Columns models reach for that the views spell differently.

@@ -85,7 +85,9 @@ A stdio MCP server exposing the same operations as tools (`search`, `read`,
 flat schemas. `read` always numbers lines here, and a line edit is refused
 until the model has read the note's current state, so it never edits by stale
 line numbers. `--lock-field NAME` (repeatable) keeps fields another tool
-maintains out of `set_field`. It is
+maintains out of `set_field`, along with what is inside it, any change to an
+object that holds it, and list edits that would change what the lock points at.
+Name the field as `apo read` shows it. It is
 pinned to one vault (`--vault` or `$APO_VAULT`, never guessed from cwd), with
 writes confined to `--write-prefix` folders (`.` = whole vault) and reads to
 `--read-prefix` (default whole vault). For omp, in a project's

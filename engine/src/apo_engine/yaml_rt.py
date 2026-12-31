@@ -22,6 +22,8 @@ Cross-loader safety: the rest of the engine still reads frontmatter with PyYAML
 strings — emitting those unquoted would make PyYAML read them back as booleans.
 :class:`_CompatRepresenter` quotes any string PyYAML's resolver would not resolve
 as a string, which also keeps invalid-timestamp strings (``2017-00-00``) quoted.
+A word that was *loaded* bare (``published: yes``, ``on:``) is a :class:`BareWord` and is
+written back bare, so an edit elsewhere does not turn a boolean into text.
 
 PyYAML stays as the fallback: when ruamel refuses a document (or produces a value
 the catalog cannot carry, e.g. an unknown ``!tag``), :func:`load` returns ``None``
@@ -33,6 +35,7 @@ from __future__ import annotations
 import datetime as _dt
 import io
 import re
+from functools import lru_cache
 from typing import Any
 
 import yaml as _pyyaml
@@ -88,8 +91,20 @@ def _tolerant_timestamp(constructor: Any, node: Any) -> Any:
         return constructor.construct_scalar(node)
 
 
+class BareWord(str):
+    """Text to this loader, but written without quotes where YAML 1.1 reads another type (``yes``, ``10:30``)."""
+
+    __slots__ = ()
+
+
 class _TolerantRTConstructor(RoundTripConstructor):
-    """RoundTripConstructor that tolerates invalid YAML 1.1 timestamp scalars."""
+    """RoundTripConstructor that tolerates invalid YAML 1.1 timestamp scalars and marks bare words."""
+
+    def construct_scalar(self, node: Any) -> Any:
+        value = super().construct_scalar(node)
+        if type(value) is str and node.style is None and str(node.tag) == _STR_TAG and not node.anchor:
+            return BareWord(value) if _pyyaml_would_retag(value) else value
+        return value
 
 
 # add_constructor copies the class-level table onto the subclass, so this does not
@@ -100,6 +115,7 @@ _TolerantRTConstructor.add_constructor(
 )
 
 
+@lru_cache(maxsize=4096)
 def _pyyaml_would_retag(value: str) -> bool:
     """True when PyYAML (YAML 1.1) would resolve this plain scalar as a non-string."""
     try:
@@ -133,6 +149,7 @@ class _CompatRepresenter(RoundTripRepresenter):
 # Registered for ``str`` only — ruamel's ScalarString subclasses (preserved quotes,
 # literal/folded blocks) keep their own representers and are untouched.
 _CompatRepresenter.add_representer(str, _represent_compat_str)
+_CompatRepresenter.add_representer(BareWord, lambda r, data: r.represent_scalar(_STR_TAG, str(data)))
 _CompatRepresenter.add_representer(type(None), _represent_compat_none)
 
 

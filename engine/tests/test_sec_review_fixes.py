@@ -42,7 +42,7 @@ def _case_insensitive_fs(root) -> bool:
 
 @pytest.mark.parametrize("alias", ["n/a.history.yaml", "n/a.HISTORY.yaml", "n/a.History.Yaml", "N/A.history.YAML"])
 def test_h2_sidecar_case_alias_write_is_refused(vault, alias):
-    r = ops_edit.write_note(alias, FORGED, expected_modified=(vault / "n/a.history.yaml").stat().st_mtime)
+    r = ops_edit.write_note(alias, FORGED, if_match=repr((vault / "n/a.history.yaml").stat().st_mtime))
     assert not r.get("ok") and r.get("error") == "engine_managed", r
     assert "someone-else" not in (vault / "n/a.history.yaml").read_text(encoding="utf-8")
 
@@ -53,7 +53,7 @@ def test_h2_contract_case_alias_write_is_refused(vault, alias):
     (vault / "system/contracts").mkdir(parents=True)
     (vault / "system/contracts/git-contract.yaml").write_text("sync: off\n", encoding="utf-8")
     r = ops_edit.write_note(alias, "sync: on\n",
-                            expected_modified=(vault / "system/contracts/git-contract.yaml").stat().st_mtime)
+                            if_match=repr((vault / "system/contracts/git-contract.yaml").stat().st_mtime))
     assert not r.get("ok") and r.get("error") == "protected_control_plane", r
     assert (vault / "system/contracts/git-contract.yaml").read_text(encoding="utf-8") == "sync: off\n"
 

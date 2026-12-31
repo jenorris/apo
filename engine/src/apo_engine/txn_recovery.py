@@ -9,12 +9,15 @@ pre-crash bytes it would have been reset to are saved in ``<runtime dir>/txn/kep
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 from pathlib import Path
 from typing import Any
 
 from apo_engine import note_txn
 from apo_engine.atomic_io import note_write_lock
+
+log = logging.getLogger(__name__)
 
 
 def _changed_since(op: note_txn._Op) -> bool:
@@ -108,10 +111,22 @@ def _recover_one(path: Path) -> dict[str, Any]:
                 if p is not None:
                     p.unlink(missing_ok=True)
         path.unlink(missing_ok=True)
+        if kept:  # a reply names only notes its caller may read, so the log keeps the full list
+            log.warning("%s: rolled back, but kept notes changed since: %s", path.name, ", ".join(kept))
         row = {"journal": str(path), "state": state, "action": action}
         return {**row, "kept": kept} if kept else row
     except OSError as e:
         return {"journal": str(path), "state": state, "error": str(e)}
+
+
+def _other_vault_note(path: str) -> str | None:
+    """``vault:rel`` of a note outside the caller's vault, or None when they may not read it."""
+    from apo_engine.ops_common import visible_roots
+
+    for vid, root in (visible_roots() or {}).items():
+        if Path(path).is_relative_to(root):
+            return f"{vid}:{Path(path).relative_to(root).as_posix()}"
+    return None
 
 
 def recovery_reply(rows: list[dict[str, Any]], root: Path) -> tuple[int, str | None]:
@@ -122,7 +137,8 @@ def recovery_reply(rows: list[dict[str, Any]], root: Path) -> tuple[int, str | N
         try:
             kept.append(Path(p).relative_to(root).as_posix())
         except ValueError:
-            kept.append(p)  # another vault's note
+            if (name := _other_vault_note(p)) is not None:
+                kept.append(name)
     if not kept:
         return len(done), None
     return len(done), (

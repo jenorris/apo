@@ -82,7 +82,8 @@ A stale precondition returns `error: "stale_write"` with the fresh hash. Respons
 
 ```json
 {"error": "header_ambiguous",
- "suggestions": [{"incoming": "servce", "candidates": [{"column": "Service", "score": 0.83}]}]}
+ "hints": [{"code": "column.did_you_mean", "why": "existing columns closest to each incoming one", "confidence": "high",
+            "matches": [{"incoming": "servce", "candidates": [{"column": "Service", "score": 0.83}]}]}]}
 ```
 
 Pass an explicit column mapping or `allow_new_columns=true` to proceed. Duplicate `row_key`s within one import are last-wins.

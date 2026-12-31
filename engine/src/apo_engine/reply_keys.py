@@ -20,6 +20,7 @@ WARNING = "warning"  # something happened that the caller should know; joined wi
 OP_INDEX = "op_index"  # position of an op in a patch request
 FLAWS_TOTAL = "flaws_total"
 GIT_TIP_MODIFIED = "git_tip_modified"
+PARTIAL_READ = "partial_read"  # read_note showed part of the note; over MCP it marks the etag instead
 EXPECTED_MODIFIED_SET = "expected_modified_set"
 
 # Retired reply keys -> their 1.0 name. Nothing in a 1.0 reply may carry these.

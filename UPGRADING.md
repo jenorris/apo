@@ -60,6 +60,9 @@ Breaking: 13 tools become 10.
 - **Removed:** `filter_notes`, `graph_neighbors`, `history`, `patch_note`, `append_note` and `patch_table`.
 - **Added:** `query` (read-only SQL), `edit_note` (JSON Merge Patch, `{old,new}` / `{after,new}` edits, append) and `edit_table` (one SQL statement on a GFM table).
 - **Write guard:** `expected_modified` and the `expected_*_hash` params are replaced by `if_match=<etag>`. Reads and writes return `etag`.
+  Pass it back unchanged: it is not always a number. One from a read that showed only part of a note ends in
+  `-partial`, and `write_note` refuses to replace the note with it (`partial_read`). `move_note` without `if_match`
+  returns a partial one, and `actual_modified` in a `stale_write` from an edit, move or delete is one too (a string).
 - **`set_field`** keeps a numeric or boolean field's type when sent a string.
 
 - **Added later (2026-12-16):** `edit_notes`, an all-or-nothing batch of `edit_note` changes (more tier, so `core` reaches it through `more_tools`). The surface is 11 tools. Host allow-lists that name tools need the new name.
@@ -122,6 +125,8 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
   to delete the matched text or write `None`. Send `""` to delete.
 - `heading` now also limits `{after, new}` edits, and `position: "start"` without a
   heading puts the text at the top. Both were ignored.
+- `frontmatter_patch`: names inside an object are plain keys. `{"meta": {"b.c": 1}}` sets the key `b.c`;
+  it used to nest `c` under `b`. Send `{"meta": {"b": {"c": 1}}}` or the top-level path `{"meta.b.c": 1}` for that.
 - `frontmatter_patch`: `null` for a missing key and `{}` for an existing mapping do nothing.
 - `edit_table`: comparing a column with a number is numeric. Statements that worked around
   text comparison (`CAST(Qty AS INTEGER) > 1`) keep working. Any other text expression
@@ -135,6 +140,10 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
 - Pull and reinstall together (`uv sync`, or `just setup`), then restart the servers and
   watchers. An install with old metadata now loads the built-in extensions anyway and logs
   a warning.
+- Stop every Apo process (watcher, MCP servers, agent-spawned `apo-mcp`) before starting the
+  new version. Note locks went from 256 files to 64, so a 0.45.2 process and a newer one do
+  not reliably exclude each other: a git-sync commit could catch a half-done batch or move,
+  and two writers could overwrite each other's edit to one note.
 
 ### Landed on `develop` (1.0.0.devN)
 
@@ -340,13 +349,15 @@ Reference: [docs/multi-vault.md](docs/multi-vault.md#vault-scoped-clients-tokens
 - **D25 Hints.** Replies carry `hints[]` instead of `tip`, `flaws`,
   `flaws_total`, `suggestions` and the query `hint`; there is no dual-emit.
   Each hint has `code` and `why`, and optionally `confidence` (absent means
-  `medium`), `source` (absent means `core`), `suggested_op`, `path` and
+  `medium`), `source` (absent means `core`), `suggested_op`, `path`, `matches` and
   `status: fixed` (a former flaw's `message` is `why`; its `severity` becomes
   `confidence`). At most `APO_HINTS_MAX` (default
   3) actionable hints per reply, with `hints_more` counting the rest; applied
   fixes are always listed. `vault(action=lint)` lists `hints` with
   `hints_total`. Refusals carry `hints` (`path.did_you_mean` with a `read_note`
-  call) instead of `suggestions`. The `read_note` history tip is now the
+  call) instead of `suggestions`; near headings and table columns, which were objects in
+  `suggestions`, are the `matches` of one `heading.did_you_mean` or
+  `column.did_you_mean` hint. The `read_note` history tip is now the
   `history.recorded` hint, with a `query` `suggested_op` (not on `mode=toc`). Callers that read
   `tip` or `flaws` from replies: read `hints`. The vault CLI already does.
 - **D24 Extensions (S6).** No runtime change. Core no longer refuses writes to

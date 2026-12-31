@@ -15,7 +15,7 @@ from typing import Any
 from apo_engine import reply_keys as rk
 from apo_engine import vault_contracts, vaults
 from apo_engine.ext.lint import archival_contract, note_lint, skill_registry
-from apo_engine.ops_common import OpsError, _binding, _err
+from apo_engine.ops_common import OpsError, _binding, _err, visible_roots
 
 _lint_sweep_cache: OrderedDict[tuple[str, str, bool, str], tuple[float, dict[str, Any]]] = OrderedDict()
 _lint_sweep_cache_lock = threading.Lock()
@@ -38,13 +38,11 @@ def _vault_lint_merged_payload(
 ) -> dict[str, Any]:
     """Full merged lint payload — cached across paginated vault(lint) calls."""
     root = b.resolved().root
+    visible = visible_roots()
     if known_skills is None:
         # Opt-in via skill-contract: names come from Skill records.
         def _root_or_none(vault_id: str) -> Path | None:
-            try:
-                return _binding(vault_id).resolved().root
-            except OpsError:
-                return None
+            return (visible or {}).get(vault_id)
 
         known_skills = skill_registry.derive_known_skills(
             root, vault=b.name, resolve_root=_root_or_none
@@ -55,6 +53,7 @@ def _vault_lint_merged_payload(
         bool(fix),
         _lint_cache_fingerprint(root),
         tuple(known_skills) if known_skills is not None else None,
+        tuple(sorted(visible or ())),  # flaws name notes in sibling vaults: never share them across scopes
     )
     now = time.monotonic()
     if not fix:

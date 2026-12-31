@@ -39,6 +39,8 @@ from apo_engine.ops_common import (
     _sqlite_index_err,
     _stamp_qualified,
     OpsError,
+    visible_bindings,
+    visible_roots,
 )
 from apo_engine import note_preview, refusal_hints
 from apo_engine.ops_guard import _record_path_touch
@@ -81,6 +83,18 @@ def _apply_read_frontmatter(
         return
     if path_mode:
         out["frontmatter"] = raw_fm
+
+
+def _shows_whole_note(out: dict[str, Any], text: str, rel: str) -> bool:
+    """Whether a read reply holds everything a whole-note write would replace.
+
+    That is the file's exact text, or its body plus all of its frontmatter (``fields=``
+    can hide keys, and ``write_note`` drops the ones it is not given)."""
+    shown = (out.get("content") or "").strip()
+    if shown == text.strip():
+        return True
+    whole = shape_note_read(text, path=rel)
+    return shown == whole["content"].strip() and (out.get("frontmatter") or {}) == (whole["frontmatter"] or {})
 
 
 def _short_title(heading: str) -> str:
@@ -360,6 +374,8 @@ def _read_from_chunk(
         if fields is not None:
             raw_fm = core.note_frontmatter(file_text, rel)
             _apply_read_frontmatter(out_sec, raw_fm=raw_fm, fields=fields, path_mode=False)
+        if not _shows_whole_note(out_sec, file_text, rel):
+            out_sec[rk.PARTIAL_READ] = True
     else:
         out_sec["content_hash"] = region_content_hash(body) if body else ""
 
@@ -602,7 +618,7 @@ def read_note(
                 return err
             raise
         toc_out.update({"ok": True, "path": path_s, "vault": b.name, "scope": "toc",
-                        rk.MODIFIED: full.stat().st_mtime})
+                        rk.MODIFIED: full.stat().st_mtime, rk.PARTIAL_READ: True})
         return _stamp_qualified(toc_out, vault=b.name, path=path_s)
     out: dict[str, Any] = {
         "ok": True,
@@ -698,6 +714,10 @@ def read_note(
         # text it did not show: no modified, region hashes or read record.
         out.pop(rk.MODIFIED, None)
         return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
+    if any(a is not None for a in (heading, start_line, end_line, max_chars, fields)) and not _shows_whole_note(
+        out, text, path_s
+    ):
+        out[rk.PARTIAL_READ] = True
     attach_region_hashes(out, text, heading=heading)
     _record_path_touch(
         b.name,
@@ -709,23 +729,22 @@ def read_note(
         section_hash=out.get("content_hash") if heading else None,
     )
     if lint:
-        from apo_engine import vaults as _vaults
-
-        try:
-            _, _bindings = _vaults.load_bindings()
-            _vault_roots = {n: bb.resolved().root for n, bb in _bindings.items()}
-        except Exception:
-            _vault_roots = None
-        lint_flaws = apo_extensions.read_flaws(
-            text, path=path_s, vault_root=root, vault=b.name, vault_roots=_vault_roots
-        )
-        if lint_flaws is None:
-            out["warning"] = "; ".join(
-                w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
-            )
-        else:
-            out = _attach_flaws(out, lint_flaws)
+        out = _attach_lint(out, text, path_s, root, b.name)
     return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
+
+
+def _attach_lint(out: dict[str, Any], text: str, path: str, root: Path, vault: str) -> dict[str, Any]:
+    """``read_note(lint=true)``: the note's flaws, or a warning when no lint extension is loaded."""
+    lint_flaws = apo_extensions.read_flaws(
+        text, path=path, vault_root=root, vault=vault, vault_roots=visible_roots()
+    )
+    if lint_flaws is None:
+        out["warning"] = "; ".join(
+            w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
+        )
+    else:
+        out = _attach_flaws(out, lint_flaws)
+    return out
 
 
 def _read_note_at_ref(
@@ -854,22 +873,7 @@ def _read_note_at_ref(
     # No attach_region_hashes / mtime — blob hashes and tip time are not WT CAS tokens.
     # Deliberately do NOT call _record_path_touch.
     if lint:
-        from apo_engine import vaults as _vaults
-
-        try:
-            _, _bindings = _vaults.load_bindings()
-            _vault_roots = {n: bb.resolved().root for n, bb in _bindings.items()}
-        except Exception:
-            _vault_roots = None
-        lint_flaws = apo_extensions.read_flaws(
-            text, path=path_s, vault_root=root, vault=b.name, vault_roots=_vault_roots
-        )
-        if lint_flaws is None:
-            out["warning"] = "; ".join(
-                w for w in (out.get("warning"), "lint=true needs the lint extension, which is not loaded") if w
-            )
-        else:
-            out = _attach_flaws(out, lint_flaws)
+        out = _attach_lint(out, text, path_s, root, b.name)
     return _stamp_qualified(_hints_first(out), vault=b.name, path=path_s)
 
 
@@ -1083,7 +1087,7 @@ def _unresolved_node(row: dict[str, Any]) -> str:
 def _foreign_bindings(home: str) -> dict[str, vaults.VaultBinding]:
     """Other registered vaults with an index on disk, by lowercase id (never creates an index)."""
     try:
-        _default, bindings = vaults.load_bindings()
+        bindings = visible_bindings(vaults.load_bindings()[1])
     except (OSError, ValueError):
         return {}
     out: dict[str, vaults.VaultBinding] = {}

@@ -37,7 +37,7 @@ class _ItemError(Exception):
 
 class _Item:
     __slots__ = ("index", "path", "rel", "full", "em", "fm_patch", "edits", "append", "heading", "position",
-                 "ops", "before", "after", "old_title")
+                 "ops", "before", "after", "old_title", "partial")
 
     def __init__(self, index: int, path: str):
         self.index = index
@@ -54,6 +54,7 @@ class _Item:
         self.before = ""
         self.after = ""
         self.old_title: str | None = None
+        self.partial = False
 
 
 def _fail(index: int, path: Any, error: str, message: str) -> dict[str, Any]:
@@ -86,6 +87,17 @@ def _same_file_key(full: Path) -> Any:
 
 
 def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -> dict[str, Any]:
+    out = _edit_notes(items, vault=vault, cause=cause)
+    # The note locks are free again: looking up near matches must not hold up other writers.
+    missing = [f for f in out.get("failed") or [] if f["error"] == "not_found"]
+    if missing and out.get("vault"):
+        hints = refusal_hints.missing_notes([f["path"] for f in missing], out["vault"])
+        for f in missing:
+            f.update(hints[f["path"]])
+    return out
+
+
+def _edit_notes(items: list[Any], *, vault: str, cause: str | None) -> dict[str, Any]:
     from apo_engine import note_txn, txn_recovery
     from apo_engine.atomic_io import note_write_lock
     from apo_engine.ops_common import OpsError, _require_note_path, _resolve_binding_and_rel, _safe_resolve
@@ -117,6 +129,7 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
             failed.append(_fail(i, it.path, "bad_request", f"unknown key(s): {', '.join(extra)}"))
             continue
         it.em, bad = ops_edit._precondition(raw.get("if_match"))
+        it.partial = ops_edit.is_partial(raw.get("if_match"))
         if bad:
             failed.append(_fail(i, it.path, bad["error"], bad["message"]))
             continue
@@ -184,8 +197,7 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
         for it in prepared:
             assert it.full is not None
             if not it.full.exists():
-                failed.append({**_fail(it.index, it.rel, "not_found", "note not found"),
-                               **refusal_hints.missing_note(it.rel, b.name)})
+                failed.append(_fail(it.index, it.rel, "not_found", "note not found"))
                 continue
             if (guard := ops_guard._check_mtime(it.full, it.em, it.rel)):
                 failed.append(_fail(it.index, it.rel, guard["error"], guard["message"]))
@@ -232,7 +244,7 @@ def edit_notes(items: list[Any], *, vault: str = "", cause: str | None = None) -
 
         results: list[dict[str, Any]] = []
         for it in prepared:
-            row: dict[str, Any] = {"path": it.rel, "etag": ops_edit.etag(it.full.stat().st_mtime)}
+            row: dict[str, Any] = {"path": it.rel, "etag": ops_edit.etag(it.full.stat().st_mtime, it.partial)}
             if it.after == it.before:
                 row["noop"] = True
             else:

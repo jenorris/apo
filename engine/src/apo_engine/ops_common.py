@@ -77,6 +77,24 @@ def _load_bindings():
     return vaults.load_bindings()
 
 
+def visible_bindings(bindings: dict[str, Any]) -> dict[str, Any]:
+    """The vaults this client may read. Treat any other as not registered, so a scoped
+    token learns neither its name nor its note paths or text from a reply."""
+    try:
+        from apo_engine.vault_scope import scoped_vault_ids
+    except ImportError:  # no fastmcp (the CLI): nobody is scoped
+        return bindings
+    return {n: bindings[n] for n in scoped_vault_ids(bindings)}
+
+
+def visible_roots() -> dict[str, Path] | None:
+    """Root per vault this client may read (link checks look in sibling vaults), or None."""
+    try:
+        return {n: b.resolved().root for n, b in visible_bindings(vaults.load_bindings()[1]).items()}
+    except Exception:  # registry problems must not fail a read
+        return None
+
+
 def _resolve_binding_and_rel(
     path: str, vault: str = "", *, write: bool = False
 ) -> tuple[vaults.VaultBinding, str]:

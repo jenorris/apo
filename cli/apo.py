@@ -30,6 +30,7 @@ access (`apo-engine call|tools`); `apo-local` / `apo-mcp` unchanged.
 from __future__ import annotations
 
 import argparse
+import copy
 import difflib
 import json
 import os
@@ -210,19 +211,34 @@ def _http_post(payload: dict, session: str | None) -> tuple[dict | None, str | N
     return (json.loads(body) if body.strip() else None), sid
 
 
+def _http_initialize() -> None:
+    """Open an MCP session and keep its id for later calls in this process."""
+    _, sid = _http_post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-03-26", "capabilities": {},
+        "clientInfo": {"name": "apo-cli", "version": VERSION}}}, None)
+    _http_post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
+    _http_session["id"] = sid
+
+
 def _http_tool_text(tool: str, args: dict) -> str:
     """The text a tools/call returns, over HTTP."""
     import urllib.error
 
+    call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": args}}
     try:
-        if "id" not in _http_session:
-            _, sid = _http_post({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-                "protocolVersion": "2025-03-26", "capabilities": {},
-                "clientInfo": {"name": "apo-cli", "version": VERSION}}}, None)
-            _http_post({"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
-            _http_session["id"] = sid
-        reply, _ = _http_post({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-                               "params": {"name": tool, "arguments": args}}, _http_session["id"])
+        cached = "id" in _http_session
+        if not cached:
+            _http_initialize()
+        try:
+            reply, _ = _http_post(call, _http_session["id"])
+        except urllib.error.HTTPError as e:
+            # A restarted engine does not know a session cached before it (404; 400 from
+            # older servers). It refuses before running the tool, so a write is safe to resend.
+            if not cached or e.code not in (400, 404):
+                raise
+            _http_session.clear()
+            _http_initialize()
+            reply, _ = _http_post(call, _http_session["id"])
     except (urllib.error.URLError, OSError) as e:
         if getattr(e, "code", None) in (401, 403) and _UNTRUSTED_FROM and os.environ.get("APO_MCP_TOKEN"):
             raise ApoError(f"{_MCP_URL} refused the request ({e}). $APO_MCP_TOKEN was not sent, because "
@@ -487,13 +503,27 @@ class Ops:
         f = self.s.rel(folder).rstrip("/")
         self.s.check_read(f + "/")
         fields = [x for x in (fields or []) if x]
-        bad = [k for k in fields if not re.fullmatch(r"[A-Za-z0-9_.-]+", k)]
-        if bad:
-            raise ApoError(f"not a field name: {bad[0]!r}")
         # Only the requested fields, as JSON. The engine cuts a text cell over 2,000
         # chars, and cut JSON cannot be parsed, so each note's JSON comes in pieces:
         # one row per piece, almost always one per note.
-        pick = "json_object(" + ", ".join(f"'{k}', json(fm -> '$.\"{k}\"')" for k in fields) + ")"
+        # Any key is allowed, so keys go in as hex: `query` scans the SQL for ";" and view names.
+        def lit(s: str) -> str:
+            return f"CAST(X'{s.encode().hex()}' AS TEXT)"
+
+        def value(k: str) -> str:
+            exact = f"fm -> {lit('$.' + json.dumps(k, ensure_ascii=False))}"
+            if re.fullmatch(r"[A-Za-z0-9_. -]+", k):
+                return f"json({exact})"
+            # SQLite before 3.50 or so may not match a path to a key stored with escapes
+            # ("f\u00e4llig"). json_each does, but it rounds a number to 15 digits.
+            return (f"json(coalesce({exact}, (SELECT CASE type WHEN 'text' THEN json_quote(value) WHEN 'true' THEN 'true' "
+                    "WHEN 'false' THEN 'false' WHEN 'null' THEN 'null' ELSE value END "
+                    f"FROM json_each(fm) WHERE key = {lit(k)})))")
+
+        try:
+            pick = "json_object(" + ", ".join(f"{lit(k)}, {value(k)}" for k in fields) + ")"
+        except UnicodeEncodeError as e:
+            raise ApoError(f"not a field name: {e.object!r}") from e
         size, pieces, offset = 2000, {}, 0
         like = (f + "/").replace("'", "''").replace("%", "\\%").replace("_", "\\_") + "%"
         while True:
@@ -673,27 +703,36 @@ class Ops:
         name = (name or "").strip()
         if not name:
             raise ApoError("field name is required")
-        if name in self.s.locked_fields:
-            raise ApoError(f"field '{name}' is locked here (another tool maintains it)")
         raw, mtime = self._raw(rel)
         if raw is None:
             raise ApoError(f"note not found: {rel}")
-        before = self._fields(rel)
+        fields = self._fields(rel)
+        ref = find_field(fields, name)
+        found, old = ref.found, ref.value
+
+        def check_locks(after: object = None) -> None:
+            if lock := locked_by(fields, ref, self.s.locked_fields, after, remove=remove, adding=add):
+                what = f"field '{name}'" if lock == name else f"field '{lock}', which this edit of '{name}' would change,"
+                raise ApoError(f"{what} is locked here (another tool maintains it)")
+
         if remove:
-            if name not in before:
+            check_locks()
+            if not found:
                 return f"NO CHANGE to {rel}: it has no field '{name}'."
-            patch = {name: None}
+            patch = {ref.path: None}
         else:
             if value is None:
                 raise ApoError("value is required (or action=remove)")
             if add:
                 # Add to a list field, keeping what is there and skipping duplicates.
-                cur = before.get(name)
+                cur = old
                 if cur is not None and not isinstance(cur, list):
                     raise ApoError(f"field '{name}' is not a list ({json.dumps(cur, ensure_ascii=False)}); set it instead")
                 items = value if isinstance(value, list) else [value]
-                value = list(cur or []) + [v for v in items if v not in (cur or [])]
-            patch = {name: value}
+                value = list(cur or []) + [v for v in items if not any(same_json(v, c) for c in cur or [])]
+            check_locks(value)
+            # frontmatter_patch merges objects; "set" replaces the value.
+            patch = {ref.path: replacing_patch(old, value)}
         args = {"vault": self.s.vault, "path": rel, "frontmatter_patch": patch}
         if mtime is not None:
             args["if_match"] = repr(float(mtime))
@@ -703,9 +742,11 @@ class Ops:
             if "stale" in str(e).lower():
                 raise ApoError(f"'{rel}' changed since it was read; read it again and retry") from e
             raise
-        after = self._fields(rel)
-        old, new = before.get(name), after.get(name)
-        if name in before and name in after and old == new:
+        now = find_field(self._fields(rel), name)
+        new = now.value
+        if not now.found and not remove:
+            new = value  # todos[id=a] set to an object with another id: the path no longer finds it
+        if found and not remove and same_json(old, new):
             return f"NO CHANGE to {rel}: field '{name}' was already {json.dumps(new, ensure_ascii=False)}."
         last = self.last_patch or {}
         rebuilt = [f.get("why") or f.get("message", "") for f in last.get("hints") or last.get("flaws") or []
@@ -716,7 +757,7 @@ class Ops:
         fmt = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731
         if remove:
             return f"CHANGED {rel}: removed field '{name}' (was {fmt(old)})." + extra
-        if name not in before:
+        if not found:
             return f"CHANGED {rel}: added field '{name}': {fmt(new)}." + extra
         return f"CHANGED {rel}: field '{name}': {fmt(old)} → {fmt(new)}." + extra
 
@@ -759,11 +800,12 @@ class Ops:
         what = f"replaced '{find}' → '{replace}'"
         # The engine counts and scopes: "all" replaces every occurrence, and an
         # unscoped replace is body-only, so frontmatter is never edited here.
-        edits = []
-        for variant in variants:
-            edits.append({"old": variant, "new": replace, **({"all": True} if all else {})})
-            if not all:
-                break
+        if all:
+            edits = [{"old": variant, "new": replace, "all": True} for variant in variants]
+        else:  # the engine takes only an unambiguous match, so send the first one with its context
+            first = next(iter(variants))
+            old = first_match_with_context(scope_text, first)
+            edits = [{"old": old, "new": replace + old[len(first):]}]
         args: dict = {"edits": edits}
         if heading:
             args["heading"] = heading
@@ -787,10 +829,178 @@ class Ops:
                                  based_on=mtime)
 
     def _scope_text(self, rel: str, heading: str | None) -> str:
+        """The text a replace may change: the body, or a section without its heading line."""
         args = {"vault": self.s.vault, "path": rel, "fields": [], "force": True}
         if heading:
             args["heading"] = heading
-        return apo_call("read_note", args).get("content", "")
+        text = apo_call("read_note", args).get("content", "")
+        if heading and re.match(r"#{1,6}\s", text):
+            text = text.partition("\n")[2]
+        return text
+
+
+def first_match_with_context(text: str, find: str) -> str:
+    """The first ``find`` in ``text``, plus as much of what follows as makes it unique.
+
+    Terminates: everything from the first match to the end of ``text`` occurs once.
+    """
+    at, extra = text.index(find), 0
+    while True:
+        old = text[at:at + len(find) + extra]
+        if text.count(old) == 1:
+            return old
+        extra = extra * 2 or 16
+
+
+_FIELD_STEP_RE = re.compile(r'"(?:[^"\\]|\\.)*"|\[\w+=[^\]]+\]|[^.\[\]"]+')
+
+
+@dataclass
+class FieldRef:
+    """Where a field name or path (``a.b``, ``a.0``, ``a[id=x].b``, ``a."b.c"``) points in one note."""
+
+    path: str  # the name to send to the engine
+    at: tuple  # the keys and list positions it goes through; an unmatched ``[id=x]`` stays as written
+    found: bool = False
+    value: object = None
+    ambiguous: int = 0  # how many of ``at`` lead to a list where several items match an ``[id=x]``
+
+
+def shown_name(key: object) -> object:
+    """A key as ``read`` shows it. YAML reads a bare ``on`` as true and ``10:30`` as 630 (base 60)."""
+    if not isinstance(key, str):
+        return key
+    word = key.lower()
+    if key in (word, word.title(), word.upper()) and word in ("yes", "on", "true", "no", "off", "false"):
+        return "true" if word in ("yes", "on", "true") else "false"
+    m = re.fullmatch(r"([-+]?)(\d[\d_]*(?::[0-5]?\d)+)(\.[\d_]*)?", key)
+    if not m or (m[2][0] == "0" and m[3] is None):
+        return key
+    total = 0
+    for part in m[2].replace("_", "").split(":"):
+        total = total * 60 + int(part)
+    number = total + float("0" + m[3].replace("_", "") + "0") if m[3] else total
+    return str(-number if m[1] == "-" else number)
+
+
+def find_field(fields: dict, name: str) -> FieldRef:
+    """Resolve ``name`` against the note. A field the note has under exactly this name wins."""
+    for key in (name, shown_name(name)):
+        if key in fields:
+            return FieldRef(key, (key,), True, fields[key])
+    steps = _FIELD_STEP_RE.findall(name)
+    if "".join(s if s[0] == "[" else "." + s for s in steps)[1:] != name or any(s != s.strip() for s in steps):
+        return FieldRef(name, (name,))  # not a path: the engine decides
+    if steps[0].isdecimal() and steps[0] not in fields:
+        return FieldRef(name, (name,))  # 3.11: a new key, not a path
+    cur: object = fields
+    found, path, at, ambiguous, stray_index = True, "", [], 0, False
+    for i, step in enumerate(steps):
+        hit, nxt = False, None
+        if step[0] == "[":
+            sel, want = step[1:-1].split("=", 1)
+            hits = [i for i, x in enumerate(cur) if isinstance(x, dict) and same_id(x.get(sel), want)] if isinstance(cur, list) else []
+            hit = len(hits) == 1
+            ambiguous = ambiguous or (len(at) if len(hits) > 1 else 0)
+            nxt = cur[hits[0]] if hit else None
+            path += step
+            at.append(hits[0] if hit else step)
+        else:
+            try:
+                key = json.loads(step, strict=False) if step[0] == '"' else step
+            except ValueError:
+                return FieldRef(name, (name,))  # a bad quoted key: the engine refuses it
+            if isinstance(cur, dict) and key not in cur and shown_name(key) in cur:
+                key = shown_name(key)
+            index = step.isdecimal() and bool(at) and not isinstance(cur, dict)
+            if index and not found and steps[0].isdecimal():
+                return FieldRef(name, (name,))  # 3.11.2, though the note has a field 3
+            # meta.3.1 with no meta.3: the second number has no list to index
+            stray_index = stray_index or (index and not found and steps[i - 1].isdecimal())
+            bare = index or re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key)
+            path += ("." if path else "") + (key if bare else json.dumps(key, ensure_ascii=False))
+            at.append(int(key) if index else key)
+            if isinstance(cur, dict):
+                hit, nxt = key in cur, cur.get(key)
+            elif index and isinstance(cur, list) and int(key) < len(cur):
+                hit, nxt = True, cur[int(key)]
+        found, cur = found and hit, nxt
+    if path in fields:  # the note also has a key written like this path: quote a step to mean the path
+        path = json.dumps(at[0], ensure_ascii=False) + path[len(at[0]):]
+    return FieldRef(name if stray_index else path, tuple(at), found, cur if found else None, ambiguous)
+
+
+def same_id(value: object, want: str) -> bool:
+    """The engine's rule for ``[id=x]``: text matches exactly, other values by how they read."""
+    return value == want if isinstance(value, str) else str(value).strip().lower() == want.strip().lower()
+
+
+def edited(fields: dict, ref: FieldRef, value: object, remove: bool) -> dict:
+    """``fields`` as they will be once the edit lands: missing holders are made, short lists padded."""
+    out = copy.deepcopy(fields)
+    holder: object = out
+    for i, key in enumerate(ref.at):
+        last = i == len(ref.at) - 1
+        if isinstance(holder, list) and isinstance(key, int):
+            if key >= len(holder):
+                if remove:
+                    return fields
+                holder += [None if last else {} for _ in range(key + 1 - len(holder))]
+        elif not isinstance(holder, dict) or isinstance(key, int):
+            return fields  # the engine refuses this path
+        elif key not in holder:
+            if remove:
+                return fields
+            holder[key] = None if last else [] if isinstance(ref.at[i + 1], int) else {}
+        if not last:
+            holder = holder[key]
+        elif remove:
+            del holder[key]
+        else:
+            holder[key] = value
+    return out
+
+
+def locked_by(fields: dict, target: FieldRef, locks: list[str], value: object, *, remove: bool = False,
+              adding: bool = False) -> str | None:
+    """The lock an edit would break, or None.
+
+    A lock covers its field under any name, what is inside it and what holds it. It also stops
+    an edit elsewhere that changes what the lock points at: removing an earlier list item, or
+    adding a second item with a locked id. Adding to a list is otherwise fine when only
+    something inside the list is locked.
+    """
+    if not locks:
+        return None
+    after = edited(fields, target, value, remove)
+    aim = tuple(map(shown_name, target.at))
+    for lock in locks:
+        was, now = find_field(fields, lock), find_field(after, lock)
+        if was.found != now.found or not same_json(was.value, now.value):
+            return lock
+        for at in (was.at, (lock,)):  # (lock,): the name as a key, even if the note lacks it
+            at = tuple(map(shown_name, at))
+            if was.ambiguous:  # it could be any item: the whole list is locked
+                at = at[:was.ambiguous]
+            n = min(len(at), len(aim))
+            if at[:n] == aim[:n] and not (adding and len(at) > n and not was.ambiguous):
+                return lock
+    return None
+
+
+def same_json(a: object, b: object) -> bool:
+    """Equal as JSON: unlike ``==``, 1, 1.0 and true differ."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def replacing_patch(old: object, new: object) -> object:
+    """The JSON Merge Patch value that turns ``old`` into exactly ``new``."""
+    if not isinstance(new, dict):
+        return new
+    if any(v is None for v in new.values()):
+        raise ApoError("an object value cannot hold null: leave the key out")
+    was = old if isinstance(old, dict) else {}
+    return {**{k: None for k in was if k not in new}, **{k: replacing_patch(was.get(k), v) for k, v in new.items()}}
 
 
 _LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
