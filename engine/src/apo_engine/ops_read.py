@@ -39,6 +39,8 @@ from apo_engine.ops_common import (
     _sqlite_index_err,
     _stamp_qualified,
     OpsError,
+    visible_bindings,
+    visible_roots,
 )
 from apo_engine import note_preview, refusal_hints
 from apo_engine.ops_guard import _record_path_touch
@@ -709,15 +711,8 @@ def read_note(
         section_hash=out.get("content_hash") if heading else None,
     )
     if lint:
-        from apo_engine import vaults as _vaults
-
-        try:
-            _, _bindings = _vaults.load_bindings()
-            _vault_roots = {n: bb.resolved().root for n, bb in _bindings.items()}
-        except Exception:
-            _vault_roots = None
         lint_flaws = apo_extensions.read_flaws(
-            text, path=path_s, vault_root=root, vault=b.name, vault_roots=_vault_roots
+            text, path=path_s, vault_root=root, vault=b.name, vault_roots=visible_roots()
         )
         if lint_flaws is None:
             out["warning"] = "; ".join(
@@ -854,15 +849,8 @@ def _read_note_at_ref(
     # No attach_region_hashes / mtime — blob hashes and tip time are not WT CAS tokens.
     # Deliberately do NOT call _record_path_touch.
     if lint:
-        from apo_engine import vaults as _vaults
-
-        try:
-            _, _bindings = _vaults.load_bindings()
-            _vault_roots = {n: bb.resolved().root for n, bb in _bindings.items()}
-        except Exception:
-            _vault_roots = None
         lint_flaws = apo_extensions.read_flaws(
-            text, path=path_s, vault_root=root, vault=b.name, vault_roots=_vault_roots
+            text, path=path_s, vault_root=root, vault=b.name, vault_roots=visible_roots()
         )
         if lint_flaws is None:
             out["warning"] = "; ".join(
@@ -1083,7 +1071,7 @@ def _unresolved_node(row: dict[str, Any]) -> str:
 def _foreign_bindings(home: str) -> dict[str, vaults.VaultBinding]:
     """Other registered vaults with an index on disk, by lowercase id (never creates an index)."""
     try:
-        _default, bindings = vaults.load_bindings()
+        bindings = visible_bindings(vaults.load_bindings()[1])
     except (OSError, ValueError):
         return {}
     out: dict[str, vaults.VaultBinding] = {}

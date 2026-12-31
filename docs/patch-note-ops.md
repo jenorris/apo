@@ -104,6 +104,7 @@ canonical shape per op.
 | map key | Nested object key | `meta.owner` |
 | list index | Element when parent is a list | `todos.0.status` |
 | id selector | First list dict with matching field | `todos[id=item-resolver].status` |
+| quoted key | Any key, written as a JSON string | `"due-date"`, `meta."b.c"` |
 
 Markdown notes: frontmatter is **parsed → mutated → `yaml.safe_dump`'d** back into
 the `---` fence (body unchanged). Multi-line keys like `todos:` update as a

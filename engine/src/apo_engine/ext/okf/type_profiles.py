@@ -118,6 +118,8 @@ def prepare_ops(root: Path | None, content: str, ops: list[dict[str, Any]]) -> l
     """Inject list defaults, refuse writes to computed fields, coerce typed fields."""
     if not any(op.get("op") in ("add_item", "set_field") for op in ops):
         return ops
+    from apo_engine.fm_path import top_level_key
+
     okf_type, prof, _ = profile_for(root, content)
     computed = prof.get("computed") or {}
     types = prof.get("field_types") or {}
@@ -128,7 +130,7 @@ def prepare_ops(root: Path | None, content: str, ops: list[dict[str, Any]]) -> l
             order, source = default_order(root, content)
             op = {**op, "_default_order": order, "_default_source": source}
         elif kind == "set_field":
-            name = str(op.get("field") or "")
+            name = top_level_key(str(op.get("field") or ""))
             if name in computed:
                 ins = ", ".join(template_fields(_computed_spec(computed[name])["template"]))
                 raise ListItemError(f"field {name!r} is computed from {ins} ({okf_type} notes): set those instead",

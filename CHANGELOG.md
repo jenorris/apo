@@ -331,6 +331,8 @@ Each change is listed in [UPGRADING.md](UPGRADING.md).
 
 ### Security
 
+- **`move_note` no longer shows a scoped token other vaults' text.** `links_not_rewritten` listed the linking notes of every registered vault, with their paths and lines. A scoped token now gets only the vaults it may read; links from others are neither listed nor counted.
+- **Lint and recovery warnings no longer name notes in vaults a scoped token may not read.** `read_note(lint=true)` and `vault(action=lint)` suggested `[[secret:note]]` for a broken link when a hidden vault had that note, and a cached sweep could be served to a caller with another scope. A warning about notes kept after a crash gave their full paths; they are now `vault:path`, hidden ones are left out, and the server log keeps the full list.
 - **`cause=` no longer reveals other vaults to a scoped token.** It resolved and suggested note paths in every registered vault. A vault outside the token's scope is now treated as not registered, so a real path and a made-up one get the same refusal.
 - **`apo` does not send `APO_MCP_TOKEN` to an address a folder chose.** Running `apo` inside an untrusted folder sent the token to the `mcp_url` in its `.apo/engine.json`. It now goes only to this machine or to `$APO_MCP_URL`, and a refusal says how to trust the address.
 - **`edit_table` statements have limits.** A recursive statement could hang the server or use up its memory. Statements now stop at 2 seconds, 4 MB per value, 64 MB in total and 10,000 rows, and nothing is written.
@@ -369,6 +371,11 @@ Security review of the P0–P3 integration (2026-12-16). Each item has a regress
 
 ### Fixed
 
+- **`apo replace --first` works when the text occurs more than once.** `edit_note` refuses an ambiguous match, so `--first` failed in the case it is for. It now sends the first match with enough of the text after it to be unique.
+- **`apo field` replaces an object instead of merging into it.** Setting `meta` to `{"a": 1}` kept the old keys. A null inside an object value is refused, because a merge patch cannot store it. Nested names (`meta.deep`, `meta.due-date`) report their old and new values, and a change of type alone (`1` to `true`) is no longer reported as `NO CHANGE`. `--lock-field` covers the field however it is named, what is inside it, and a change to an object that holds it. An edit elsewhere that would change what a lock points at, such as removing an earlier list item or adding a second item with a locked id, is refused too.
+- **`frontmatter_patch` reaches every key a read shows.** A null for `b.c`, `2024` or `on` (shown as `true`) was skipped silently, and `due-date` was refused. Names inside an object are now plain keys, as in RFC 7386: `{"meta": {"b.c": 1}}` sets the key `b.c`, where it used to nest `c` under `b`. A top-level name the note does not have can still be a path (`meta.owner`), and a path can quote a key: `meta."b.c"`. See UPGRADING.
+- **Editing one field no longer turns another's `yes`, `on` or `10:30` into text.** These words, when written without quotes, are a boolean or a number to YAML 1.1 readers. Every frontmatter write put quotes around them, so `published: yes` became the string `'yes'`. They are now written back as they were.
+- **An edit under `heading` ignores its heading line.** Text that also occurs in the heading counted as a second match and was refused, though an edit never changes that line.
 - **Git sync recovers from a lost push race and from a block.** When another
   clone pushed first, the vault went to `blocked` and stopped committing,
   pulling and pushing until someone ran `clear_block`, even after the

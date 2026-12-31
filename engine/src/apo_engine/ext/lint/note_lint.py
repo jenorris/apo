@@ -17,6 +17,7 @@ from typing import Any, Iterable
 from apo_engine import vaults as vault_reg
 from apo_engine.atomic_io import rewrite_note_locked
 from apo_engine.links import split_wikilink
+from apo_engine.ops_common import visible_roots
 
 from apo_engine.flaws import Flaw, Remediation, Severity, extract_flaws_metrics, suggest_fields  # noqa: F401 - re-exported
 from apo_engine.frontmatter_repair import _fm_block, _fm_parses, apply_invalid_yaml_fix  # noqa: F401 - re-exported
@@ -1352,13 +1353,7 @@ def lint_folder(
     # Shared across every note in this sweep — without it, each note linking into the
     # same foreign vault re-walks that vault's entire file tree from scratch.
     foreign_idx_cache: dict[str, dict[str, list[str]]] = {}
-    vault_roots: dict[str, Path] | None = None
-    if include_links:
-        try:
-            _, bindings = vault_reg.load_bindings()
-            vault_roots = {name: b.resolved().root for name, b in bindings.items()}
-        except Exception:
-            vault_roots = None
+    vault_roots = visible_roots() if include_links else None
     all_flaws: list[dict[str, Any]] = []
     skipped_busy: list[str] = []
     paths: list[Path] = []
