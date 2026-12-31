@@ -112,6 +112,8 @@ Every write to a vault file takes the note lock for that path
 
 Git sync never commits engine staging files (`.*.apo-txn-*.new|bak`, `.*.<hex>.tmp`).
 The all-notes lock is machine-wide, so it is held only for local git steps.
+Every running process must use the same stripe count (64; 256 up to 0.45.2), so stop all
+Apo processes before starting a new version.
 
 ## Tuning
 

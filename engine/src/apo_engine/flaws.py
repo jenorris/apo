@@ -7,8 +7,10 @@ skill contract). On the wire they become ``hints[]`` (D25, :mod:`apo_engine.hint
 
 from __future__ import annotations
 
+import contextlib
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
-from typing import Any, Literal
+from typing import Any, Iterator, Literal
 
 Remediation = Literal["auto", "llm", "human"]
 Severity = Literal["info", "warn", "error"]
@@ -71,3 +73,26 @@ def extract_flaws_metrics(result: Any) -> dict[str, int]:
         "flaws_emitted": emitted,
         "flaws_auto_fixed": auto_fixed,
     }
+
+
+# Tool metrics count flaws, but a reply leaves its tool with ``hints`` instead (D25: capped,
+# and mixed with tips). ``hints.finalize`` therefore counts them into the caller's dict.
+_metrics_sink: ContextVar[dict[str, int] | None] = ContextVar("apo_flaws_metrics", default=None)
+
+
+@contextlib.contextmanager
+def collect_flaws_metrics() -> Iterator[dict[str, int]]:
+    """Collect the flaw counts of the reply finalized inside this block."""
+    sink: dict[str, int] = {}
+    token = _metrics_sink.set(sink)
+    try:
+        yield sink
+    finally:
+        _metrics_sink.reset(token)
+
+
+def record_flaws_metrics(reply: Any) -> None:
+    """Hand ``reply``'s flaw counts to the enclosing :func:`collect_flaws_metrics`, if any."""
+    sink = _metrics_sink.get()
+    if sink is not None:
+        sink.update(extract_flaws_metrics(reply))

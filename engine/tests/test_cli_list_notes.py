@@ -97,3 +97,34 @@ def test_pieces_split_across_pages_are_joined(cli, monkeypatch):
     monkeypatch.setitem(cli.list_notes.__globals__, "apo_call", small_pages)
     out = cli.list_notes("loras", fields=["description"])
     assert len(pages) > 2 and "4 note(s)" in out and LONG in out
+
+
+def test_any_frontmatter_key_can_be_listed(cli, tmp_path):
+    from apo_engine import indexing, vaults
+
+    keys = ["Due Date", "fällig", "it's; fts", 'a"b', "c\\d", "n.m"]
+    p = tmp_path / "v/odd/k.md"
+    p.parent.mkdir()
+    head = "".join(f"{json.dumps(k, ensure_ascii=False)}: value{i}\n" for i, k in enumerate(keys))
+    p.write_text(f"---\n{head}---\n# k\n", encoding="utf-8")
+    for b in vaults.load_bindings()[1].values():
+        with vaults.bind(b), contextlib.redirect_stdout(io.StringIO()):
+            indexing.index_vault(verbose=False)
+    out = cli.list_notes("odd", fields=keys)
+    for i, k in enumerate(keys):
+        assert f"{k}: value{i}" in out
+
+
+def test_every_value_type_comes_back(cli, tmp_path):
+    from apo_engine import indexing, vaults
+
+    fields = {"t": True, "f": False, "n": 3, "x": 1.5, "s": "12", "l": [1, "ü"], "m": {"a": [True]},
+              "pi": 3.141592653589793, "big": 12345678901234567890}
+    _note(tmp_path / "v", "odd/t.md", **fields, none=None)
+    for b in vaults.load_bindings()[1].values():
+        with vaults.bind(b), contextlib.redirect_stdout(io.StringIO()):
+            indexing.index_vault(verbose=False)
+    out = cli.list_notes("odd", fields=[*fields, "none", "absent"])
+    assert "t: True · f: False · n: 3 · x: 1.5 · s: 12 · l: 1, ü · m: {'a': [True]}" in out
+    assert "pi: 3.141592653589793 · big: 12345678901234567890" in out  # digit for digit
+    assert "none" not in out and "absent" not in out

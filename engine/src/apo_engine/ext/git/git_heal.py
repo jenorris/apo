@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -239,3 +240,58 @@ def heal_block(vault_root: Path) -> dict[str, Any]:
         "pushed": pushed,
         "status": git_sync.read_status(vault_root),
     }
+
+
+class SelfHeal:
+    """The watcher's self-heal probes for one vault: when the next may run, and its outcome.
+
+    A probe that raises (a local git step timed out, the status file cannot be written)
+    backs off like one that fails. That clock is also kept in memory, because recording
+    it in the status file may be the very thing that fails.
+    """
+
+    def __init__(self, vault_root: Path, label: str) -> None:
+        self.root = vault_root
+        self.label = label
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget earlier errors: the vault is not blocked, or a probe ran to its end."""
+        self._errors = 0
+        self._not_before = 0.0  # monotonic
+
+    def due(self, status: dict[str, Any]) -> bool:
+        return git_sync.blocked_retry_due(status) and time.monotonic() >= self._not_before
+
+    def run(self, blocked: dict[str, Any]) -> None:
+        """Run one probe for a vault whose status is ``blocked`` and log the outcome."""
+        with git_sync._lock_for(self.root):
+            try:
+                result = heal_block(self.root)
+            except Exception:
+                self._not_before = time.monotonic() + git_sync.blocked_backoff_seconds(self._errors)
+                self._errors += 1
+                try:
+                    if git_sync.is_blocked(self.root):  # keep the reason it blocked
+                        git_sync._block(self.root, str(blocked.get("error") or "self-heal failed"))
+                except OSError as e:
+                    git_sync.logger.warning("[%s] git-sync self-heal: cannot record the failed probe: %s", self.label, e)
+                raise
+        self.reset()
+        if result.get("healed"):
+            git_sync.logger.info(
+                "[%s] git-sync self-heal: unblocked, %s%s",
+                self.label,
+                result.get("summary"),
+                " (pushed backlog)" if result.get("pushed") else "",
+            )
+            return
+        st = result.get("status") or {}
+        git_sync.logger.warning(
+            "[%s] git-sync self-heal: still %s (%s), next try %s: %s",
+            self.label,
+            st.get("state"),
+            result.get("error"),
+            st.get("next_retry_at"),
+            result.get("message"),
+        )

@@ -1077,11 +1077,14 @@ class VaultSyncController:
     def __init__(self, vault_root: Path, *, verbose: bool = False, label: str | None = None) -> None:
         self.root = vault_root
         self.verbose = verbose
+        from apo_engine.ext.git import git_heal
+
         # Vaults share one log: without a label, a healthy vault's "pull: ok"
         # reads as if a blocked one were syncing.
         self.label = label or vault_root.name
         self._commit_due_at: float | None = None
         self._last_pull_at: float = 0.0
+        self._self_heal = git_heal.SelfHeal(vault_root, self.label)
         self._lock = threading.Lock()
 
     def note_apo_writes(self) -> None:
@@ -1102,11 +1105,12 @@ class VaultSyncController:
         settings = sync_settings(self.root)
         if st.get("state") == "blocked":
             if _heal_transient_block(self.root, st) is None:
-                if settings.self_heal and not index_busy and blocked_retry_due(st) and self._index_ready("self-heal"):
-                    self._heal()
+                if settings.self_heal and not index_busy and self._self_heal.due(st) and self._index_ready("self-heal"):
+                    self._self_heal.run(st)
                 return
             if self.verbose:
                 logger.info("[%s] git-sync: network-error block converted to offline; retrying", self.label)
+        self._self_heal.reset()
         now = time.monotonic()
 
         due_commit = False
@@ -1173,30 +1177,6 @@ class VaultSyncController:
         if reason and self.verbose:
             logger.info("[%s] git-sync %s: skipped (%s)", self.label, what, reason)
         return reason is None
-
-    def _heal(self) -> None:
-        """Run one self-heal probe for a blocked vault and log the outcome."""
-        from apo_engine.ext.git import git_heal
-
-        with _lock_for(self.root):
-            result = git_heal.heal_block(self.root)
-        if result.get("healed"):
-            logger.info(
-                "[%s] git-sync self-heal: unblocked, %s%s",
-                self.label,
-                result.get("summary"),
-                " (pushed backlog)" if result.get("pushed") else "",
-            )
-            return
-        st = result.get("status") or {}
-        logger.warning(
-            "[%s] git-sync self-heal: still %s (%s), next try %s: %s",
-            self.label,
-            st.get("state"),
-            result.get("error"),
-            st.get("next_retry_at"),
-            result.get("message"),
-        )
 
     def _pull_then_push_backlog(self, *, label: str) -> None:
         """ff-only pull, then push any local commits a failed push left behind."""

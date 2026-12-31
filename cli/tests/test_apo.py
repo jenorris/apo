@@ -887,12 +887,15 @@ class ComputedFieldsTest(unittest.TestCase):
         A.apo_call = lambda tool, args: (seen.append(args.get("sql", "")), orig(tool, args))[1]
         try:
             self.ops.list_notes("loras", fields=["activation"])
-            with self.assertRaises(A.ApoError):
-                self.ops.list_notes("loras", fields=["x') --"])
+            self.ops.list_notes("loras", fields=["x'; --"])
         finally:
             A.apo_call = orig
         self.assertNotIn("SELECT path, fm ", seen[0])
-        self.assertIn("""json_object('activation', json(fm -> '$."activation"'))""", seen[0])
+        key, path = "activation".encode().hex(), '$."activation"'.encode().hex()
+        self.assertIn(f"json_object(CAST(X'{key}' AS TEXT), json(fm -> CAST(X'{path}' AS TEXT)))", seen[0])
+        self.assertNotIn(";", seen[1])  # a key never reaches the SQL as text
+        with self.assertRaises(A.ApoError):
+            self.ops.list_notes("loras", fields=["bad\udcff"])
 
 
 class WholeNoteTest(unittest.TestCase):
@@ -940,6 +943,40 @@ class TransportTest(unittest.TestCase):
             self.assertEqual(A.apo_call("read_note", {"path": "x"})["via"], "http")
         finally:
             A._http_tool_text = orig_http
+
+    def _serve(self, *refusals):
+        """A fake engine: each session id in turn answers its first tools/call, then refuses with a code."""
+        import urllib.error
+
+        log, codes = [], list(refusals)
+
+        def post(payload, session):
+            log.append((payload["method"], session))
+            if payload["method"] == "initialize":
+                return {}, f"s{sum(m == 'initialize' for m, _ in log)}"
+            if payload["method"] == "tools/call" and codes and (code := codes.pop(0)):
+                raise urllib.error.HTTPError("http://x/mcp", code, "refused", None, None)
+            return {"result": {"content": [{"text": "ok"}]}}, session
+
+        orig, A._http_post = A._http_post, post
+        self.addCleanup(setattr, A, "_http_post", orig)
+        A._http_session.clear()
+        self.addCleanup(A._http_session.clear)
+        return log
+
+    def test_a_restarted_engine_gets_a_new_session(self):
+        for code in (404, 400):
+            log = self._serve(None, code)
+            self.assertEqual([A._http_tool_text("t", {}) for _ in range(3)], ["ok"] * 3)
+            self.assertEqual([s for m, s in log if m == "tools/call"], ["s1", "s1", "s2", "s2"])
+
+    def test_other_refusals_are_not_resent(self):
+        for codes, calls in (((None, 500), 2), ((404,), 1), ((None, 404, 404), 3)):
+            log = self._serve(*codes)
+            with self.assertRaises(A.ApoError):
+                for _ in range(2):
+                    A._http_tool_text("t", {})
+            self.assertEqual(sum(m == "tools/call" for m, _ in log), calls, codes)
 
     def test_text_error_over_http_is_an_apo_error(self):
         orig_http = A._http_tool_text
